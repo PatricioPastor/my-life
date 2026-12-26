@@ -35,3 +35,4 @@
 
 - **L1 (2026-12-26, user):** "Y yo quiero poder autenticar con mi cuenta y poder comenzar a desarrollar mis: Historias, Escritos, Proyectos, Ahora"
 - **L2 (2026-12-26, user choices):** visibility "Elegís en cada entrada"; content "Texto, Imagenes, Videos y Audios. Idealmente, por ejemplo, en los escrtos, si quisiera marcar una frase y agregar un audio contextual, imagenes o relacionarlo ocn otra historia, escrito o lo que sea, seria increible"; projects "Sí, todo desde el sitio"; design "Margen vivo, y sobre la página en celular".
+- **L3 (2026-12-26, user choice):** editor header "Se aparta" (option 2 of `design/editor-escritos/04-encabezados.html`, on branch `feat/fast-start`): one 49 px line with saved state, "Leer", visibility and "Publicar"; it slides away while writing, leaving a status dot, and returns on scroll up, pointer movement near the top or Tab focus. A failed save must bring it back. On touch it returns on scroll up.
