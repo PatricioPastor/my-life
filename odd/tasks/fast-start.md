@@ -12,7 +12,7 @@
 
 - [x] **T1** (S1-S3) Sky: gas field once per cell in a small texture, skip sparkles out of reach, non-blocking shader compile, adaptive resolution. Route: worker.
 - [x] **T2** (S1-S3) Portal: glyphs drawn on the GPU in one call, adaptive frame cap, 2D fallback. Route: worker, in parallel.
-- [ ] **T3** Measure before and after with the same harness, visual comparison, deliver.
+- [x] **T3** Measure before and after with the same harness, visual comparison, deliver.
 
 ## Log
 
@@ -22,3 +22,4 @@
 - **L4 (2026-12-26, user):** "la mira uqe apunta, queda por debajo de los modals": fixed. "todo lo que sea scrolleable tiene que estar estilizado y tener un scroll smooth behaviour": rule in `DESIGN.md`, base styles and test.
 - **L5 (T2 evidence, i7-9700 throttled 2x on 2 cores, 1080p):** portal idle 53 to 60 fps and 16 to 1.8 ms of main thread per frame; crossing 19-40 to 56-57 fps and 20-49 to 4.3 ms. At 4x: idle 37 to 60 fps, crossing 17-25 to 52-53. Finished portal within 15/255 of today on any pixel, 0.3 on average. Falls back to 2D without WebGL2, on context loss and on software rendering. Not tested on Intel, Windows, Firefox or Safari.
 - **L6 (T3, final build against production, RX 6500 XT, 1080p):** at 2x throttling portal 48 to 61 fps, crossing 41 to 58; at 4x portal 31 to 61, crossing 22 to 55; sky 61 throughout; no page errors. Test suite green three times in a row after unmounting a leaked hook and widening one wait. Pending: the user's own T470s.
+- **L7 (2026-12-26):** published to patricio.ar with the user's approval ("Sí, publicar"), main @ 4656579. Waiting for their T470s.
