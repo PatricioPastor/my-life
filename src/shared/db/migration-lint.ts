@@ -101,6 +101,14 @@ function checkSnake(kind: string, name: string, problems: string[]) {
   if (!SNAKE_CASE.test(name)) problems.push(`${kind} "${name}" is not snake_case`)
 }
 
+/** The column names of a grant's list, as PostgreSQL reads them: an unquoted name is folded to lower case. */
+function columnsOf(list: string): string[] {
+  return list.split(",").map((c) => {
+    const name = c.trim()
+    return name.startsWith('"') ? name.replace(/"/g, "") : name.toLowerCase()
+  })
+}
+
 /** Returns the list of rule violations in a migration; empty means compliant. */
 export function lintMigration(rawSql: string): string[] {
   const sql = stripComments(rawSql)
@@ -218,7 +226,7 @@ export function lintMigration(rawSql: string): string[] {
       problems.push(`app_user must not get ${privileges.replace(/\s+/g, " ").trim()}`)
     }
     for (const write of privileges.matchAll(/\b(INSERT|UPDATE|ALL)\b(?:\s*\(([^)]*)\))?/gi)) {
-      const columns = write[2]?.split(",").map((c) => c.trim().replace(/"/g, ""))
+      const columns = write[2] === undefined ? undefined : columnsOf(write[2])
       if (columns ? columns.includes(APPROVAL_COLUMN) : tables.includes(APPROVAL_TABLE)) {
         problems.push(`${write[1].toUpperCase()} must never cover "${APPROVAL_COLUMN}": only the owner changes it`)
       }
@@ -232,12 +240,12 @@ export function lintMigration(rawSql: string): string[] {
       for (const table of tables) {
         if (NEVER_UPDATED_TABLES.includes(table)) problems.push(`app_user must not get UPDATE on ${table}`)
       }
-      for (const column of update[1].split(",").map((c) => c.trim().replace(/"/g, ""))) {
+      for (const column of columnsOf(update[1])) {
         if (IMMUTABLE_COLUMNS.includes(column)) problems.push(`UPDATE grant includes "${column}", which never changes`)
       }
     }
     const insertColumns = /INSERT\s*\(([^)]*)\)/i.exec(privileges)?.[1] ?? ""
-    for (const column of insertColumns.split(",").map((c) => c.trim().replace(/"/g, ""))) {
+    for (const column of columnsOf(insertColumns)) {
       if (generatedAllowed && AUTH_GENERATED_COLUMNS.includes(column)) continue
       if (DB_FILLED_COLUMNS.includes(column)) problems.push(`INSERT grant includes "${column}", which the database fills`)
     }

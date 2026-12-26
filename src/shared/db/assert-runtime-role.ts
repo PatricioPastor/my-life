@@ -1,6 +1,9 @@
 /** Owner-level roles the runtime must never connect as (they have BYPASSRLS on Neon). */
 const FORBIDDEN_ROLES: ReadonlySet<string> = new Set(["neondb_owner", "postgres"])
 
+/** The only role Better Auth may connect as (created by the auth_accounts migration). */
+const AUTH_ROLE = "auth_user"
+
 function usernameOf(connectionString: string | undefined): string | undefined {
   if (!connectionString) return undefined
   try {
@@ -52,5 +55,9 @@ export function assertAuthRole(authUrl: string, roles: { directUrl?: string; app
   }
   if (authUser === usernameOf(roles.appUrl)) {
     throw new Error("AUTH_DATABASE_URL and DATABASE_URL use the same role: auth needs its own auth_user role.")
+  }
+  // The grants and policies are written for this one role: any other could have more privileges.
+  if (authUser !== AUTH_ROLE) {
+    throw new Error(`AUTH_DATABASE_URL must use the ${AUTH_ROLE} role.`)
   }
 }

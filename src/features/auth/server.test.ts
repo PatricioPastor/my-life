@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("server-only", () => ({}))
 
-const built = vi.hoisted(() => ({ auths: 0, prismaError: null as Error | null }))
+const built = vi.hoisted(() => ({ getSession: vi.fn(), auths: 0, prismaError: null as Error | null }))
 vi.mock("@/shared/db/auth-client", () => ({
   getAuthPrisma: () => {
     if (built.prismaError) throw built.prismaError
@@ -12,7 +12,7 @@ vi.mock("@/shared/db/auth-client", () => ({
 vi.mock("./create-auth", () => ({
   createAuth: () => {
     built.auths++
-    return { api: {} }
+    return { api: { getSession: built.getSession } }
   },
 }))
 
@@ -54,5 +54,17 @@ describe("getAuth", () => {
     expect(getAuth(OK)).toBeNull()
     expect(built.auths).toBe(0)
     expect(warn.mock.calls.flat().join(" ")).not.toMatch(/short|pw@/)
+  })
+})
+
+describe("readSessionAccount", () => {
+  it("reads without renewing: a renewed cookie could not reach the browser from here", async () => {
+    vi.stubEnv("AUTH_DATABASE_URL", OK.AUTH_DATABASE_URL)
+    vi.stubEnv("BETTER_AUTH_SECRET", OK.BETTER_AUTH_SECRET)
+    built.getSession.mockResolvedValue({ user: { username: "ana", approval: "approved" } })
+    const { readSessionAccount } = await import("./server")
+    expect(await readSessionAccount(new Headers())).toEqual({ username: "ana", approval: "approved" })
+    expect(built.getSession.mock.calls[0][0].query).toEqual({ disableCookieCache: true, disableRefresh: true })
+    vi.unstubAllEnvs()
   })
 })

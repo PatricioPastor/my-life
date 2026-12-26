@@ -242,6 +242,9 @@ describe("sign-in, session and sign-out", () => {
 
     await asOwner(`UPDATE users SET approval = 'approved' WHERE username = 'carla'`)
     expect((await call("/get-session", { cookie })).json.user.approval).toBe("approved")
+    // The client reads the visitor straight from this answer.
+    const again = await call("/sign-in/username", { body: { username: "carla", password: PASSWORD } })
+    expect(again.json.user).toMatchObject({ username: "carla", approval: "approved" })
     const server = await auth.api.getSession({ headers: new Headers({ cookie }) })
     expect(server?.user).toMatchObject({ username: "carla", approval: "approved" })
 

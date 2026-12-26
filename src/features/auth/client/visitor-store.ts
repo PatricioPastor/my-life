@@ -17,6 +17,8 @@ const ANONYMOUS: Visitor = { status: "anonymous" }
 // One store per page: every useVisitor instance reads it, and signIn/signUp/signOut write it.
 let current: Visitor = LOADING
 let loading: Promise<Visitor> | null = null
+// Counts sign-ins and sign-outs, so a session read started before one knows its answer is old.
+let settled = 0
 const listeners = new Set<() => void>()
 
 function publish(visitor: Visitor): Visitor {
@@ -42,18 +44,39 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-/** Re-reads the session. Any failure (network, accounts off, a broken answer) is anonymous, never loading. */
+/** A session read that takes longer than this counts as failed. */
+const READ_TIMEOUT_MS = 8000
+
+/** A sign-in, sign-up or sign-out: newer than any session read still in flight, whose answer no longer counts. */
+function settle(visitor: Visitor): Visitor {
+  settled++
+  loading = null
+  return publish(visitor)
+}
+
+/**
+ * Re-reads the session. A failure (network, a timeout, accounts off) never leaves the page loading: a visitor not known
+ * yet is anonymous, and one already known stays as they were, because nothing says the session ended.
+ */
 function refresh(): Promise<Visitor> {
-  loading ??= (async () => {
+  if (loading) return loading
+  const startedAt = settled
+  loading = (async () => {
+    let visitor: Visitor | null = null
     try {
-      const response = await fetch(`${AUTH_BASE}/get-session`, { credentials: "same-origin", cache: "no-store" })
-      const body = response.ok ? ((await readJson(response)) as { user?: unknown } | null) : null
-      return publish(visitorFrom(body?.user))
+      const response = await fetch(`${AUTH_BASE}/get-session`, {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: AbortSignal.timeout?.(READ_TIMEOUT_MS),
+      })
+      if (response.ok) visitor = visitorFrom(((await readJson(response)) as { user?: unknown } | null)?.user)
     } catch {
-      return publish(ANONYMOUS)
-    } finally {
-      loading = null
+      // Handled below, like any other failure.
     }
+    // Something newer settled the visitor while this read was on its way.
+    if (settled !== startedAt) return current
+    loading = null
+    return publish(visitor ?? (current.status === "loading" ? ANONYMOUS : current))
   })()
   return loading
 }
@@ -110,7 +133,7 @@ async function post(action: Action, route: string, body: Record<string, string>)
   const answer = (await readJson(response)) as { code?: unknown; user?: unknown } | null
   if (!response.ok) return { ok: false, error: errorFor(action, response.status, answer?.code) }
   const visitor = visitorFrom(answer?.user)
-  return visitor.status === "anonymous" ? { ok: false, error: "unavailable" } : { ok: true, visitor: publish(visitor) }
+  return visitor.status === "anonymous" ? { ok: false, error: "unavailable" } : { ok: true, visitor: settle(visitor) }
 }
 
 export function signIn({ username, password }: { username: string; password: string }): Promise<AuthResult> {
@@ -125,7 +148,8 @@ export async function signUp(input: { username: string; password: string }): Pro
   return post("signUp", "/sign-up/email", { username, password: input.password })
 }
 
-export async function signOut(): Promise<void> {
+/** False when the session may still be open (the request failed): the visitor then stays as they were. */
+export async function signOut(): Promise<boolean> {
   try {
     const response = await fetch(`${AUTH_BASE}/sign-out`, {
       method: "POST",
@@ -134,11 +158,11 @@ export async function signOut(): Promise<void> {
       body: "{}",
     })
     if (response.ok) {
-      publish(ANONYMOUS)
-      return
+      settle(ANONYMOUS)
+      return true
     }
   } catch {
     // Fall through: whatever the server kept is what the next read shows.
   }
-  await refresh()
+  return (await refresh()).status === "anonymous"
 }

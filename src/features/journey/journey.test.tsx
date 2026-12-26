@@ -13,7 +13,7 @@ const track = vi.fn()
 vi.mock("@/shared/analytics", () => ({ track: (...a: unknown[]) => track(...a) }))
 // The accounts port behind the sign-in panel and the account control.
 const signIn = vi.fn<(i: { username: string; password: string }) => Promise<AuthResult>>()
-const signOut = vi.fn<() => Promise<void>>()
+const signOut = vi.fn<() => Promise<boolean>>()
 vi.mock("@/features/auth/client/visitor-store", () => ({
   signIn: (i: { username: string; password: string }) => signIn(i),
   signUp: vi.fn(),
@@ -660,7 +660,7 @@ describe("Journey account control", () => {
   })
 
   it("signed in: the username and Cerrar sesión", async () => {
-    signOut.mockResolvedValue()
+    signOut.mockResolvedValue(true)
     await toSky({ visitor: PENDING })
     expect(screen.getByText("@ana")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }))
@@ -677,8 +677,20 @@ describe("Journey account control", () => {
     expect(screen.queryByRole("button", { name: "Cerrar sesión" })).toBeNull()
   })
 
+  it("a sign-out that fails says so and offers to try again", async () => {
+    signOut.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await toSky({ visitor: PENDING })
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole("alert").textContent).toBe("No se cerró la sesión.")
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(signOut).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
   it("signing out in the memories returns to the sky", async () => {
-    signOut.mockResolvedValue()
+    signOut.mockResolvedValue(true)
     await toSky()
     fireEvent.click(screen.getByRole("button", { name: "Agregar recuerdo" }))
     await act(() => vi.advanceTimersByTimeAsync(ORB_WARP_MS + ORB_EXIT_MS + 100))

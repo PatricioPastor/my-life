@@ -66,6 +66,10 @@ describe("assertAuthRole", () => {
     expect(() => assertAuthRole(url("app_user"), roles)).toThrow(/DATABASE_URL/)
   })
 
+  it("accepts only auth_user: any other role is refused, even without the other URLs to compare", () => {
+    expect(() => assertAuthRole(url("some_admin"), {})).toThrow(/AUTH_DATABASE_URL.*auth_user/)
+  })
+
   it("never echoes the connection string", () => {
     for (const bad of [url("neondb_owner"), url("app_user"), "not a url with secret"]) {
       expect(() => assertAuthRole(bad, roles)).toThrow(expect.objectContaining({ message: expect.not.stringContaining("secret") }))

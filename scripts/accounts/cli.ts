@@ -21,18 +21,24 @@ if (!connectionString) {
   process.exit(1)
 }
 
+let outcomeUnknown = false
 const pool = new Pool({ connectionString })
 const db: OwnerDb = {
   query: async <T>(sql: string, params?: unknown[]) => ({ rows: (await pool.query(sql, params)).rows as T[] }),
   async transaction<T>(fn: (tx: OwnerQueries) => Promise<T>): Promise<T> {
     const client = await pool.connect()
+    let committing = false
     try {
       await client.query("BEGIN")
       const result = await fn({ query: async <R>(sql: string, params?: unknown[]) => ({ rows: (await client.query(sql, params)).rows as R[] }) })
+      committing = true
       await client.query("COMMIT")
       return result
     } catch (error) {
-      await client.query("ROLLBACK")
+      // Once COMMIT is sent, a lost connection does not say whether it went through.
+      outcomeUnknown = committing
+      // A broken connection cannot roll back either; the first error is the one worth showing.
+      await client.query("ROLLBACK").catch(() => {})
       throw error
     } finally {
       client.release()
@@ -49,8 +55,14 @@ try {
     normalize: normalizeUsername,
   })
 } catch (error) {
-  // The name only: a driver's message can carry connection details.
-  console.error(`The command failed (${error instanceof Error ? error.name : "unknown error"}). Nothing was committed.`)
+  // The name and the SQLSTATE only: a driver's message can carry connection details.
+  const { name, code: sqlState } = (error ?? {}) as { name?: string; code?: unknown }
+  const cause = [name ?? "unknown error", typeof sqlState === "string" ? sqlState : null].filter(Boolean).join(", ")
+  console.error(
+    outcomeUnknown
+      ? `The command failed while saving (${cause}). It may or may not have been applied: check with accounts:list, and run a password reset again.`
+      : `The command failed (${cause}). Nothing was committed.`,
+  )
 } finally {
   await pool.end()
 }

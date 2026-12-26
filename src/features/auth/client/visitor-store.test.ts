@@ -135,4 +135,45 @@ describe("signIn, signUp and signOut", () => {
     expect(a.result.current.visitor).toEqual({ status: "anonymous" })
     expect(b.result.current.visitor).toEqual({ status: "anonymous" })
   })
+
+  it("signIn during a slow session read wins: the older answer is discarded", async () => {
+    let answerRead!: (r: Response) => void
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => (answerRead = resolve)))
+    const { result } = renderHook(() => port.useVisitor())
+    fetchMock.mockResolvedValueOnce(json(200, { user: { username: "ana", approval: "approved" } }))
+    await act(async () => void (await port.signIn({ username: "ana", password: "correct horse" })))
+    // A refresh after signing in asks again instead of joining the stale read.
+    fetchMock.mockResolvedValueOnce(session("ana", "approved"))
+    await act(async () => void (await result.current.refresh()))
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    await act(async () => answerRead(json(200, null)))
+    expect(result.current.visitor).toEqual({ status: "approved", username: "ana" })
+  })
+
+  it.each([
+    ["a network failure", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a server error", () => Promise.resolve(json(500, {}))],
+  ])("signOut reports %s and keeps showing the open session", async (_label, answer) => {
+    fetchMock.mockResolvedValueOnce(session("ana", "approved"))
+    const { result } = renderHook(() => port.useVisitor())
+    await waitFor(() => expect(result.current.visitor.status).toBe("approved"))
+    fetchMock.mockImplementation(answer)
+    let done
+    await act(async () => {
+      done = await port.signOut()
+    })
+    expect(done).toBe(false)
+    expect(result.current.visitor).toEqual({ status: "approved", username: "ana" })
+  })
+
+  it("a session read that never answers gives up and is anonymous", async () => {
+    const timeout = new AbortController()
+    const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal)
+    fetchMock.mockImplementation((_url, init) => new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason))))
+    const { result } = renderHook(() => port.useVisitor())
+    expect(result.current.visitor.status).toBe("loading")
+    await act(async () => timeout.abort())
+    expect(result.current.visitor).toEqual({ status: "anonymous" })
+    spy.mockRestore()
+  })
 })

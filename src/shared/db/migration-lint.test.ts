@@ -222,6 +222,8 @@ ${revoke}`
       for (const grant of [
         `GRANT INSERT ("username", "approval") ON "users" TO auth_user;`,
         `GRANT UPDATE ("approval") ON "users" TO auth_user;`,
+        `GRANT UPDATE (APPROVAL) ON "users" TO auth_user;`,
+        `GRANT INSERT ("username", Approval) ON "users" TO auth_user;`,
         `GRANT UPDATE ("approval") ON "things" TO app_user;`,
         `GRANT INSERT ON "users" TO auth_user;`,
         `GRANT UPDATE ON "users" TO auth_user;`,

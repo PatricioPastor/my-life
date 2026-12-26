@@ -99,6 +99,7 @@ export function Journey({
   const [panel, setPanel] = useState<SignInSource | null>(null)
   // Why the memories stayed closed after the star was pressed, shown as a small notice over the sky.
   const [notice, setNotice] = useState<{ reason: "pending" | "rejected"; username: string } | null>(null)
+  const [signOutFailed, setSignOutFailed] = useState(false)
   // Bumped to load the memories again once the visitor signs in from inside them.
   const [memoriesKey, setMemoriesKey] = useState(0)
   const orbAt = useRef<SkyPoint>({ x: 0.5, y: 0.5 })
@@ -259,7 +260,12 @@ export function Journey({
 
   const onSignOut = () => {
     setNotice(null)
-    void signOut().then(() => {
+    setSignOutFailed(false)
+    void signOut().then((done) => {
+      if (!done) {
+        setSignOutFailed(true)
+        return
+      }
       // The memories are for an approved account: signing out inside them goes back to the sky.
       if (screenRef.current === "memories") dispatch({ type: "back" })
     })
@@ -407,7 +413,7 @@ export function Journey({
           {screen === "memories" && (
             <>
               <BackButton label="Universo" hint="Volver al universo" onClick={() => dispatch({ type: "back" })} />
-              <AccountControl visitor={visitor} onSignIn={() => openPanel("memories")} onSignOut={onSignOut} />
+              <AccountControl visitor={visitor} onSignIn={() => openPanel("memories")} onSignOut={onSignOut} signOutFailed={signOutFailed} />
             </>
           )}
         </div>
@@ -441,7 +447,7 @@ export function Journey({
 
       {!work && onReplayIntro && screen === "sky" && <ReplayIntroButton onClick={onReplayIntro} />}
       {!work && screen === "sky" && (
-        <AccountControl visitor={visitor} onSignIn={() => openPanel("sky")} onSignOut={onSignOut} />
+        <AccountControl visitor={visitor} onSignIn={() => openPanel("sky")} onSignOut={onSignOut} signOutFailed={signOutFailed} />
       )}
       {!work && screen === "sky" && notice && (
         <AccessNotice reason={notice.reason} username={notice.username} onClose={() => setNotice(null)} />
