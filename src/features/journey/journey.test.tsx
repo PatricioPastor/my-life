@@ -689,6 +689,19 @@ describe("Journey account control", () => {
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
+  it("an old failed sign-out is not shown against a new session", async () => {
+    signOut.mockResolvedValueOnce(false)
+    const { rerender } = render(<Journey projects={PROJECTS} crossed visitor={PENDING} />)
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole("alert")).toBeTruthy()
+    rerender(<Journey projects={PROJECTS} crossed visitor={ANON} />)
+    rerender(<Journey projects={PROJECTS} crossed visitor={PENDING} />)
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByText("@ana")).toBeTruthy()
+  })
+
   it("signing out in the memories returns to the sky", async () => {
     signOut.mockResolvedValue(true)
     await toSky()

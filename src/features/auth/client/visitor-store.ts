@@ -44,8 +44,8 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-/** A session read that takes longer than this counts as failed. */
-const READ_TIMEOUT_MS = 8000
+/** A session read or a sign-out that takes longer than this counts as failed. */
+const TIMEOUT_MS = 8000
 
 /** A sign-in, sign-up or sign-out: newer than any session read still in flight, whose answer no longer counts. */
 function settle(visitor: Visitor): Visitor {
@@ -67,9 +67,10 @@ function refresh(): Promise<Visitor> {
       const response = await fetch(`${AUTH_BASE}/get-session`, {
         credentials: "same-origin",
         cache: "no-store",
-        signal: AbortSignal.timeout?.(READ_TIMEOUT_MS),
+        signal: AbortSignal.timeout?.(TIMEOUT_MS),
       })
-      if (response.ok) visitor = visitorFrom(((await readJson(response)) as { user?: unknown } | null)?.user)
+      // Parsed strictly: a body cut short is a failure, not "no session".
+      if (response.ok) visitor = visitorFrom(((await response.json()) as { user?: unknown } | null)?.user)
     } catch {
       // Handled below, like any other failure.
     }
@@ -156,6 +157,7 @@ export async function signOut(): Promise<boolean> {
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
       body: "{}",
+      signal: AbortSignal.timeout?.(TIMEOUT_MS),
     })
     if (response.ok) {
       settle(ANONYMOUS)

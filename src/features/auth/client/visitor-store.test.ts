@@ -153,6 +153,7 @@ describe("signIn, signUp and signOut", () => {
   it.each([
     ["a network failure", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["a server error", () => Promise.resolve(json(500, {}))],
+    ["an answer cut short", (url: unknown) => Promise.resolve(String(url).endsWith("/sign-out") ? json(500, {}) : new Response("{\"user\":", { status: 200 }))],
   ])("signOut reports %s and keeps showing the open session", async (_label, answer) => {
     fetchMock.mockResolvedValueOnce(session("ana", "approved"))
     const { result } = renderHook(() => port.useVisitor())
@@ -164,6 +165,20 @@ describe("signIn, signUp and signOut", () => {
     })
     expect(done).toBe(false)
     expect(result.current.visitor).toEqual({ status: "approved", username: "ana" })
+  })
+
+  it("a sign-out that never answers gives up and is reported", async () => {
+    fetchMock.mockResolvedValueOnce(session("ana", "approved"))
+    const { result } = renderHook(() => port.useVisitor())
+    await waitFor(() => expect(result.current.visitor.status).toBe("approved"))
+    const timeout = new AbortController()
+    const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal)
+    fetchMock.mockImplementationOnce((_url, init) => new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason))))
+    fetchMock.mockResolvedValueOnce(session("ana", "approved"))
+    const leaving = port.signOut()
+    await act(async () => timeout.abort())
+    expect(await leaving).toBe(false)
+    spy.mockRestore()
   })
 
   it("a session read that never answers gives up and is anonymous", async () => {

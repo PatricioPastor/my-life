@@ -100,6 +100,8 @@ export function Journey({
   // Why the memories stayed closed after the star was pressed, shown as a small notice over the sky.
   const [notice, setNotice] = useState<{ reason: "pending" | "rejected"; username: string } | null>(null)
   const [signOutFailed, setSignOutFailed] = useState(false)
+  // The failure belongs to the session it happened in.
+  if (signOutFailed && visitor.status === "anonymous") setSignOutFailed(false)
   // Bumped to load the memories again once the visitor signs in from inside them.
   const [memoriesKey, setMemoriesKey] = useState(0)
   const orbAt = useRef<SkyPoint>({ x: 0.5, y: 0.5 })
