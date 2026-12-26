@@ -30,6 +30,8 @@ export interface HalftoneSkyProps {
   onLayerShift?: (x: number, y: number) => void
   /** Called once if WebGL2 or the shader is unavailable and the sky falls back to its gradient. */
   onUnavailable?: () => void
+  /** Called once when there is a sky to show: its first frame is drawn, or it fell back to the gradient. */
+  onReady?: () => void
   className?: string
   /** Overlays (labels, stars) rendered inside the stage so their pointer events reach the sky. */
   children?: ReactNode
@@ -46,6 +48,7 @@ export function HalftoneSky({
   allowSparkles = true,
   onLayerShift,
   onUnavailable,
+  onReady,
   className,
   children,
 }: HalftoneSkyProps) {
@@ -57,9 +60,9 @@ export function HalftoneSky({
   const params = useMemo(() => resolveSkyParams(preset, pixel === undefined ? {} : { pixel }), [preset, pixel])
 
   // The render loop reads the latest props through this ref, so a prop change never restarts WebGL.
-  const live = useRef({ params, anchors, hidden, allowSparkles, onLayerShift, onUnavailable })
+  const live = useRef({ params, anchors, hidden, allowSparkles, onLayerShift, onUnavailable, onReady })
   useEffect(() => {
-    live.current = { params, anchors, hidden, allowSparkles, onLayerShift, onUnavailable }
+    live.current = { params, anchors, hidden, allowSparkles, onLayerShift, onUnavailable, onReady }
   })
 
   useImperativeHandle(
@@ -77,18 +80,22 @@ export function HalftoneSky({
     const canvas = canvasRef.current
     const stage = stageRef.current
     if (!canvas || !stage) return
+    const fail = () => {
+      setFailed(true)
+      live.current.onUnavailable?.()
+      live.current.onReady?.()
+    }
     const renderer = createSkyRenderer(canvas, stage, {
       getParams: () => live.current.params,
       getAnchors: () => live.current.anchors,
       isHidden: () => live.current.hidden,
       canDropSparkle: () => live.current.allowSparkles,
       onLayerShift: (x, y) => live.current.onLayerShift?.(x, y),
+      onReady: () => live.current.onReady?.(),
+      onFailed: fail,
     })
     rendererRef.current = renderer
-    if (!renderer) {
-      setFailed(true)
-      live.current.onUnavailable?.()
-    }
+    if (!renderer) fail()
     return () => {
       renderer?.stop()
       rendererRef.current = null

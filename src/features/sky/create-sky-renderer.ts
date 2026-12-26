@@ -1,8 +1,13 @@
 import { hexToRgb } from "@/shared/lib/color"
+import { bufferDensity, cellGrid } from "./cell-grid"
+import { createCellTarget } from "./cell-target"
+import { sampleDrawCost } from "./draw-cost"
 import { driftPos } from "./drift"
 import { easeFocus, focusFx, stepFocusAmount } from "./focus"
 import { orbUniforms, type SkyOrb } from "./orb-uniforms"
-import { SKY_UNIFORM_SLOTS, SKY_VERTEX, buildSkyFragment, uniformName } from "./shaders"
+import { linkPrograms } from "./programs"
+import { QUALITY_LEVELS, UNCOVER_MS, frameDrawn, guessLevel, holdQuality, resizedQuality, startQuality } from "./quality"
+import { SKY_UNIFORM_SLOTS, buildCellFragment, buildScreenFragment, buildSkyFragment, uniformName } from "./shaders"
 import type { SkyParams } from "./sky-params"
 import { layoutSkySparkles, pickTint, pushSparkle, type Sparkle, type SparkleAnchor } from "./sparkles"
 
@@ -17,6 +22,10 @@ export interface SkyRendererOptions {
   canDropSparkle: () => boolean
   /** Parallax offset in CSS px (y already flipped to screen space), so labels ride with the sparkles. */
   onLayerShift: (x: number, y: number) => void
+  /** Called once, when the shaders are linked and the first frame is drawn (also while hidden). */
+  onReady: () => void
+  /** Called once instead of `onReady` when the shaders turn out to be unavailable. */
+  onFailed: () => void
 }
 
 export type { SkyOrb } from "./orb-uniforms"
@@ -39,9 +48,33 @@ const MAX_DPR = 1.5
 
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1)
 
+/** A linked program with its uniforms, and the params object it was last fed. */
+function createPass(ctx: WebGL2RenderingContext, program: WebGLProgram) {
+  const loc = (n: string) => ctx.getUniformLocation(program, n)
+  return {
+    program,
+    fed: null as SkyParams | null,
+    tuned: SKY_UNIFORM_SLOTS.map(([key, kind]) => ({ at: loc(uniformName(key)), key, kind })),
+    at: {
+      res: loc("uRes"), dpr: loc("uDpr"), time: loc("uTime"),
+      pointer: loc("uPointer"), pointerOn: loc("uPointerOn"), look: loc("uLook"),
+      sparkCount: loc("uSparkCount"), spark: loc("uSpark"), sparkB: loc("uSparkB"),
+      ripple: loc("uRipple"), planet: loc("uPlanet"), starTints: loc("uStarTints"),
+      anchorCount: loc("uAnchorCount"), focusIndex: loc("uFocusIndex"), focusAmount: loc("uFocusAmount"),
+      focusTime: loc("uFocusTime"), focusMotion: loc("uFocusMotion"), focusFx: loc("uFocusFx"), focusArms: loc("uFocusArms"),
+      orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"),
+    },
+  }
+}
+
+type Pass = ReturnType<typeof createPass>
+
 /**
- * The living sky: raw WebGL2, one fragment pass. Coordinates in and out are 0..1 with y up.
- * Returns null when WebGL2 or the shader is unavailable so the caller can show a fallback.
+ * The living sky: raw WebGL2. The gas is drawn once per cell of the halftone grid into a small texture, then one screen
+ * pass reads it and draws the stars over it; a GPU that cannot do that gets both in a single, slower pass. Coordinates in
+ * and out are 0..1 with y up. The shaders link in the background (see `onReady`), and on a device that cannot keep up the
+ * resolution steps down by itself (see quality.ts). Returns null when WebGL2 is unavailable so the caller can show a
+ * fallback.
  */
 export function createSkyRenderer(
   canvas: HTMLCanvasElement,
@@ -62,48 +95,11 @@ export function createSkyRenderer(
   if (!gl) return null
   const ctx = gl
 
-  const compile = (type: number, text: string) => {
-    const sh = ctx.createShader(type)
-    if (!sh) return null
-    ctx.shaderSource(sh, text)
-    ctx.compileShader(sh)
-    if (!ctx.getShaderParameter(sh, ctx.COMPILE_STATUS)) {
-      console.error("sky shader:", ctx.getShaderInfoLog(sh))
-      ctx.deleteShader(sh)
-      return null
-    }
-    return sh
-  }
-  const vs = compile(ctx.VERTEX_SHADER, SKY_VERTEX)
-  const fs = compile(ctx.FRAGMENT_SHADER, buildSkyFragment(SKY_UNIFORM_SLOTS))
-  const program = vs && fs ? ctx.createProgram() : null
-  if (!vs || !fs || !program) {
-    if (vs) ctx.deleteShader(vs)
-    if (fs) ctx.deleteShader(fs)
-    return null
-  }
-  ctx.attachShader(program, vs)
-  ctx.attachShader(program, fs)
-  ctx.linkProgram(program)
-  ctx.deleteShader(vs)
-  ctx.deleteShader(fs)
-  if (!ctx.getProgramParameter(program, ctx.LINK_STATUS)) {
-    console.error("sky program:", ctx.getProgramInfoLog(program))
-    ctx.deleteProgram(program)
-    return null
-  }
-
-  const loc = (n: string) => ctx.getUniformLocation(program, n)
-  const tuned = SKY_UNIFORM_SLOTS.map(([key, kind]) => ({ at: loc(uniformName(key)), key, kind }))
-  const U = {
-    res: loc("uRes"), dpr: loc("uDpr"), time: loc("uTime"),
-    pointer: loc("uPointer"), pointerOn: loc("uPointerOn"), look: loc("uLook"),
-    sparkCount: loc("uSparkCount"), spark: loc("uSpark"), sparkB: loc("uSparkB"),
-    ripple: loc("uRipple"), planet: loc("uPlanet"), starTints: loc("uStarTints"),
-    anchorCount: loc("uAnchorCount"), focusIndex: loc("uFocusIndex"), focusAmount: loc("uFocusAmount"),
-    focusTime: loc("uFocusTime"), focusMotion: loc("uFocusMotion"), focusFx: loc("uFocusFx"), focusArms: loc("uFocusArms"),
-    orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"),
-  }
+  // Null: this GPU cannot draw the gas apart, so everything goes in one pass.
+  let cells = createCellTarget(ctx)
+  /** The programs in drawing order, the screen always last; null until they are linked. */
+  let passes: Pass[] | null = null
+  let cancelLink = () => {}
   const vao = ctx.createVertexArray()
 
   const reduced = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
@@ -139,6 +135,13 @@ export function createSkyRenderer(
   let raf = 0
   let visible = true
   let alive = true
+  let quality = startQuality(performance.now())
+  let lastPaint = -Infinity
+  /** Whether the last frame was skipped because another screen covers the sky. */
+  let resting = opts.isHidden()
+  /** The timing of the first frames behind the portal: what one costs (NaN until known) and how to stop it. */
+  let costMs = Number.NaN
+  let cancelSample: (() => void) | null = null
 
   const toUv = (e: PointerEvent): [number, number] => {
     const r = canvas.getBoundingClientRect()
@@ -190,11 +193,19 @@ export function createSkyRenderer(
     e.preventDefault()
     cancelAnimationFrame(raf)
     raf = 0
+    cancelSample?.()
+    cancelSample = null
   }
 
   function paint() {
     if (!alive) return
     const p = opts.getParams()
+    if (!passes) {
+      // Still linking: the plain void, the same color as the stage behind the canvas.
+      ctx.clearColor(...hexToRgb(p.voidColor), 1)
+      ctx.clear(ctx.COLOR_BUFFER_BIT)
+      return
+    }
     if (p.seed !== laidOut) {
       sparks = layoutSkySparkles(p.seed, opts.getAnchors())
         .concat(sparks.filter((s) => s.user))
@@ -241,66 +252,149 @@ export function createSkyRenderer(
       -Math.floor(lookY * p.parallax * 1.2 * 28),
     )
 
-    ctx.useProgram(program)
+    const o = orbUniforms(orbGlow, cssH)
+    const feed = (pass: Pass) => {
+      const { at: U } = pass
+      ctx.useProgram(pass.program)
+      // The params rarely change, and a program keeps its uniforms: they are parsed and sent only when they do.
+      if (pass.fed !== p) {
+        pass.fed = p
+        for (const { at, key, kind } of pass.tuned) {
+          if (!at) continue
+          const v = p[key]
+          if (kind === "c") ctx.uniform3fv(at, hexToRgb(String(v)))
+          else ctx.uniform1f(at, Number(v))
+        }
+        p.starTints.forEach((hex, i) => tints.set(hexToRgb(hex), i * 3))
+        ctx.uniform3fv(U.starTints, tints)
+      }
+      ctx.uniform2f(U.res, canvas.width, canvas.height)
+      ctx.uniform1f(U.dpr, canvas.width / cssW)
+      ctx.uniform1f(U.time, t)
+      ctx.uniform2f(U.pointer, lampX * cssW, lampY * cssH)
+      ctx.uniform1f(U.pointerOn, lampOn)
+      ctx.uniform2f(U.look, lookX, lookY)
+      ctx.uniform1i(U.sparkCount, n)
+      ctx.uniform1i(U.anchorCount, Math.min(opts.getAnchors().length, n))
+      ctx.uniform1i(U.focusIndex, focusIndex)
+      ctx.uniform1f(U.focusAmount, easeFocus(focusAmount))
+      ctx.uniform1f(U.focusTime, fxTime)
+      ctx.uniform1f(U.focusMotion, reduced ? 0 : 1)
+      ctx.uniform4f(U.focusFx, fx.flicker, fx.swell, 0, 0)
+      ctx.uniform4f(U.focusArms, fx.arms[0], fx.arms[1], fx.arms[2], fx.arms[3])
+      ctx.uniform4f(U.orb, ...o.orb)
+      ctx.uniform3f(U.orbColor, ...o.color)
+      ctx.uniform1f(U.orbFringe, o.fringe)
+      ctx.uniform4f(U.orbLens, ...o.lens)
+      ctx.uniform4fv(U.spark, sparkA)
+      ctx.uniform4fv(U.sparkB, sparkB)
+      ctx.uniform4fv(U.ripple, ripples)
+      ctx.uniform4f(U.planet, p.planetX * cssW, p.planetY * cssH, p.planetRadius * minSide, p.planet ? 1 : 0)
+    }
+
     ctx.bindVertexArray(vao)
+    if (cells) {
+      const { cols, rows } = cellGrid(cssW, cssH, p.pixel)
+      cells.resize(cols, rows)
+      feed(passes[0])
+      cells.begin()
+      ctx.drawArrays(ctx.TRIANGLES, 0, 3)
+      cells.bind()
+    }
+    feed(passes[passes.length - 1])
     ctx.bindFramebuffer(ctx.FRAMEBUFFER, null)
     ctx.viewport(0, 0, canvas.width, canvas.height)
-    for (const { at, key, kind } of tuned) {
-      if (!at) continue
-      const v = p[key]
-      if (kind === "c") ctx.uniform3fv(at, hexToRgb(String(v)))
-      else ctx.uniform1f(at, Number(v))
-    }
-    p.starTints.forEach((hex, i) => tints.set(hexToRgb(hex), i * 3))
-    ctx.uniform3fv(U.starTints, tints)
-    ctx.uniform2f(U.res, canvas.width, canvas.height)
-    ctx.uniform1f(U.dpr, canvas.width / cssW)
-    ctx.uniform1f(U.time, t)
-    ctx.uniform2f(U.pointer, lampX * cssW, lampY * cssH)
-    ctx.uniform1f(U.pointerOn, lampOn)
-    ctx.uniform2f(U.look, lookX, lookY)
-    ctx.uniform1i(U.sparkCount, n)
-    ctx.uniform1i(U.anchorCount, Math.min(opts.getAnchors().length, n))
-    ctx.uniform1i(U.focusIndex, focusIndex)
-    ctx.uniform1f(U.focusAmount, easeFocus(focusAmount))
-    ctx.uniform1f(U.focusTime, fxTime)
-    ctx.uniform1f(U.focusMotion, reduced ? 0 : 1)
-    ctx.uniform4f(U.focusFx, fx.flicker, fx.swell, 0, 0)
-    ctx.uniform4f(U.focusArms, fx.arms[0], fx.arms[1], fx.arms[2], fx.arms[3])
-    const o = orbUniforms(orbGlow, cssH)
-    ctx.uniform4f(U.orb, ...o.orb)
-    ctx.uniform3f(U.orbColor, ...o.color)
-    ctx.uniform1f(U.orbFringe, o.fringe)
-    ctx.uniform4f(U.orbLens, ...o.lens)
-    ctx.uniform4fv(U.spark, sparkA)
-    ctx.uniform4fv(U.sparkB, sparkB)
-    ctx.uniform4fv(U.ripple, ripples)
-    ctx.uniform4f(U.planet, p.planetX * cssW, p.planetY * cssH, p.planetRadius * minSide, p.planet ? 1 : 0)
     ctx.drawArrays(ctx.TRIANGLES, 0, 3)
   }
 
-  function resize() {
+  /** Fits the buffer to the canvas at the current quality. Changing it clears it, so a paint must follow at once. */
+  function fit(): boolean {
     const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR)
+    const density = bufferDensity(dpr, opts.getParams().pixel, QUALITY_LEVELS[quality.level].scale)
     cssW = Math.max(canvas.clientWidth, 1)
     cssH = Math.max(canvas.clientHeight, 1)
-    const w = Math.floor(cssW * dpr)
-    const h = Math.floor(cssH * dpr)
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w
-      canvas.height = h
-    }
-    if (reduced) paint()
+    // The nudge keeps a product that should be whole (1200 * 2/3) from losing a pixel to rounding.
+    const w = Math.max(Math.floor(cssW * density + 1e-6), 1)
+    const h = Math.max(Math.floor(cssH * density + 1e-6), 1)
+    if (canvas.width === w && canvas.height === h) return false
+    canvas.width = w
+    canvas.height = h
+    return true
   }
 
-  function frame() {
+  function resize() {
+    const changed = fit()
+    if (changed) quality = resizedQuality(quality, performance.now())
+    if (changed || reduced) paint()
+  }
+
+  /** Ends the hidden timing and starts at the level it suggests. */
+  function applySample() {
+    if (!cancelSample) return
+    cancelSample()
+    cancelSample = null
+    quality = startQuality(performance.now(), guessLevel(costMs))
+    if (fit()) paint()
+  }
+
+  function draw(now: number) {
+    const { fps } = QUALITY_LEVELS[quality.level]
+    // A little under the cap's interval, so a screen's own jitter does not turn 30 fps into 20.
+    if (fps !== null && now - lastPaint < 1000 / fps - 4) return
+    lastPaint = now
+    const before = quality.level
+    quality = frameDrawn(quality, now)
+    if (quality.level !== before) fit()
+    paint()
+  }
+
+  function frame(now: number) {
     raf = 0
     // Behind other screens the sky only idles; it wakes the moment it is shown.
-    if (!opts.isHidden()) paint()
+    if (opts.isHidden()) resting = true
+    else {
+      if (resting) {
+        resting = false
+        applySample()
+        // With no timing to start from, a slow device needs the first verdict sooner.
+        quality = holdQuality(quality, now, Number.isNaN(costMs) ? undefined : UNCOVER_MS)
+      }
+      draw(now)
+    }
     if (alive && visible && !document.hidden) raf = requestAnimationFrame(frame)
   }
 
   function wake() {
-    if (alive && !reduced && !raf && visible && !document.hidden) raf = requestAnimationFrame(frame)
+    if (!alive || !passes || reduced || raf || !visible || document.hidden) return
+    quality = holdQuality(quality, performance.now())
+    raf = requestAnimationFrame(frame)
+  }
+
+  function link() {
+    const fragments = cells ? [buildCellFragment(), buildScreenFragment()] : [buildSkyFragment()]
+    cancelLink = linkPrograms(ctx, fragments, (programs) => {
+      if (programs) {
+        passes = programs.map((program) => createPass(ctx, program))
+        begin()
+      } else if (cells && !ctx.isContextLost()) {
+        cells.dispose()
+        cells = null
+        link()
+      } else opts.onFailed()
+    })
+  }
+
+  function begin() {
+    paint()
+    // Behind the portal nobody sees the sky yet: time a few frames now, so the crossing already runs at a level that fits.
+    if (opts.isHidden() && !reduced && !document.hidden) {
+      cancelSample = sampleDrawCost(ctx, paint, (ms, last) => {
+        costMs = ms
+        if (last) applySample()
+      })
+    }
+    wake()
+    opts.onReady()
   }
 
   stage.addEventListener("pointermove", onMove)
@@ -320,9 +414,9 @@ export function createSkyRenderer(
   const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null
   ro?.observe(canvas)
 
-  resize()
+  fit()
   paint()
-  wake()
+  link()
 
   return {
     orb: (glow) => {
@@ -360,8 +454,11 @@ export function createSkyRenderer(
       stage.removeEventListener("pointerleave", onLeave)
       stage.removeEventListener("pointercancel", onLeave)
       canvas.removeEventListener("webglcontextlost", onLost)
+      cancelLink()
+      cancelSample?.()
+      cells?.dispose()
+      passes?.forEach((pass) => ctx.deleteProgram(pass.program))
       ctx.deleteVertexArray(vao)
-      ctx.deleteProgram(program)
     },
   }
 }

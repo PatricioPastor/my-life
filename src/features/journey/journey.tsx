@@ -72,7 +72,10 @@ interface JourneyProps {
   openProject?: string
   /** Story only: the visitor went through the portal; the sky eases out of its zoom and comes alive. */
   crossed?: boolean
-  /** Called once, when the journey is mounted: the page waits for it before letting the portal go. */
+  /**
+   * Called once, when the journey is mounted and its sky has something to show (a first frame, or its fallback): the page
+   * waits for it before letting the portal go.
+   */
   onReady?: () => void
   /** Story only: who is visiting (the accounts port). It sets what the memory star and the account control offer. */
   visitor?: Visitor
@@ -135,10 +138,6 @@ export function Journey({
   useEffect(() => {
     screenRef.current = screen
   })
-  const onReadyRef = useRef(onReady)
-  useEffect(() => {
-    onReadyRef.current?.()
-  }, [])
 
   // A star the reticle has captured must not drift out from under the pointer, so the parallax
   // freezes while something is captured (which includes the press itself). On release the layer
@@ -306,6 +305,7 @@ export function Journey({
           allowSparkles={screen === "sky"}
           onLayerShift={onLayerShift}
           onUnavailable={() => setSkyFailed(true)}
+          onReady={onReady}
         >
           {screen === "sky" && (
             <FacetStars

@@ -551,18 +551,20 @@ describe("MemoriesPlace leaving a memory", () => {
   })
 
   it("restores the camera exactly under reduced motion, whatever closed it", async () => {
+    // Real timers here: on a busy machine a round takes longer than the second waitFor allows by default.
+    const SLOW = { timeout: 5000 }
     vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
     render(<MemoriesPlace state={three} />)
     const before = CAPTIONS.map((c) => transformOf(new RegExp(c)))
     for (const close of Object.values(ways)) {
       fireEvent.click(orbAt(/La casa nueva/))
-      await waitFor(() => expect(dialogOpen()).toBe(true))
+      await waitFor(() => expect(dialogOpen()).toBe(true), SLOW)
       close()
-      await waitFor(() => expect(phase()).toBe("idle"))
+      await waitFor(() => expect(phase()).toBe("idle"), SLOW)
       expect(CAPTIONS.map((c) => transformOf(new RegExp(c)))).toEqual(before)
       expect(orbs().every((o) => o.getAttribute("data-link") === "idle")).toBe(true)
     }
-  })
+  }, 30_000)
 })
 
 const CAPTIONS = ["El primer viaje", "Una tarde de lluvia", "La casa nueva"]

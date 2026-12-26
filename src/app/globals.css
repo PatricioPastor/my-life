@@ -299,6 +299,16 @@
   }
 }
 
+/* Smooth scrolling: everything that scrolls, unless the visitor asked for less motion. A jump that must be instant says so
+ * itself: scrollTo({ behavior: "instant" }). DESIGN.md, "Scrolling". */
+@layer base {
+  @media (prefers-reduced-motion: no-preference) {
+    * {
+      scroll-behavior: smooth;
+    }
+  }
+}
+
 /* Landing motion, ported from the design canvas. Curves and durations are exact. */
 @layer components {
   .ui button {
@@ -1673,7 +1683,8 @@
 .mc {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  /* Above every dialog (z-60 and z-61): the reticle is the pointer. */
+  z-index: 70;
   pointer-events: none;
   contain: layout style;
   opacity: 0;

@@ -12,9 +12,9 @@ interface AsciiTunnelProps {
   palette?: TunnelPalette
   /** Grows the portal before it lives; read once, when the canvas starts. Left out, the tunnel is there at once. */
   build?: TunnelBuild
-  /** Caps the frame rate (the light version); left out, every frame is drawn. */
+  /** Caps the frame rate (the light version); left out, only a device that cannot keep up is capped. */
   maxFps?: number
-  /** Called when the canvas cannot start (no 2D context), so the caller can show something else. */
+  /** Called when no canvas can start (neither WebGL2 nor 2D), so the caller can show something else. */
   onUnavailable?: () => void
 }
 
@@ -54,7 +54,8 @@ export function AsciiTunnel({ state, seed, palette, build, maxFps, onUnavailable
   return (
     <>
       <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 block h-full w-full" />
-      {/* A blurred half-resolution copy of the tunnel, screen-blended over it. The renderer drives its opacity. */}
+      {/* Only the 2D fallback shows this one: a blurred half-resolution copy of the tunnel, screen-blended over it, whose
+          opacity the renderer drives. The WebGL2 painter draws the same bloom itself and leaves it out of the page. */}
       <canvas
         ref={bloomRef}
         aria-hidden="true"

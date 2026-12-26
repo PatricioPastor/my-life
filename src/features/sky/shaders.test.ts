@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { SKY_UNIFORM_SLOTS, SKY_VERTEX, buildSkyFragment, uniformName } from "./shaders"
+import {
+  SKY_UNIFORM_SLOTS, SKY_VERTEX, buildCellFragment, buildScreenFragment, buildSkyFragment, uniformName,
+} from "./shaders"
 
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1
 
@@ -165,5 +167,47 @@ describe("buildSkyFragment", () => {
   it("has no duplicate slot names", () => {
     const names = SKY_UNIFORM_SLOTS.map(([k]) => k)
     expect(new Set(names).size).toBe(names.length)
+  })
+})
+
+describe("the two-pass sky", () => {
+  const cells = buildCellFragment()
+  const screen = buildScreenFragment()
+  const single = buildSkyFragment()
+
+  it("runs the field only in the cell pass, never per screen pixel", () => {
+    expect(count(cells, "= field(")).toBe(1)
+    expect(screen).not.toContain("field(")
+    expect(screen).not.toContain("fbm(")
+    expect(screen).toContain("texelFetch(uCells")
+  })
+
+  it("carries the cells in an integer format, exact enough and core in WebGL2", () => {
+    expect(screen).toContain("uniform highp usampler2D uCells;")
+    expect(cells).toContain("out uvec4 frag;")
+    expect(cells).toContain("packHalf2x16(")
+    expect(screen).toContain("unpackHalf2x16(")
+  })
+
+  it("shares its code with the single pass, so the fallback cannot drift from it", () => {
+    const body = (src: string, from: string, to: string) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)))
+    expect(body(cells, "vec3 field(", "uvec4 writeCell(").trim()).toBe(body(single, "vec3 field(", "// Erratic pixel motes").trim())
+    expect(body(screen, "vec3 starAcc", "frag =")).toBe(body(single, "vec3 starAcc", "frag ="))
+  })
+
+  it("works out per cell which sparkles reach it, always counting the focused one", () => {
+    const near = cells.slice(cells.indexOf("uint sparksNear("), cells.indexOf("CellLook cellLook("))
+    expect(near).toContain("i == uFocusIndex ||")
+    expect(near).toContain("onRay ||")
+    expect(screen).not.toContain("sparksNear(")
+  })
+
+  it("draws at a pixel only the sparkles that reach its cell", () => {
+    const loop = screen.slice(screen.indexOf("if (look.sparks != 0u)"), screen.indexOf("float age"))
+    expect(loop).toContain("(look.sparks & (1u << uint(i))) == 0u) continue;")
+  })
+
+  it("skips a star's clearing in the gas once it is far", () => {
+    expect(cells).toMatch(/if \(dist > [\d.]+ \* halo\) continue;/)
   })
 })

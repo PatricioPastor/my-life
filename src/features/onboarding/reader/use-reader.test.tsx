@@ -1,5 +1,5 @@
-import { act, renderHook } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { act, cleanup, renderHook } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
 import type { Block } from "@/shared/content"
 import { useReader } from "./use-reader"
 
@@ -7,6 +7,9 @@ const story = (second = "second paragraph here"): Block[] => [
   { type: "paragraph", runs: [{ kind: "text", text: "first paragraph here" }] },
   { type: "paragraph", runs: [{ kind: "text", text: second }] },
 ]
+
+// The reader paints on a clock: left mounted, it would tick after the test environment is gone.
+afterEach(cleanup)
 
 describe("useReader story identity", () => {
   it("keeps the position and progress when the blocks are rebuilt with the same content", () => {

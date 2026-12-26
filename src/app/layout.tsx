@@ -52,6 +52,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="es"
+      // Next turns the site's smooth scrolling off while it changes route, so a new page never glides to its top.
+      data-scroll-behavior="smooth"
       className={`${doto.variable} ${silkscreen.variable} ${spectral.variable} dark h-full antialiased`}
     >
       <head>

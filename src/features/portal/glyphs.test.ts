@@ -73,6 +73,15 @@ describe("gridFor", () => {
     expect(gridFor(3840, 2160).font).toBeGreaterThan(gridFor(1440, 900).font)
   })
 
+  it("gives larger glyphs and fewer cells for a share of them, on a phone too", () => {
+    for (const [w, h] of [[390, 844], [1920, 1080]]) {
+      const all = gridFor(w, h)
+      const some = gridFor(w, h, 0.75)
+      expect((all.cw * all.ch) / (some.cw * some.ch)).toBeCloseTo(0.75, 5)
+      expect(some.font).toBeGreaterThan(all.font)
+    }
+  })
+
   it("survives a zero-size stage", () => {
     const g = gridFor(0, 0)
     expect(g.cw).toBeGreaterThan(0)
