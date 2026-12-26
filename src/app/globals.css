@@ -1673,7 +1673,8 @@
 .mc {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  /* Above every dialog (z-60 and z-61): the reticle is the pointer. */
+  z-index: 70;
   pointer-events: none;
   contain: layout style;
   opacity: 0;
