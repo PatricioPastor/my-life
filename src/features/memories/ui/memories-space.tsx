@@ -19,6 +19,8 @@ import { useMemories } from "./use-memories"
 
 interface MemoriesSpaceProps {
   accent?: string
+  /** Offered inside when the memories answer `no_session`: opens the sign-in panel. */
+  onSignIn?: () => void
 }
 
 /** The contribution form: closed, open on its own (the pill in the top bar), or open from a memory (its own Contribuir). */
@@ -33,7 +35,7 @@ interface ContributeState {
  * offers "Contribuir", from the top bar and from the glass of a memory (which starts from that memory). A memory saved
  * here is appended to the end of the list, so the orbs already on the stage stay exactly where they are.
  */
-export function MemoriesSpace({ accent }: MemoriesSpaceProps) {
+export function MemoriesSpace({ accent, onSignIn }: MemoriesSpaceProps) {
   const loaded = useMemories(listMemories)
   const [added, setAdded] = useState<readonly MemoryView[]>([])
   const [contribute, setContribute] = useState<ContributeState>({ open: false, related: null })
@@ -44,6 +46,7 @@ export function MemoriesSpace({ accent }: MemoriesSpaceProps) {
     <MemoriesPlace
       state={state}
       accent={accent}
+      onSignIn={onSignIn}
       share={(id) => shareMemory({ id })}
       onView={(id) => recordMemoryView({ id })}
       onContribute={(memory) => setContribute({ open: true, related: relatedFrom(memory) })}

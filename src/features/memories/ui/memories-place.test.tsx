@@ -68,9 +68,18 @@ describe("MemoriesPlace states", () => {
     expect(screen.getByRole("status").textContent).toBe("No pudimos cargar los recuerdos.")
   })
 
-  it("asks to come back in when there is no session", () => {
-    render(<MemoriesPlace state={{ status: "error", reason: "no_session" }} />)
-    expect(screen.getByRole("status").textContent).toBe("Vuelve a entrar para ver los recuerdos.")
+  it("offers to sign in when there is no session (it expired, or access was revoked), never Vuelve a entrar", () => {
+    const onSignIn = vi.fn()
+    render(<MemoriesPlace state={{ status: "error", reason: "no_session" }} onSignIn={onSignIn} />)
+    expect(screen.getByRole("status").textContent).toBe("Inicia sesión para ver los recuerdos.")
+    expect(screen.queryByText(/Vuelve a entrar/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }))
+    expect(onSignIn).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers no sign-in for any other failure", () => {
+    render(<MemoriesPlace state={{ status: "error", reason: "unavailable" }} onSignIn={vi.fn()} />)
+    expect(screen.queryByRole("button", { name: "Iniciar sesión" })).toBeNull()
   })
 
   it("renders no controls of its own when there is nothing to open and no action", () => {

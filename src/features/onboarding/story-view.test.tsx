@@ -38,7 +38,7 @@ const surface = () => document.querySelector<HTMLElement>(".ob-scroll")!
 const tap = (el: Element = surface()) => fireEvent.click(el)
 
 function mount(props: Partial<Parameters<typeof StoryView>[0]> = {}) {
-  return render(<StoryView story={STORY} from={null} away={false} onContinue={() => {}} {...props} />)
+  return render(<StoryView story={STORY} from={null} onContinue={() => {}} {...props} />)
 }
 // In small steps, each in its own act: React commits (and runs the effects that schedule the next timer) between steps.
 async function advance(ms: number) {
@@ -154,7 +154,7 @@ describe("StoryView reading", () => {
     fireEvent.keyDown(document, { key: "ArrowDown" })
     expect(active()).toBe(2)
     const other: Story = { ...STORY, blocks: [{ type: "paragraph", runs: [{ kind: "text", text: "Otra historia distinta." }] }] }
-    view.rerender(<StoryView story={other} from={null} away={false} onContinue={() => {}} />)
+    view.rerender(<StoryView story={other} from={null} onContinue={() => {}} />)
     expect(blocks().map((b) => b.textContent)).toEqual(["Otra historia distinta."])
     expect(active()).toBe(0)
     expect(painted(blocks()[0]!)).toBe(0)
@@ -227,13 +227,6 @@ describe("StoryView reading", () => {
     fireEvent.keyDown(document, { key: "ArrowUp" })
     fireEvent.keyDown(document, { key: "ArrowDown" })
     expect(track.mock.calls).toEqual([["story_completed"]])
-  })
-
-  it("ignores gestures while another step is on stage", async () => {
-    mount({ away: true })
-    await advance(READ_START_MS)
-    fireEvent.keyDown(document, { key: "ArrowDown" })
-    expect(active()).toBe(0)
   })
 
   it("can take the keyboard: the surface is focusable", () => {
@@ -320,13 +313,6 @@ describe("StoryView tap to continue", () => {
     tap(bar())
     expect(painted(blocks()[0]!)).toBeLessThan(4)
     expect(active()).toBe(0)
-  })
-
-  it("does not tap while another step is on stage", async () => {
-    mount({ away: true })
-    await advance(READ_START_MS + 300)
-    tap()
-    expect(painted(blocks()[0]!)).toBeLessThan(4)
   })
 
   it("keeps the progress and the completion event working through taps", async () => {

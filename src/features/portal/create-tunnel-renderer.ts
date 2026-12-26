@@ -1,5 +1,5 @@
 import { rgba } from "@/shared/lib/color"
-import type { GateStatus } from "./gate-machine"
+import type { TunnelState } from "./tunnel-state"
 import { blendStep, createBlendCache, smooth } from "./color-blend"
 import { createHeartbeat } from "./heartbeat"
 import { PORTAL } from "./portal-palette"
@@ -42,7 +42,7 @@ export type TunnelBuild = (dt: number) => TunnelBuildFrame | null
 
 export interface TunnelOptions {
   /** Read every frame, so a state change never restarts the loop. */
-  getGate: () => GateStatus
+  getState: () => TunnelState
   /** Seeds the ring colors and the heartbeat; by default drawn once per visit so every visit paints its own. */
   seed?: number
   /** A canvas layered above this one; it gets a half-resolution copy every frame, and its opacity follows the beat. */
@@ -56,7 +56,7 @@ export interface TunnelOptions {
 }
 
 export interface TunnelRenderer {
-  /** Repaints the current frame; the only way a static (reduced motion) tunnel reacts to a gate change. */
+  /** Repaints the current frame; the only way a static (reduced motion) tunnel reacts to a state change. */
   refresh: () => void
   stop: () => void
 }
@@ -83,15 +83,15 @@ function hash(a: number, b: number): number {
   return (h >>> 0) / 4294967296
 }
 
-// The gate's state is the throttle: idle drift, a lurch while checking,
+// The state is the throttle: idle drift, a lurch while checking,
 // a stall when refused, a warp when the door opens.
-function targetSpeed(gate: GateStatus): number {
-  return gate === "granted" ? 7 : gate === "checking" ? 1.6 : gate === "denied" ? 0.16 : gate === "requested" ? 0.35 : 0.55
+function targetSpeed(state: TunnelState): number {
+  return state === "granted" ? 7 : state === "checking" ? 1.6 : state === "denied" ? 0.16 : state === "requested" ? 0.35 : 0.55
 }
 
 // Extra speed a beat adds at full surge: the tunnel is "expelled" forward on every beat.
-function surgeSpeed(gate: GateStatus): number {
-  return gate === "granted" ? 2 : gate === "checking" ? 2.6 : gate === "denied" ? 0.5 : gate === "requested" ? 0.9 : 1.6
+function surgeSpeed(state: TunnelState): number {
+  return state === "granted" ? 2 : state === "checking" ? 2.6 : state === "denied" ? 0.5 : state === "requested" ? 0.9 : 1.6
 }
 
 interface Band {
@@ -151,25 +151,25 @@ export function createTunnelRenderer(
 
   function draw(dt: number) {
     if (!alive || !ctx) return
-    const gate = options.getGate()
+    const state = options.getState()
     let build: TunnelBuildFrame | null = null
     if (!built && options.build) {
-      build = options.build(dt * (gate === "granted" ? LEAVE_BUILD_RATE : 1))
+      build = options.build(dt * (state === "granted" ? LEAVE_BUILD_RATE : 1))
       built = !build
     }
     // A static tunnel neither beats nor surges; a building one beats for the first time once it is built.
     const pulse = reduced || build ? null : beat
-    if (pulse) pulse.advance(dt, gate)
+    if (pulse) pulse.advance(dt, state)
     const sample = pulse ? pulse.sample() : null
     const surge = sample ? sample.surge : 0
 
-    speed += (targetSpeed(gate) + (build ? build.rush : 0) - speed) * (1 - Math.exp(-dt * (gate === "granted" ? 1.4 : 3)))
-    phase += (speed + surge * surgeSpeed(gate)) * dt
+    speed += (targetSpeed(state) + (build ? build.rush : 0) - speed) * (1 - Math.exp(-dt * (state === "granted" ? 1.4 : 3)))
+    phase += (speed + surge * surgeSpeed(state)) * dt
     twist += speed * dt * 0.012
     const follow = 1 - Math.exp(-dt * 2.2)
     vx += (0.5 + (pointerX - 0.5) * 0.45 - vx) * follow
     vy += (0.5 + (pointerY - 0.5) * 0.45 - vy) * follow
-    const gain = gate === "granted" ? 1 + Math.min(speed / 7, 1) * 0.7 : gate === "denied" ? 0.55 : 1
+    const gain = state === "granted" ? 1 + Math.min(speed / 7, 1) * 0.7 : state === "denied" ? 0.55 : 1
 
     bands.length = 0
     if (build) {

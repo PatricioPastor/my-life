@@ -11,9 +11,9 @@ describe("buildAccessRequest", () => {
     expect(buildAccessRequest("ana").href).toBe("https://ig.me/m/patriciopastor_")
   })
 
-  it("puts the visitor's normalized handle in the message", () => {
+  it("names the account's normalized username in the message", () => {
     expect(buildAccessRequest(" @Ana.B ").message).toBe(
-      "¡Hola! Me gustaría entrar a tu sitio. Mi Instagram es @ana.b.",
+      "¡Hola! Creé una cuenta en tu sitio con el usuario @ana.b. ¿Me la apruebas?",
     )
   })
 })

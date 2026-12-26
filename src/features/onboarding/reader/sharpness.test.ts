@@ -58,7 +58,7 @@ describe("text sharpness rules", () => {
 
   it("does not hold a finished animation on the containers of text (fill-mode backwards only)", () => {
     // These three rules carry an `animation` shorthand: check it is there, so the guard cannot pass on an empty match.
-    for (const s of [".rd-stage", ".ob-hw", ".ob-story"]) {
+    for (const s of [".rd-stage", ".ob-story"]) {
       for (const r of rules(s)) if (/animation:/.test(r)) expect(r, s).not.toMatch(FILL)
       expect(rules(s).some((r) => /animation:/.test(r)), s).toBe(true)
     }

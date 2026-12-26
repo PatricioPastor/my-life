@@ -56,6 +56,16 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+describe("MemoriesSpace without a session", () => {
+  it("passes the sign-in CTA through to the place when the memories answer no_session", async () => {
+    listMemories.mockResolvedValue({ ok: false, reason: "no_session" })
+    const onSignIn = vi.fn()
+    render(<MemoriesSpace onSignIn={onSignIn} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Iniciar sesión" }))
+    expect(onSignIn).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe("MemoriesSpace adding a memory", () => {
   it("offers Contribuir once the memories are ready, even when there are none", async () => {
     listMemories.mockResolvedValue({ ok: true, memories: [] })

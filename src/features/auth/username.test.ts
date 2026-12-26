@@ -10,6 +10,11 @@ describe("usernames", () => {
 
   it("are 3 to 30 of [a-z0-9._]", () => {
     for (const ok of ["ana", "a.b_c9", "a".repeat(30)]) expect(isValidUsername(ok), ok).toBe(true)
+    for (const ok of ["bea.", ".bea", "_a_", "..7"]) expect(isValidUsername(ok), ok).toBe(true)
     for (const bad of ["ab", "a".repeat(31), "Ana", "an-a", "an@a", "añ", "a b", ""]) expect(isValidUsername(bad), bad).toBe(false)
+  })
+
+  it("need at least one letter or digit: dots and underscores alone name nobody", () => {
+    for (const bad of ["...", "___", "._.", ".".repeat(30)]) expect(isValidUsername(bad), bad).toBe(false)
   })
 })

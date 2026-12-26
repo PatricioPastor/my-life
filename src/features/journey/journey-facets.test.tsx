@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@/features/gate/actions", () => ({ checkHandle: vi.fn() }))
 vi.mock("@/features/memories/actions", () => ({
   listMemories: vi.fn(),
   prepareUpload: vi.fn(),

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { AsciiTunnel } from "@/features/gate/ascii-tunnel"
+import { AsciiTunnel } from "@/features/portal/ascii-tunnel"
 import { useReducedMotion } from "@/features/onboarding/reader/use-reduced-motion"
 import { cn } from "@/shared/lib/utils"
 import { detectAcceleration, type Acceleration } from "./acceleration"
@@ -104,7 +104,7 @@ export function PortalEntry({ session, onIncognito, onSignIn, onAutoEnter, leavi
             <div data-entry-fallback aria-hidden="true" className="entry-fallback absolute inset-0" />
           ) : (
             <AsciiTunnel
-              gate={leaving ? "granted" : "idle"}
+              state={leaving ? "granted" : "idle"}
               build={build}
               maxFps={accel === "light" ? LIGHT_FPS : undefined}
               onUnavailable={() => setCanvasDown(true)}

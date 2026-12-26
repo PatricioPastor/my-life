@@ -45,7 +45,7 @@ function paint(palette?: { rings: readonly string[]; deep: string }, extra: Part
   const canvas = sizedCanvas(...(size ?? [0, 0]))
   vi.spyOn(canvas, "getContext").mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
   const stage = document.createElement("div")
-  const renderer = createTunnelRenderer(canvas, stage, { getGate: () => "granted", seed: 1, palette, ...extra })
+  const renderer = createTunnelRenderer(canvas, stage, { getState: () => "granted", seed: 1, palette, ...extra })
   renderer?.stop()
   return { fills, glyphs }
 }
@@ -84,20 +84,20 @@ describe("createTunnelRenderer build", () => {
       { x: 0.4, y: 0.2, b: 0.9, c: 1 },
       { x: 0, y: -0.4, b: 0.3, c: 2 },
     ]
-    const { glyphs } = paint(undefined, { getGate: () => "idle", build: () => frameOf({ particles }) }, size)
+    const { glyphs } = paint(undefined, { getState: () => "idle", build: () => frameOf({ particles }) }, size)
     expect(glyphs).toHaveLength(3)
   })
 
   it("lights a dense point at the vanishing point as the core gathers", () => {
-    const dark = paint(undefined, { getGate: () => "idle", build: () => frameOf({}) }, size).glyphs
-    const lit = paint(undefined, { getGate: () => "idle", build: () => frameOf({ core: 1, coreSize: 0.15 }) }, size).glyphs
+    const dark = paint(undefined, { getState: () => "idle", build: () => frameOf({}) }, size).glyphs
+    const lit = paint(undefined, { getState: () => "idle", build: () => frameOf({ core: 1, coreSize: 0.15 }) }, size).glyphs
     expect(dark).toHaveLength(0)
     expect(lit.length).toBeGreaterThan(4)
   })
 
   it("paints the same frame as today once the build is done, so nothing cuts or swaps", () => {
-    const today = paint(undefined, { getGate: () => "idle" }, size)
-    const built = paint(undefined, { getGate: () => "idle", build: () => null }, size)
+    const today = paint(undefined, { getState: () => "idle" }, size)
+    const built = paint(undefined, { getState: () => "idle", build: () => null }, size)
     expect(built.glyphs).toEqual(today.glyphs)
     expect(built.fills).toEqual(today.fills)
   })
@@ -105,8 +105,8 @@ describe("createTunnelRenderer build", () => {
   it("ignores the build under reduced motion and shows the finished portal", () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), addEventListener() {}, removeEventListener() {} }))
     const build = vi.fn(() => frameOf({}))
-    const today = paint(undefined, { getGate: () => "idle" }, size)
-    const reduced = paint(undefined, { getGate: () => "idle", build }, size)
+    const today = paint(undefined, { getState: () => "idle" }, size)
+    const reduced = paint(undefined, { getState: () => "idle", build }, size)
     expect(build).not.toHaveBeenCalled()
     expect(reduced.glyphs).toEqual(today.glyphs)
   })
@@ -121,7 +121,7 @@ describe("createTunnelRenderer loop", () => {
     const { ctx } = recordingContext()
     const canvas = sizedCanvas(40, 40)
     vi.spyOn(canvas, "getContext").mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
-    const renderer = createTunnelRenderer(canvas, document.createElement("div"), { getGate: () => "idle", seed: 1, ...extra })!
+    const renderer = createTunnelRenderer(canvas, document.createElement("div"), { getState: () => "idle", seed: 1, ...extra })!
     return { renderer, callbacks, cancel }
   }
 

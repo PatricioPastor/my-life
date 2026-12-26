@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
-import RootLayout from "./layout"
+import RootLayout, { metadata } from "./layout"
 
 // The faces next/font builds at compile time, and the analytics, have no place in a test: stand-ins render nothing.
 vi.mock("next/font/google", () => {
@@ -28,5 +28,16 @@ describe("the root layout's connections to Fontshare", () => {
     const links = page().head.querySelectorAll(`link[rel="preconnect"][href="https://cdn.fontshare.com"]`)
     expect(links).toHaveLength(1)
     expect(links[0]!.getAttribute("crossorigin")).toBe("anonymous")
+  })
+})
+
+describe("the home's description", () => {
+  // The site is open now: only the memories are for people the owner knows.
+  it("never says the site is by invitation only, and says the memories are for people I know", () => {
+    const text = JSON.stringify(metadata)
+    expect(text).not.toMatch(/invitaci/i)
+    for (const description of [metadata.description, metadata.openGraph?.description, metadata.twitter?.description]) {
+      expect(description).toBe("Historias, escritos y proyectos de Patricio Pastor. Los recuerdos, para quienes conozco.")
+    }
   })
 })

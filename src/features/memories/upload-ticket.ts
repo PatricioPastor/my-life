@@ -14,12 +14,12 @@ export interface UploadTicket {
 }
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/
-// Domain separation: a session cookie, signed with the same secret, can never verify as a ticket.
+// Domain separation: nothing else signed with the same secret (a share link, a bare HMAC) can ever verify as a ticket.
 const DOMAIN = "upload-ticket:"
 
 const mac = (encoded: string, secret: string) => createHmac("sha256", secret).update(`${DOMAIN}${encoded}`).digest()
 
-/** Token: `base64url(JSON payload).base64url(HMAC-SHA256(domain + encoded payload, secret))`, like the session. */
+/** Token: `base64url(JSON payload).base64url(HMAC-SHA256(domain + encoded payload, secret))`. */
 export function signUploadTicket(ticket: UploadTicket, secret: string): string {
   const payload = {
     h: ticket.h,

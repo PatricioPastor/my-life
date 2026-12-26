@@ -1,173 +1,257 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { AuthResult, Visitor } from "@/features/auth"
 
 const track = vi.fn()
-const journeyMounts = vi.fn()
-const journeyProjects = vi.fn()
-const push = vi.fn()
 vi.mock("@/shared/analytics", () => ({ track: (...a: unknown[]) => track(...a) }))
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push, prefetch: () => {} }) }))
-vi.mock("@/features/sky/warm-up", () => ({ warmUpSky: () => {} }))
-vi.mock("./gpu-probe", () => ({ probeRenderer: () => ({ webgl2: true, renderer: "Apple M2" }) }))
-vi.mock("./idle", () => ({ whenIdle: () => () => {} }))
 vi.mock("./font", () => ({
   FONT_WAIT_MS: 800,
   loadGambarino: () => Promise.resolve(),
   fontReadyOrTimeout: () => Promise.resolve("ready"),
 }))
 vi.mock("@/features/cursor", () => ({ MagneticCursor: () => null }))
-// The lazy journey is replaced by a stand-in that exposes the replay control, counts its mounts and reports its projects.
+// The portal is the real one; only its canvas and the hardware check are stood in for.
+vi.mock("@/features/entry/acceleration", () => ({ detectAcceleration: () => "full" }))
+vi.mock("@/features/portal/create-tunnel-renderer", () => ({ createTunnelRenderer: () => ({ refresh() {}, stop() {} }) }))
+
+// The accounts port: the visitor is set per test, signing in is a mock.
+const auth = vi.hoisted(() => ({
+  visitor: { status: "anonymous" } as Visitor,
+  listeners: new Set<() => void>(),
+  set(next: Visitor) {
+    this.visitor = next
+    for (const l of this.listeners) l()
+  },
+}))
+const signIn = vi.fn<(i: { username: string; password: string }) => Promise<AuthResult>>()
+const refresh = vi.fn(async () => auth.visitor)
+vi.mock("@/features/auth/client/visitor-store", async () => {
+  const React = await import("react")
+  return {
+    useVisitor: () => {
+      const visitor = React.useSyncExternalStore(
+        (l: () => void) => {
+          auth.listeners.add(l)
+          return () => auth.listeners.delete(l)
+        },
+        () => auth.visitor,
+      )
+      return { visitor, refresh }
+    },
+    signIn: (i: { username: string; password: string }) => signIn(i),
+    signUp: vi.fn(),
+    signOut: vi.fn(),
+  }
+})
+
+// The lazy journey is a stand-in that reports its props and mounts, and offers the replay control.
+const journey = vi.hoisted(() => ({ mounts: 0, props: null as null | Record<string, unknown> }))
 vi.mock("next/dynamic", async () => {
   const React = await import("react")
   return {
     default: () =>
-      function JourneyStub({ onReplayIntro, projects }: { onReplayIntro?: () => void; projects?: unknown }) {
+      function JourneyStub(props: { onReplayIntro?: () => void; onReady?: () => void; crossed?: boolean }) {
+        journey.props = props
         React.useEffect(() => {
-          journeyMounts()
+          journey.mounts += 1
+          props.onReady?.()
+          // eslint-disable-next-line react-hooks/exhaustive-deps
         }, [])
-        journeyProjects(projects)
-        return onReplayIntro ? (
-          <button type="button" onClick={onReplayIntro}>
-            Ver intro
-          </button>
-        ) : null
+        return (
+          <div data-journey data-crossed={props.crossed ? "true" : "false"}>
+            {props.onReplayIntro && (
+              <button type="button" onClick={props.onReplayIntro}>
+                Ver intro
+              </button>
+            )}
+          </div>
+        )
       },
   }
 })
 
 import { PROJECT } from "@/features/projects/project-fixture"
-import { Experience } from "./experience"
+import { CROSS_FADE_MS, CROSS_WARP_MS, Experience } from "./experience"
 import { STORY } from "./story-fixture"
 
 const PROJECTS = [PROJECT]
-
-const phase = () => document.querySelector(".ob")?.getAttribute("data-phase")
-const SEEN = "my-life:onboarding:v1"
+const fetchSpy = vi.fn()
 
 beforeEach(() => {
   vi.useFakeTimers()
   window.localStorage.clear()
   window.history.replaceState(null, "", "/")
+  vi.stubGlobal("fetch", fetchSpy)
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
+  auth.visitor = { status: "anonymous" }
+  journey.mounts = 0
+  journey.props = null
 })
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   track.mockReset()
-  push.mockReset()
-  journeyMounts.mockReset()
-  journeyProjects.mockReset()
+  signIn.mockReset()
+  refresh.mockClear()
+  fetchSpy.mockReset()
 })
 
-async function advance(ms: number) {
-  await act(() => vi.advanceTimersByTimeAsync(ms))
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+/** The warp, then the fade: each step's timer is armed by an effect of the one before, so they run one by one. */
+async function crossOver() {
+  await advance(CROSS_WARP_MS)
+  await advance(CROSS_FADE_MS)
 }
+const layer = () => document.querySelector("[data-portal-layer]")
+const crossed = () => document.querySelector("[data-journey]")?.getAttribute("data-crossed") === "true"
+const intro = () => document.querySelector(".ob")
+const incognito = () => screen.getByRole("button", { name: "Entrar de incógnito" })
 
-/** From the start, through the greeting (a first visit's lasts 3.2 s), to the choice. */
-async function toChoice() {
-  await advance(0)
-  expect(phase()).toBe("greeting")
-  await advance(3300)
-  expect(phase()).toBe("choice")
-}
-
-describe("Experience choice", () => {
-  it("asks a first-time visitor what they came to see, then plays the rest of the intro for Mi historia", async () => {
-    render(<Experience story={STORY} projects={PROJECTS} />)
-    await toChoice()
-    expect(journeyMounts).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByRole("button", { name: "Mi historia" }))
-    expect(phase()).toBe("life")
-    await advance(3300)
-    expect(phase()).toBe("different")
-    await advance(3300)
-    expect(phase()).toBe("cta")
-    expect(track.mock.calls).toEqual([["path_chosen", { path: "story" }]])
-  })
-
-  it("asks a returning visitor too, and takes them straight to the gate for Mi historia", async () => {
-    window.localStorage.setItem(SEEN, "1")
+describe("Experience entry", () => {
+  it("opens on the portal with its two ways in: no greeting, no question, no intro", async () => {
     render(<Experience story={STORY} projects={PROJECTS} />)
     await advance(0)
-    // A returning greeting is brief.
-    await advance(2400)
-    expect(phase()).toBe("choice")
-    expect(journeyMounts).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByRole("button", { name: "Mi historia" }))
-    expect(phase()).toBe("done")
-    expect(journeyMounts).toHaveBeenCalledTimes(1)
-    await advance(1000)
-    expect(document.querySelector(".ob")).toBeNull()
+    expect(incognito()).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Iniciar sesión" })).toBeTruthy()
+    expect(intro()).toBeNull()
+    for (const gone of ["buenoniaa", "buenanochee", "¿qué te trae por acá?", "Mi trabajo", "Mi historia"]) {
+      expect(screen.queryByText(gone), gone).toBeNull()
+    }
   })
 
-  it("sends Mi trabajo to /trabajo without mounting the journey or marking the intro as seen", async () => {
+  it("has the sky loading behind the portal from the start, with the case studies", async () => {
     render(<Experience story={STORY} projects={PROJECTS} />)
-    await toChoice()
-    fireEvent.click(screen.getByRole("button", { name: "Mi trabajo" }))
-    await advance(10000)
+    await advance(0)
+    expect(journey.mounts).toBe(1)
+    expect(journey.props?.projects).toEqual(PROJECTS)
+    expect(crossed()).toBe(false)
+  })
 
-    expect(push).toHaveBeenCalledWith("/trabajo")
-    expect(phase()).toBe("choice")
-    expect(journeyMounts).not.toHaveBeenCalled()
-    // A recruiter who later chooses the story still gets the whole first visit.
-    expect(window.localStorage.getItem(SEEN)).toBeNull()
-    expect(track.mock.calls).toEqual([["path_chosen", { path: "work" }]])
+  it("goes straight across on one incognito click, in 1.5 s or less, storing nothing and asking the server nothing", async () => {
+    render(<Experience story={STORY} projects={PROJECTS} />)
+    await advance(0)
+    fireEvent.click(incognito())
+    expect(track.mock.calls).toEqual([["incognito_entered"]])
+    expect(document.querySelector(".entry")!.getAttribute("data-leaving")).toBe("true")
+    expect(CROSS_WARP_MS + CROSS_FADE_MS).toBeLessThanOrEqual(1500)
+    await advance(CROSS_WARP_MS)
+    expect(crossed()).toBe(true)
+    await advance(CROSS_FADE_MS)
+    expect(layer()).toBeNull()
+    expect(signIn).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(window.localStorage.length).toBe(0)
+    expect(journey.mounts).toBe(1)
+  })
+
+  it.each(["pending", "approved", "rejected"] as const)("takes a %s visitor across without a click", async (status) => {
+    auth.visitor = { status, username: "ana" }
+    render(<Experience story={STORY} projects={PROJECTS} />)
+    await advance(0)
+    expect(document.querySelector(".entry-ctas")!.getAttribute("data-shown")).toBe("false")
+    await advance(900)
+    await crossOver()
+    expect(crossed()).toBe(true)
+    expect(layer()).toBeNull()
+    expect(track).not.toHaveBeenCalledWith("incognito_entered")
+  })
+
+  it("waits a moment for an unknown session, then shows the CTAs once it turns out anonymous", async () => {
+    auth.visitor = { status: "loading" }
+    render(<Experience story={STORY} projects={PROJECTS} />)
+    await advance(0)
+    expect(document.querySelector(".entry-ctas")!.getAttribute("data-shown")).toBe("false")
+    act(() => auth.set({ status: "anonymous" }))
+    expect(document.querySelector(".entry-ctas")!.getAttribute("data-shown")).toBe("true")
+    expect(crossed()).toBe(false)
+  })
+
+  it("opens the sign-in panel over the portal, and crosses once signed in, whatever the approval", async () => {
+    signIn.mockResolvedValue({ ok: true, visitor: { status: "pending", username: "ana" } })
+    render(<Experience story={STORY} projects={PROJECTS} />)
+    await advance(0)
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }))
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    expect(track).toHaveBeenCalledWith("sign_in_opened", { source: "portal" })
+    // The portal stays alive behind the panel; only its own words and buttons step back.
+    expect(document.querySelector(".entry")).not.toBeNull()
+    expect(layer()!.getAttribute("data-panel")).toBe("open")
+    fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: "ana" } })
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "secreto1" } })
+    fireEvent.submit(screen.getByLabelText("Contraseña").closest("form")!)
+    await advance(0)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    await crossOver()
+    expect(crossed()).toBe(true)
+    expect(layer()).toBeNull()
+  })
+
+  it("stays on the portal when the panel is closed without signing in", async () => {
+    render(<Experience story={STORY} projects={PROJECTS} />)
+    await advance(0)
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }))
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
+    await advance(3000)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(crossed()).toBe(false)
+    expect(incognito()).toBeTruthy()
   })
 })
 
-describe("Experience replay", () => {
-  it("clicking Ver intro on the gate starts the full intro again, keeping the journey mounted and never asking again", async () => {
-    window.localStorage.setItem(SEEN, "1")
-    render(<Experience story={STORY} projects={PROJECTS} />)
-    await advance(0)
-    expect(phase()).toBe("greeting")
-    // A returning visitor: greeting, the choice, then straight to the gate.
-    await advance(2400)
-    expect(phase()).toBe("choice")
-    fireEvent.click(screen.getByRole("button", { name: "Mi historia" }))
-    expect(phase()).toBe("done")
-    await advance(1000)
-    expect(screen.queryByText("Saltar")).toBeNull()
-    expect(document.querySelector(".ob")).toBeNull()
-
-    track.mockReset()
-    fireEvent.click(screen.getByRole("button", { name: "Ver intro" }))
-    expect(phase()).toBe("greeting")
-    expect(track.mock.calls).toEqual([["intro_replayed"]])
-
-    // The full sequence follows: no choice (the story was already chosen) and no jump to done after the greeting.
-    await advance(4500)
-    expect(phase()).toBe("life")
-    await advance(5300)
-    expect(phase()).toBe("different")
-    await advance(4100)
-    expect(phase()).toBe("cta")
-
-    // The journey is never remounted, and the control stays out from under the layer while it plays.
-    expect(journeyMounts).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
-  })
-
-  it("forces the full intro on load with ?intro even when it was seen, the choice included", async () => {
-    window.localStorage.setItem(SEEN, "1")
+describe("Experience intro", () => {
+  it("with ?intro plays the phrases first, skippable from the first moment, then shows the portal", async () => {
     window.history.replaceState(null, "", "/?intro")
     render(<Experience story={STORY} projects={PROJECTS} />)
-    await toChoice()
-    fireEvent.click(screen.getByRole("button", { name: "Mi historia" }))
-    expect(phase()).toBe("life")
+    await advance(0)
+    expect(intro()?.getAttribute("data-phase")).toBe("life")
+    expect(screen.queryByRole("button", { name: "Entrar de incógnito" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Saltar" }))
+    await advance(1000)
+    expect(intro()).toBeNull()
+    expect(incognito()).toBeTruthy()
+    expect(crossed()).toBe(false)
   })
-})
 
-describe("Experience projects", () => {
-  it("hands the case studies loaded on the server to the journey", async () => {
-    window.localStorage.setItem(SEEN, "1")
+  it("Ver intro in the sky plays the phrases and the story again, then returns to the sky, not the portal", async () => {
     render(<Experience story={STORY} projects={PROJECTS} />)
     await advance(0)
-    await advance(2400)
-    fireEvent.click(screen.getByRole("button", { name: "Mi historia" }))
-    expect(journeyMounts).toHaveBeenCalledTimes(1)
-    expect(journeyProjects).toHaveBeenLastCalledWith(PROJECTS)
+    fireEvent.click(incognito())
+    await crossOver()
+    track.mockReset()
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver intro" }))
+    expect(track.mock.calls).toEqual([["intro_replayed"]])
+    await advance(0)
+    expect(intro()?.getAttribute("data-phase")).toBe("life")
+    // The control stays out from under the layer while it plays.
+    expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
+    await advance(3300)
+    expect(intro()?.getAttribute("data-phase")).toBe("different")
+    await advance(3300)
+    expect(intro()?.getAttribute("data-phase")).toBe("cta")
+    fireEvent.click(screen.getByRole("button", { name: "Saltar" }))
+    await advance(1000)
+    expect(intro()).toBeNull()
+    expect(layer()).toBeNull()
+    expect(crossed()).toBe(true)
+    expect(journey.mounts).toBe(1)
+  })
+
+  it("remembers nothing about the intro: a later load goes to the portal again", async () => {
+    window.history.replaceState(null, "", "/?intro")
+    render(<Experience story={STORY} projects={PROJECTS} />)
+    await advance(0)
+    fireEvent.click(screen.getByRole("button", { name: "Saltar" }))
+    await advance(1000)
+    cleanup()
+    window.history.replaceState(null, "", "/")
+    render(<Experience story={STORY} projects={PROJECTS} />)
+    await advance(0)
+    expect(intro()).toBeNull()
+    expect(incognito()).toBeTruthy()
+    expect(window.localStorage.length).toBe(0)
   })
 })

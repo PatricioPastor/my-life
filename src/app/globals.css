@@ -422,10 +422,17 @@
     transform: translateY(calc((1 - var(--headline, 0)) * 6px));
   }
 
-  .gate {
+  /* A portal layer letting go: the orb's tunnel over the memories or the sky, and the entry portal over the sky. */
+  .portal-layer {
     transition:
       opacity 1000ms cubic-bezier(0.23, 1, 0.32, 1),
       transform 1400ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  /* The entry portal crosses faster: it is gone within CROSS_FADE_MS (900 ms, experience.tsx). */
+  [data-portal-layer] {
+    transition:
+      opacity 850ms cubic-bezier(0.23, 1, 0.32, 1),
+      transform 900ms cubic-bezier(0.23, 1, 0.32, 1);
   }
   /* The orb's portal opens out of the orb itself: it grows from the point (transform-origin) the orb was at. */
   .portal-in {
@@ -969,10 +976,6 @@
     pointer-events: none;
   }
 
-  .gate input::placeholder {
-    color: inherit;
-    opacity: 0.55;
-  }
   .field .bar {
     transform: scaleX(0);
     transform-origin: left center;
@@ -1024,7 +1027,8 @@
     .turn {
       animation-name: fade;
     }
-    .gate {
+    .portal-layer,
+    [data-portal-layer] {
       transition: opacity 600ms ease;
     }
     .portal-in {
@@ -1134,8 +1138,7 @@
     padding: var(--page-pad) var(--page-pad) var(--bottom-pad);
     transition: opacity 500ms ease;
   }
-  .ob[data-phase="story"] .ob-stage,
-  .ob[data-phase="hardware"] .ob-stage {
+  .ob[data-phase="story"] .ob-stage {
     opacity: 0;
     pointer-events: none;
   }
@@ -1254,10 +1257,6 @@
     touch-action: none;
     outline: none;
     transition: opacity 500ms ease;
-  }
-  .ob-scroll[data-away="true"] {
-    opacity: 0;
-    pointer-events: none;
   }
   .ob-col {
     display: flex;
@@ -1390,54 +1389,6 @@
   .rd-stage[data-reduced="true"] .rd-w::before {
     transition: none;
   }
-  .ob-hw {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-3);
-    padding: var(--page-pad) var(--page-pad) calc(var(--bottom-pad) + var(--control-h) + var(--space-3));
-    text-align: center;
-    animation: rise 900ms cubic-bezier(0.16, 1, 0.3, 1) 350ms backwards;
-  }
-  .ob-hw-line {
-    max-width: 22em;
-    margin: 0;
-    font-size: var(--type-3);
-    text-wrap: balance;
-  }
-  .ob-hw-soft {
-    font-size: var(--type-2);
-    color: var(--ink-muted);
-  }
-  .ob-hw-how {
-    color: var(--ink-muted);
-  }
-  .ob-hw-how summary {
-    display: inline-block;
-    cursor: pointer;
-    text-decoration: underline;
-    text-underline-offset: 4px;
-  }
-  .ob-hw-how .ob-hw-steps {
-    margin-top: var(--space-2);
-  }
-  .ob-hw-line svg {
-    display: inline-block;
-    margin-right: 0.35em;
-    vertical-align: -0.1em;
-  }
-  .ob-hw-steps {
-    max-width: 52ch;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    font-size: var(--type-1);
-    color: var(--ink-muted);
-  }
   /* The bottom zone: one guide on each side (page margin) and on the bottom (margin + safe area). */
   .ob-foot {
     position: absolute;
@@ -1459,10 +1410,6 @@
     bottom: calc(var(--bottom-pad) * -1);
     left: calc(var(--page-pad) * -1);
     background: linear-gradient(to top, rgba(6, 5, 4, 0.94) 55%, transparent);
-    pointer-events: none;
-  }
-  .ob-foot[data-away="true"] {
-    opacity: 0;
     pointer-events: none;
   }
   /* In the story the bottom zone lets taps through: a tap anywhere outside its controls is a tap on the reader. */
@@ -1504,9 +1451,6 @@
   /* A tap anywhere on the reader goes on; iOS only fires the click on something that looks clickable. */
   .ob-scroll {
     cursor: pointer;
-  }
-  .ob-hw .ob-continue {
-    animation: none;
   }
   .ob-continue {
     display: inline-flex;
@@ -2103,6 +2047,104 @@
     .entry-fallback {
       animation-name: fade;
     }
+  }
+}
+/*
+ * The sign-in panel (src/features/auth/ui): the old gate's language in a dialog. Ember ink on the deep void, square
+ * frames, Silkscreen for the short labels and Spectral for anything to read, the field's signal bar, no rounded card.
+ * It carries its own ink, so it reads the same over the portal (before the journey sets the sky's) and over the sky.
+ */
+@layer components {
+  .signin {
+    --ink: #fbfef9;
+    --ink-muted: rgba(251, 254, 249, 0.7);
+    --ink-faint: rgba(251, 254, 249, 0.24);
+    --signal: #ffc600;
+  }
+  .signin-panel {
+    background:
+      radial-gradient(120% 70% at 50% 0%, rgba(204, 88, 3, 0.16), transparent 70%),
+      rgba(10, 6, 0, 0.95);
+    box-shadow: 0 0 0 1px rgba(10, 6, 0, 0.9), 0 24px 80px rgba(0, 0, 0, 0.6);
+    animation: entry-in 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  /* The submit is the one signal frame, like the portal's primary CTA. */
+  .signin-submit {
+    background: rgba(10, 6, 0, 0.72);
+  }
+  .signin-scrim {
+    background: rgba(10, 6, 0, 0.8);
+    animation: fade 240ms ease both;
+  }
+  /* Over the portal it is lighter: the portal keeps turning behind the panel, which carries its own ground. */
+  .signin-scrim[data-source="portal"] {
+    background: rgba(10, 6, 0, 0.42);
+  }
+  /* The portal's own words and buttons step back meanwhile, so only the portal shows around the panel. */
+  [data-panel="open"] .entry-ui {
+    opacity: 0.12;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .signin-submit:hover:not(:disabled) {
+      background: rgba(255, 198, 0, 0.12);
+    }
+  }
+  .signin input:-webkit-autofill {
+    -webkit-text-fill-color: var(--ink);
+    box-shadow: 0 0 0 40px #0a0600 inset;
+    caret-color: var(--signal);
+  }
+  /* The waiting notice over the sky: the same frame, smaller. */
+  .access-notice {
+    background: rgba(10, 6, 0, 0.86);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .signin-panel {
+      animation-name: fade;
+    }
+  }
+
+  /* The memory star's touch tag: orb-tag.ts gives its box, from the orb's centre; the text hugs the orb's side. */
+  .orb-tag {
+    position: absolute;
+    left: var(--orb-tag-x, 0);
+    top: var(--orb-tag-y, 0);
+    width: var(--orb-tag-w, 0);
+    height: var(--orb-tag-h, 0);
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    text-align: left;
+    text-wrap: balance;
+  }
+  /* TAG_LINE_PX; the parent is named to outrank .ui .t-label. */
+  .orb-mover > .orb-tag {
+    line-height: 18px;
+  }
+  .orb-mover[data-side="none"] > .orb-tag {
+    visibility: hidden;
+  }
+  .orb-mover[data-side="left"] > .orb-tag {
+    justify-content: flex-end;
+    text-align: right;
+  }
+  .orb-mover:is([data-side="below"], [data-side="above"]) > .orb-tag {
+    justify-content: center;
+    text-align: center;
+  }
+  /* Locked: a dashed ring around the orb's window and a padlock on its shoulder. Shape, not colour. */
+  .orb-lock-ring {
+    width: calc(var(--orb-d, 56px) + 10px);
+    height: calc(var(--orb-d, 56px) + 10px);
+    translate: -50% -50%;
+    border: 1px dashed rgba(251, 254, 249, 0.42);
+    scale: var(--orb-zoom, 1);
+  }
+  .orb-lock-mark {
+    color: var(--ink, #fbfef9);
+    left: calc(var(--orb-d, 56px) * 0.32);
+    top: calc(var(--orb-d, 56px) * -0.5);
+    filter: drop-shadow(0 0 3px #0a0600) drop-shadow(0 0 6px rgba(10, 6, 0, 0.9));
   }
 }
 @keyframes entry-in {

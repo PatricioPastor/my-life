@@ -29,19 +29,22 @@ let ipCounter = 0
 /** A fresh client IP per call, so the rate limit only bites in its own test. */
 const nextIp = () => `10.0.${Math.floor(++ipCounter / 250)}.${ipCounter % 250}`
 
-async function call(route: string, init: { body?: unknown; cookie?: string; ip?: string; method?: string } = {}) {
+/** `raw` is sent as the JSON text itself, for what an object literal cannot say (a `__proto__` key). */
+async function call(route: string, init: { body?: unknown; raw?: string; cookie?: string; ip?: string; method?: string } = {}) {
   const headers = new Headers({ origin: BASE, "x-forwarded-for": init.ip ?? nextIp() })
-  if (init.body !== undefined) headers.set("content-type", "application/json")
+  const body = init.raw ?? (init.body === undefined ? undefined : JSON.stringify(init.body))
+  if (body !== undefined) headers.set("content-type", "application/json")
   if (init.cookie) headers.set("cookie", init.cookie)
   const response = await auth.handler(
     new Request(`${BASE}/api/auth${route}`, {
-      method: init.method ?? (init.body === undefined ? "GET" : "POST"),
+      method: init.method ?? (body === undefined ? "GET" : "POST"),
       headers,
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      body,
     }),
   )
   const text = await response.text()
-  const json = text ? JSON.parse(text) : null
+  // A 404 for a path that is not an endpoint at all is plain text.
+  const json = text && response.headers.get("content-type")?.includes("json") ? JSON.parse(text) : null
   const setCookie = response.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ")
   return { status: response.status, json, text, cookie: setCookie }
 }
@@ -140,6 +143,9 @@ describe("sign-up", () => {
     ["a dash", "ana-b", "INVALID_USERNAME"],
     ["an inner @", "an@a", "INVALID_USERNAME"],
     ["an accent", "anñ", "INVALID_USERNAME"],
+    ["only dots", "...", "INVALID_USERNAME"],
+    ["only underscores", "___", "INVALID_USERNAME"],
+    ["only dots and underscores", "._.", "INVALID_USERNAME"],
     ["missing", undefined, "INVALID_USERNAME"],
   ])("refuses a username with %s and stores nothing", async (_label, username, code) => {
     const before = await counts()
@@ -147,6 +153,45 @@ describe("sign-up", () => {
     expect(result.status).toBe(400)
     expect(result.json.code).toBe(code)
     expect(await counts()).toEqual(before)
+  })
+
+  it.each(["bea.", ".bea"])("accepts %s, a valid Instagram handle, and signs it in again", async (username) => {
+    expect((await signUp({ username, password: PASSWORD })).json.user).toMatchObject({ username, approval: "pending" })
+    expect((await call("/sign-in/username", { body: { username, password: PASSWORD } })).status).toBe(200)
+  })
+
+  it.each([
+    ["nested in user", `{"username":"%","password":"${PASSWORD}","user":{"approval":"approved"}}`],
+    ["nested in data", `{"username":"%","password":"${PASSWORD}","data":{"approval":"approved","image":"x"}}`],
+    ["in a raw __proto__", `{"username":"%","password":"${PASSWORD}","__proto__":{"approval":"approved"}}`],
+    ["in a raw constructor.prototype", `{"username":"%","password":"${PASSWORD}","constructor":{"prototype":{"approval":"approved"}}}`],
+  ])("keeps an account pending when approval comes %s", async (label, raw) => {
+    const username = `sneaky_${label.replace(/[^a-z]/g, "").slice(0, 20)}`
+    const result = await call("/sign-up/email", { raw: raw.replace("%", username) })
+    expect(result.status).toBe(200)
+    expect(result.json.user.approval).toBe("pending")
+    expect(await asOwner(`SELECT approval::text AS approval, image FROM users WHERE username = $1`, [username])).toEqual([
+      { approval: "pending", image: null },
+    ])
+    // Nothing leaked onto every object either.
+    expect(({} as { approval?: unknown }).approval).toBeUndefined()
+  })
+
+  it("ignores approval, email and image from server code too (auth.api.signUpEmail)", async () => {
+    const body = { username: "from_api", password: PASSWORD, name: "Eve", email: "eve@gmail.com", image: "https://example.com/a.png", approval: "approved" }
+    await auth.api.signUpEmail({ body: body as never })
+    expect(
+      await asOwner(`SELECT name, email, image, approval::text AS approval FROM users WHERE username = 'from_api'`),
+    ).toEqual([{ name: "from_api", email: "from_api@users.invalid", image: null, approval: "pending" }])
+  })
+
+  it("refuses a password over 128 characters and stores nothing", async () => {
+    const before = await counts()
+    const result = await signUp({ username: "long_pw", password: "p".repeat(129) })
+    expect(result.status).toBe(400)
+    expect(result.json.code).toBe("PASSWORD_TOO_LONG")
+    expect(await counts()).toEqual(before)
+    expect((await signUp({ username: "long_pw", password: "p".repeat(128) })).status).toBe(200)
   })
 
   it("refuses a password under 8 characters and stores nothing", async () => {
@@ -250,6 +295,17 @@ describe("what a visitor can never do", () => {
     const result = await call(route, { cookie, body: { email: "eve@example.com", name: "eve", approval: "approved", username: "eve" } })
     expect(result.status).toBe(404)
   })
+
+  it.each(["/update-user/", "//update-user", "/UPDATE-USER", "/update%2Duser", "/sign-up/email/../../update-user"])(
+    "finds no endpoint behind the path variant %s, and changes nothing",
+    async (route) => {
+      const before = await asOwner(`SELECT name, email, image, username, approval::text AS approval FROM users ORDER BY id`)
+      const { cookie } = await call("/sign-in/username", { body: { username: "bea", password: PASSWORD } })
+      const result = await call(route, { cookie, body: { name: "eve", image: "x", approval: "approved" } })
+      expect(result.status).toBe(404)
+      expect(await asOwner(`SELECT name, email, image, username, approval::text AS approval FROM users ORDER BY id`)).toEqual(before)
+    },
+  )
 
   it("cannot change the email, name or username even through the server API, and nothing changes", async () => {
     const [before] = await asOwner(`SELECT name, email, username, approval::text AS approval FROM users WHERE username = 'bea'`)

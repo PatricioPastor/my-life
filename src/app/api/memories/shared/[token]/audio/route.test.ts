@@ -7,7 +7,7 @@ const serve = vi.fn<(...args: unknown[]) => Promise<Response>>(async () => new R
 vi.mock("@/features/memories/serve-audio", () => ({ serveSharedAudioWith: (...args: unknown[]) => serve(...args) }))
 vi.mock("@/features/memories/prisma-memory-repository", () => ({ PrismaMemoryRepository: class {} }))
 vi.mock("@/features/memories/cloudinary-admin-assets", () => ({ readCloudinaryConfig: () => ({ cloudName: "demo", apiSecret: "s" }) }))
-vi.mock("@/features/gate/session", () => ({ getSessionSecret: () => "the-secret", currentVisitor: vi.fn() }))
+vi.mock("@/features/auth/session", () => ({ getSessionSecret: () => "the-secret", currentVisitor: vi.fn() }))
 
 import { GET, dynamic } from "./route"
 

@@ -1,4 +1,4 @@
-import { currentVisitor } from "@/features/gate/session"
+import { currentVisitor } from "@/features/auth/session"
 import { readCloudinaryConfig } from "@/features/memories/cloudinary-admin-assets"
 import { PrismaMemoryRepository } from "@/features/memories/prisma-memory-repository"
 import { serveAudioWith } from "@/features/memories/serve-audio"

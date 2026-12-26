@@ -1,45 +1,133 @@
 # my-life
 
-A personal landing, by invitation only. Visitors enter with their Instagram handle, which is checked against a server-side whitelist, and then land in a halftone WebGL sky whose stars open the facets (stories, writing, projects, now).
+My personal site: a halftone WebGL galaxy whose stars open my projects, my story and a shared space of memories. Anyone can explore it incognito. The memories are for people I know: they need an account that I approve.
 
-Stack: Next.js (App Router), TypeScript, Tailwind CSS 4, shadcn/ui, Vitest, pnpm.
+Stack: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui, Prisma 7 on Neon Postgres, Better Auth, Cloudinary, Vitest, pnpm. Hosted on Vercel.
+
+## Quick start
+
+Requires Node 24 and pnpm.
+
+```bash
+pnpm install
+pnpm dev        # http://localhost:3000
+```
+
+The galaxy, the projects and `/trabajo` work without any environment variable. Accounts and memories need the database, auth and Cloudinary variables below.
+
+## Routes
+
+| Route | What it is | Who can see it |
+| --- | --- | --- |
+| `/` | The portal, then the galaxy | Everyone. Memories need an approved account |
+| `/trabajo`, `/trabajo/<slug>` | Only my projects, for direct links | Everyone, and the only section search engines index |
+| `/m/<token>` | One approved memory, shared by link | Anyone with the link |
+
+## Accounts
+
+A visitor enters incognito or signs in with a username and a password; the memory star asks for an account when there is none. Registration is open, but a new account starts as `pending` and cannot see any memory until the owner approves it. The server enforces this on every request.
+
+| Command | What it does |
+| --- | --- |
+| `pnpm accounts:list` | List the accounts, pending first |
+| `pnpm accounts:approve <username>` | Unlock the memories for an account |
+| `pnpm accounts:reject <username>` | Lock an account and close its sessions |
+| `pnpm accounts:reset-password <username>` | Set a random password, print it once and close the sessions |
+
+These commands use `DIRECT_URL`, so they act on whichever database that variable points to. No email is asked for, so there is no self-service password recovery. A username does not prove who is behind it: check with the person before approving.
+
+## Memories
+
+Approved visitors can upload a photo or a voice recording. A new memory is also `pending`: only its author sees it until the owner changes its `status` to `approved` in the database.
+
+## Add a project
+
+Create `content/projects/<slug>.md`, using `content/projects/voltaicco.md` as the template. Its frontmatter explains every field.
+
+- The body accepts paragraphs, `*italics*`, `**bold**`, quotes, `##` headings and `---`. Anything else, including nested emphasis, fails the build with the line number.
+- Logos go in `public/projects/<slug>/` as SVG files.
+- Run `pnpm vitest run src/shared/content src/features/projects` to check it before pushing.
+
+## Environment variables
+
+Set them in `.env.local` for development and in the Vercel project for production. Env files are git-ignored: never commit a real value.
+
+| Variable | Needed for | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Memories | Pooled Neon URL of the restricted `app_user` role |
+| `AUTH_DATABASE_URL` | Accounts | Pooled Neon URL of the restricted `auth_user` role |
+| `DIRECT_URL` | Migrations, account commands | Unpooled Neon URL of the owner role. The site never connects with it |
+| `BETTER_AUTH_SECRET` | Accounts | Signs sessions. At least 32 random bytes |
+| `SESSION_SECRET` | Memories | Signs share links and upload tickets. At least 32 random bytes. Changing it breaks existing share links |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Memories | Photo and audio storage |
+| `NEXT_PUBLIC_SITE_URL` | Optional | Canonical URL. Falls back to Vercel's production domain, then to localhost |
+| `NEXT_PUBLIC_GA_ID` | Optional | Google Analytics |
+
+`openssl rand -base64 32` generates a valid secret.
+
+## Database
+
+The schema is in `prisma/schema.prisma` and the migrations are hand-written SQL in `prisma/migrations/`. `prisma migrate deploy` applies the pending ones with the owner role in `DIRECT_URL`:
+
+```bash
+pnpm prisma migrate deploy
+```
+
+The migrations create `app_user` and `auth_user` without login. Once, as the owner, give each one its own password, then build its URL with it:
+
+```sql
+ALTER ROLE app_user LOGIN PASSWORD '<password>';
+ALTER ROLE auth_user LOGIN PASSWORD '<another password>';
+```
+
+Rules, enforced by tests:
+
+- Every table has row-level security, enabled and forced, and every name is snake_case.
+- The site never connects as the owner, because that role bypasses row-level security.
+- `app_user` cannot read the account tables, and `auth_user` cannot approve accounts.
 
 ## Scripts
 
 | Script | What it does |
 | --- | --- |
 | `pnpm dev` | Start the dev server |
-| `pnpm build` | Production build |
+| `pnpm build` | Generate the Prisma client and build for production |
 | `pnpm start` | Serve the production build |
 | `pnpm lint` | ESLint |
-| `pnpm typecheck` | `tsc --noEmit` |
+| `pnpm typecheck` | Generate the route types and run `tsc` |
 | `pnpm test` | Run the Vitest suite once |
 | `pnpm test:watch` | Vitest in watch mode |
+| `pnpm db:generate` | Generate the Prisma client (also runs on install) |
 
 ## Structure
 
-The layout screams what the app does, not which framework it uses.
+The layout says what the app does, not which framework it uses.
 
 ```
+content/               Markdown: the intro story and the projects
+odd/tasks/             one document per feature: request, decisions, evidence
+prisma/                schema and migrations
+scripts/accounts/      owner commands
 src/
-  app/                 routes only, kept thin (compose features, no logic)
-  features/<domain>/   domain code: sky, gate, journey, facets, reader
+  app/                 routes only, kept thin
+  features/
+    entry/             the first screen: a portal that builds itself, with two ways in
+    portal/            the ASCII tunnel renderer behind every portal
+    auth/              accounts, sessions and approval
+    journey/           moves between the galaxy, its places and the memories
+    sky/               the WebGL galaxy
+    facets/            the stars and their places
+    orb/               the memory star
+    memories/          upload, places, views, sharing and the constellation
+    projects/          parses and loads the case studies
+    work/              the /trabajo experience
+    reader/            the story and case-study readers
+    onboarding/        what `/` mounts: the portal over the galaxy, and the intro on request
+    cursor/            magnetic cursor and context panel
   shared/
-    ui/                shadcn primitives (generated) and other dumb UI
-    lib/               cross-cutting helpers (cn, color, ...)
-    hooks/             cross-cutting hooks
+    analytics/ content/ db/ lib/ site/ ui/
 ```
 
-Each feature exposes its public API through an `index.ts` barrel; other code imports from the barrel, never from a feature's internals.
+Each feature exposes its public API through its `index.ts`. Other code imports from there, not from its internals; server-only modules are imported directly.
 
-shadcn is configured in `components.json` so its aliases point under `@/shared` (`ui` is `@/shared/ui`, `utils` is `@/shared/lib/utils`). Generated primitives land in `src/shared/ui`, which keeps vendor-style code separate from domain code. That separation lets you re-run `pnpm dlx shadcn@latest add <component>` or update primitives without touching any feature.
-
-## Environment variables
-
-Copy `.env.example` to `.env.local` and fill it in. `.env*` files are git-ignored except `.env.example`.
-
-| Variable | Purpose |
-| --- | --- |
-| `INSTAGRAM_WHITELIST` | Comma-separated handles allowed in. Read on the server only; it never ships to the client. |
-
-The gate is a velvet rope, not security: it does not prove that a handle belongs to the visitor.
+shadcn is configured in `components.json` so its generated primitives land in `src/shared/ui`, apart from domain code.

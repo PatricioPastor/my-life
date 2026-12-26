@@ -1,6 +1,5 @@
-import { normalizeHandle } from "../handle"
-
 import { OWNER_HANDLE } from "@/shared/site/owner"
+import { normalizeUsername } from "./username"
 
 export { OWNER_HANDLE }
 
@@ -9,10 +8,11 @@ export interface AccessRequest {
   message: string
 }
 
-export function buildAccessRequest(handle: string): AccessRequest {
+/** The Instagram DM a waiting account sends the owner, naming the username to approve. */
+export function buildAccessRequest(username: string): AccessRequest {
   return {
     href: `https://ig.me/m/${OWNER_HANDLE}`,
-    message: `¡Hola! Me gustaría entrar a tu sitio. Mi Instagram es @${normalizeHandle(handle)}.`,
+    message: `¡Hola! Creé una cuenta en tu sitio con el usuario @${normalizeUsername(username)}. ¿Me la apruebas?`,
   }
 }
 

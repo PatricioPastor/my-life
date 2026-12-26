@@ -1,6 +1,6 @@
 import "server-only"
 import { cache } from "react"
-import { getSessionSecret } from "@/features/gate/session"
+import { getSessionSecret } from "@/features/auth/session"
 import { readCloudinaryConfig } from "../cloudinary-admin-assets"
 import { PrismaMemoryRepository } from "../prisma-memory-repository"
 import { findSharedMemoryWith } from "./find-shared-memory"

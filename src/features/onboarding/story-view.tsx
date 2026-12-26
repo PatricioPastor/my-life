@@ -10,8 +10,6 @@ interface StoryViewProps {
   story: Story
   /** Where the CTA was when it was pressed: the title flies in from there. */
   from: DOMRect | null
-  /** The column steps aside (the grain stays) while the next step is on stage. */
-  away: boolean
   onContinue: () => void
 }
 
@@ -20,7 +18,7 @@ const MORPH_EASE = "cubic-bezier(0.16, 1, 0.3, 1)"
 /** The stage rises while the title lands; the reading starts once it is there. */
 export const READ_START_MS = MORPH_MS + 200
 
-export function StoryView({ story, from, away, onContinue }: StoryViewProps) {
+export function StoryView({ story, from, onContinue }: StoryViewProps) {
   const titleRef = useRef<HTMLHeadingElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
   const reduced = useReducedMotion()
@@ -28,7 +26,7 @@ export function StoryView({ story, from, away, onContinue }: StoryViewProps) {
   const { canContinue } = reader
   const coarse = useCoarsePointer()
   // The invitation to go on: once the paragraph is fully painted, except on the last one, where Continuar takes its place.
-  const hintOn = reader.done && !canContinue && !away
+  const hintOn = reader.done && !canContinue
 
   // FLIP: the title is laid out in its final place, then animated from the CTA's rect (centre and width).
   useLayoutEffect(() => {
@@ -55,7 +53,7 @@ export function StoryView({ story, from, away, onContinue }: StoryViewProps) {
   useEffect(() => {
     surfaceRef.current?.focus({ preventScroll: true })
   }, [])
-  useReaderGestures(surfaceRef, { onStep: reader.step, onTap: reader.tap }, !away)
+  useReaderGestures(surfaceRef, { onStep: reader.step, onTap: reader.tap }, true)
 
   // Finishing the reading is the one thing worth knowing about it: once, with no payload.
   const reported = useRef(false)
@@ -69,7 +67,7 @@ export function StoryView({ story, from, away, onContinue }: StoryViewProps) {
     <section className="ob-story" aria-labelledby="ob-story-title">
       <div className="ob-vignette" aria-hidden="true" />
       <FilmGrain />
-      <div ref={surfaceRef} className="ob-scroll" data-away={away} inert={away} tabIndex={-1}>
+      <div ref={surfaceRef} className="ob-scroll" tabIndex={-1}>
         <div className="ob-col">
           <h2 id="ob-story-title" ref={titleRef} className="ob-title t-title">
             {story.meta.title}
@@ -77,7 +75,7 @@ export function StoryView({ story, from, away, onContinue }: StoryViewProps) {
           <ReaderStage blocks={story.blocks} readables={reader.timeline.readables} state={reader.state} reduced={reduced} onMeasure={reader.measure} />
         </div>
       </div>
-      <div className="ob-foot" data-away={away} inert={away}>
+      <div className="ob-foot">
         <ReadingProgress value={reader.progress} />
         <p className="rd-hint t-label" data-on={hintOn} aria-hidden={!hintOn}>
           <span className="rd-hint-text">{coarse ? "Toca para continuar" : "Haz clic para continuar"}</span>
@@ -86,7 +84,7 @@ export function StoryView({ story, from, away, onContinue }: StoryViewProps) {
           type="button"
           className="ob-continue t-label press"
           data-ready={canContinue}
-          data-magnetic={canContinue && !away ? "light" : undefined}
+          data-magnetic={canContinue ? "light" : undefined}
           data-cursor-label="Continuar"
           inert={!canContinue}
           onClick={onContinue}

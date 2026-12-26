@@ -6,8 +6,6 @@ const requestHeaders = vi.hoisted(() => ({ value: new Headers() }))
 vi.mock("next/headers", () => ({ headers: async () => requestHeaders.value }))
 
 import { currentVisitor, currentVisitorWith } from "./current-visitor"
-import { signSession } from "./session-token"
-import { SESSION_COOKIE } from "./session-cookie"
 
 const account = (approval: string, username = "ana") => async () => ({ username, approval })
 
@@ -57,10 +55,10 @@ describe("currentVisitor", () => {
   })
 
   it("is null without auth configured, and the old ml_visitor cookie grants nothing", async () => {
-    const secret = "a".repeat(43)
-    vi.stubEnv("SESSION_SECRET", secret)
-    const legacy = signSession({ h: "ana", exp: Math.floor(Date.now() / 1000) + 3600 }, secret)
-    requestHeaders.value = new Headers({ cookie: `${SESSION_COOKIE}=${legacy}` })
+    vi.stubEnv("SESSION_SECRET", "a".repeat(43))
+    // The shape the retired Instagram gate used to set: a signed handle. Nothing reads it any more.
+    const legacy = `${Buffer.from(JSON.stringify({ h: "ana", exp: 4_102_444_800 })).toString("base64url")}.c2lnbmF0dXJl`
+    requestHeaders.value = new Headers({ cookie: `ml_visitor=${legacy}` })
     expect(await currentVisitor()).toBeNull()
   })
 })

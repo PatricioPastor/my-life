@@ -54,13 +54,18 @@ interface MemoriesPlaceProps {
    * contribute with.
    */
   onContribute?: (memory: MemoryView) => void
+  /**
+   * The memories answered `no_session` (the session expired, or access was revoked): the message offers to sign in, and
+   * this opens the panel. Without it the message stands alone.
+   */
+  onSignIn?: () => void
 }
 
 const PORCELAIN = "#f3f0ea"
 const MESSAGE_CLASS =
   "t-body rise absolute inset-x-6 top-1/2 m-0 -translate-y-1/2 text-center text-[length:var(--type-2)] text-ink-muted"
 const FAILURE_COPY: Record<MemoriesFailure, string> = {
-  no_session: "Vuelve a entrar para ver los recuerdos.",
+  no_session: "Inicia sesión para ver los recuerdos.",
   unavailable: "No pudimos cargar los recuerdos.",
 }
 const SPACE_LABEL = "Recuerdos. Arrastra para moverte y usa la rueda para acercar. Con el teclado: flechas para moverte, más y menos para acercar, cero para verlo todo."
@@ -83,7 +88,7 @@ const CUT_IN_MS = 140
  * given; loading it is the container's job, and the way back belongs to the journey. The title, the add control and
  * the dialogs are a HUD: they never move with the camera.
  */
-export function MemoriesPlace({ state, accent, action, guest, share, onView, onContribute }: MemoriesPlaceProps) {
+export function MemoriesPlace({ state, accent, action, guest, share, onView, onContribute, onSignIn }: MemoriesPlaceProps) {
   const reduced = useReducedMotion()
   const viewport = useViewport()
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
@@ -290,10 +295,27 @@ export function MemoriesPlace({ state, accent, action, guest, share, onView, onC
           Cargando recuerdos…
         </p>
       )}
-      {state.status === "error" && (
-        <p role="status" className={MESSAGE_CLASS}>
-          {FAILURE_COPY[state.reason]}
-        </p>
+      {state.status === "error" && state.reason === "no_session" && onSignIn ? (
+        <div className="rise absolute inset-x-6 top-1/2 flex -translate-y-1/2 flex-col items-center gap-5">
+          <p role="status" className="t-body m-0 text-center text-[length:var(--type-2)] text-ink-muted">
+            {FAILURE_COPY.no_session}
+          </p>
+          <button
+            type="button"
+            onClick={onSignIn}
+            data-magnetic="light"
+            data-cursor-label="Iniciar sesión"
+            className="press flex h-12 items-center border border-ink-faint px-6 text-xs tracking-[0.08em] text-ink"
+          >
+            Iniciar sesión
+          </button>
+        </div>
+      ) : (
+        state.status === "error" && (
+          <p role="status" className={MESSAGE_CLASS}>
+            {FAILURE_COPY[state.reason]}
+          </p>
+        )
       )}
       {state.status === "ready" && memories.length === 0 && (
         <p role="status" className={MESSAGE_CLASS}>

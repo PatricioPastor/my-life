@@ -30,8 +30,8 @@
 
 - [x] **T1** (S1-S3, S8) Accounts: schema, migration, lint rules for auth tables, better-auth server, route, client port, `currentVisitor` on approved accounts, owner commands (list, approve, reject, reset password). Route: worker.
 - [x] **T2** (S5, S7, S9) Portal entry: self-building portal component with two CTAs. Route: worker.
-- [ ] **T3** (S1, S4-S7) Integration: `/` uses the portal, journey without gate, sign-in panel, memory star CTA, pending state; remove Instagram gate, greeting and fork. Route: after T1 and T2.
-- [ ] **T4** README, including every environment variable. The env example file is off limits to the agent (safety policy); the user updates it. Route: inline.
+- [x] **T3** (S1, S4-S7) Integration: `/` uses the portal, journey without gate, sign-in panel, memory star CTA, pending state; remove Instagram gate, greeting and fork. Route: after T1 and T2.
+- [x] **T4** README, including every environment variable. The env example file is off limits to the agent (safety policy); the user updates it. Route: inline.
 - [ ] **T5** Deliver: user applies the migration, sets `auth_user` and env vars, approves push.
 
 Forecast: about 2,500 authored lines including tests and removals. Slices: T1, T2, T3+T4.
@@ -45,3 +45,6 @@ Forecast: about 2,500 authored lines including tests and removals. Slices: T1, T
 - **L5 (baseline):** 3657 tests pass (210 files, 38 s); typecheck and lint clean at `7d6eba7`.
 - **L6 (T2 evidence):** committed in `feat(entry): self-building portal with two ways in`. RED observed for renderer, timeline and component; 177 focused tests green; stills checked at 1440x900 and 390x844. Frame rate on a real device is not checked.
 - **L7 (T1 evidence):** full suite 221 files, 3802 tests green on an idle machine; build keeps `/` static. The sign-up runs as `auth_user` against the real migrations in PGlite. Production steps: apply the migration as owner, `ALTER ROLE auth_user LOGIN PASSWORD`, set `AUTH_DATABASE_URL`, `BETTER_AUTH_SECRET`, `NEXT_PUBLIC_SITE_URL`. The Neon database is named `main`.
+- **L8 (T1 verification):** an independent verifier ran f215b63 in an isolated copy: S1, S2, S3 and S8 met, no blockers. Its advisories on migration-lint and odd usernames are fixed in the hardening commit. To check after deploy: Vercel's `x-forwarded-for` (rate limits per IP).
+- **L9 (T3 evidence):** 213 files, 3816 tests, lint, typecheck and build green; `/` static. Measured on a Radeon RX 6500 XT with headless Brave: click to sky 1.5 to 1.6 s; portal and sky 60 fps, after one unexplained slow second in one first run. The star's tag had 0 overlaps in about 9,700 real frames at three sizes. Not checked: a real phone, and a real sign-up against Neon.
+- **L10 (review):** the native review of T1 (lineage review-c39e5eda2a84cc55) was started and consented, but the review-risk, review-resilience and review-reliability agents have no model configured. Only the user can configure them. T1 is not natively reviewed.

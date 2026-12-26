@@ -1,2 +1,2 @@
 export { track } from "./track"
-export type { EventName, EventProps, FacetId, VisitPath } from "./events"
+export type { AuthErrorCode, EventName, EventProps, FacetId, SignInSource } from "./events"

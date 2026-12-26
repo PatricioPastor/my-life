@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { OWNER_HANDLE } from "@/features/gate/access/access-request"
+import { OWNER_HANDLE } from "@/shared/site/owner"
 import { buildSecurityTxt } from "./security-txt"
 
 const NOW = new Date("2026-09-30T12:00:00.000Z")

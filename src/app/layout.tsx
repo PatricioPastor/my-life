@@ -29,7 +29,7 @@ const spectral = Spectral({
 
 const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
 const TITLE = "patriciopastor";
-const DESCRIPTION = "Historias, escritos y proyectos de Patricio Pastor. Solo con invitación.";
+const DESCRIPTION = "Historias, escritos y proyectos de Patricio Pastor. Los recuerdos, para quienes conozco.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(resolveSiteUrl(process.env)),
@@ -37,7 +37,7 @@ export const metadata: Metadata = {
   description: DESCRIPTION,
   openGraph: { title: TITLE, description: DESCRIPTION, type: "website", locale: "es_AR", siteName: TITLE },
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
-  // Invitation-only site: keep it out of search indexes.
+  // A personal site: the home stays out of search indexes (the work at /trabajo opts in).
   robots: { index: false, follow: false },
 };
 

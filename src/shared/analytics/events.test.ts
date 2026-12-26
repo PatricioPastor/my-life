@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { FACETS } from "@/features/facets"
-import { FACET_IDS, sanitizeProps } from "./events"
+import { EVENT_NAMES, FACET_IDS, sanitizeProps } from "./events"
 
 describe("sanitizeProps", () => {
   it("keeps only the allow-listed keys of an event", () => {
@@ -11,7 +11,7 @@ describe("sanitizeProps", () => {
   })
 
   it("drops every prop from events that carry none", () => {
-    for (const name of ["gate_submitted", "gate_granted", "gate_denied", "access_requested", "onboarding_completed", "onboarding_skipped", "hw_accel_suggested", "intro_replayed", "story_completed", "memory_orb_opened", "memory_orb_summoned", "memory_submitted", "memory_audio_recorded"] as const) {
+    for (const name of ["incognito_entered", "sign_in_succeeded", "sign_up_succeeded", "access_requested", "onboarding_completed", "onboarding_skipped", "intro_replayed", "story_completed", "memory_orb_opened", "memory_orb_summoned", "memory_submitted", "memory_audio_recorded"] as const) {
       expect(sanitizeProps(name, { handle: "ana", facet: "now" })).toEqual({})
     }
   })
@@ -47,16 +47,30 @@ describe("sanitizeProps", () => {
   })
 })
 
-describe("path_chosen", () => {
-  it("records which path the visitor chose after the greeting, and nothing else", () => {
-    expect(sanitizeProps("path_chosen", { path: "work" })).toEqual({ path: "work" })
-    expect(sanitizeProps("path_chosen", { path: "story", handle: "ana", facet: "now" })).toEqual({ path: "story" })
+describe("entry events", () => {
+  it("has no event left from the Instagram gate, the fork or the hardware step", () => {
+    for (const gone of ["gate_submitted", "gate_granted", "gate_denied", "path_chosen", "hw_accel_suggested"]) {
+      expect(EVENT_NAMES).not.toContain(gone)
+    }
   })
 
-  it("never lets free text through the path slot", () => {
-    expect(sanitizeProps("path_chosen", { path: "ana" })).toEqual({})
-    expect(sanitizeProps("path_chosen", { path: "/trabajo" })).toEqual({})
-    expect(sanitizeProps("path_chosen", {})).toEqual({})
+  it("records where the sign-in panel was opened from, and nothing else", () => {
+    for (const source of ["portal", "star", "sky", "memories"]) {
+      expect(sanitizeProps("sign_in_opened", { source, username: "ana" })).toEqual({ source })
+    }
+    expect(sanitizeProps("sign_in_opened", { source: "ana" })).toEqual({})
+    expect(sanitizeProps("sign_in_opened", {})).toEqual({})
+  })
+
+  it.each(["sign_in_failed", "sign_up_failed"] as const)("records %s by error code only, never the username", (name) => {
+    for (const error of ["invalid_credentials", "username_taken", "invalid_username", "weak_password", "rate_limited", "unavailable"]) {
+      expect(sanitizeProps(name, { error, username: "ana", password: "x" })).toEqual({ error })
+    }
+    expect(sanitizeProps(name, { error: "ana" })).toEqual({})
+  })
+
+  it.each(["incognito_entered", "sign_in_succeeded", "sign_up_succeeded"] as const)("records %s with no props", (name) => {
+    expect(sanitizeProps(name, { username: "ana", approval: "approved" })).toEqual({})
   })
 })
 

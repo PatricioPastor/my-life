@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 
 vi.mock("server-only", () => ({}))
 
-import { signSession } from "@/features/gate/session/session-token"
+import { createHmac } from "node:crypto"
 import { signUploadTicket } from "../upload-ticket"
 import { signShareToken, verifyShareToken } from "./share-token"
 
@@ -63,23 +63,21 @@ describe("share token", () => {
     expect(verifyShareToken(undefined as unknown as string, SECRET)).toBeNull()
   })
 
-  it("never verifies a session cookie or an upload ticket", () => {
-    const session = signSession({ h: "ana", exp: 1_900_000_000 }, SECRET)
+  it("never verifies an upload ticket or a payload signed without its domain", () => {
     const ticket = signUploadTicket({ h: "ana", pid: "my-life/memories/x", exp: 1_900_000_000 }, SECRET)
-    expect(verifyShareToken(session, SECRET)).toBeNull()
+    const encoded = Buffer.from(JSON.stringify({ h: "ana", exp: 1_900_000_000 })).toString("base64url")
+    const bare = `${encoded}.${createHmac("sha256", SECRET).update(encoded).digest("base64url")}`
     expect(verifyShareToken(ticket, SECRET)).toBeNull()
+    expect(verifyShareToken(bare, SECRET)).toBeNull()
   })
 
-  it("is never accepted as a session or an upload ticket", async () => {
-    const { verifySession } = await import("@/features/gate/session/session-token")
+  it("is never accepted as an upload ticket", async () => {
     const { verifyUploadTicket } = await import("../upload-ticket")
     const token = signShareToken(ID, SECRET)
-    expect(verifySession(token, SECRET, 0)).toBeNull()
     expect(verifyUploadTicket(token, SECRET, 0)).toBeNull()
   })
 
-  it("is domain separated: a bare HMAC of the id does not verify", async () => {
-    const { createHmac } = await import("node:crypto")
+  it("is domain separated: a bare HMAC of the id does not verify", () => {
     const id = Buffer.from(ID.replaceAll("-", ""), "hex").toString("base64url")
     const bare = createHmac("sha256", SECRET).update(ID).digest().subarray(0, 16).toString("base64url")
     expect(verifyShareToken(`${id}.${bare}`, SECRET)).toBeNull()

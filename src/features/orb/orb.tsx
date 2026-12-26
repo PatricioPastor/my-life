@@ -1,19 +1,20 @@
 "use client"
 
-import { useEffect, useRef, type RefObject } from "react"
+import { useEffect, useRef, useState, type RefObject } from "react"
 import { createOrbMotion, type OrbFrame, type OrbMotion } from "./orb-motion"
 import type { Point, Rect } from "./orb-path"
-import { orbTagSide } from "./orb-tag"
+import { orbReach, orbTagLayout, tagCopies, type OrbTagLayout } from "./orb-tag"
 import { isSummonKeyEvent, summonBlocked } from "./orb-summon"
 
 /** The cursor id the journey reads to know the orb is captured. */
 export const ORB_CURSOR_ID = "memory-orb"
-const LABEL = "Agregar recuerdo"
-const CONTEXT = "Deja un recuerdo en este universo. Pulsa R para llamarlo."
+/** What the orb says when a click takes the visitor into the memories. */
+export const ORB_LABEL = "Agregar recuerdo"
+export const ORB_CONTEXT = "Deja un recuerdo en este universo. Pulsa R para llamarlo."
 const DESCRIPTION_ID = "memory-orb-description"
 
 // Every visit paints the same wander. Fixed, so a path that is checked once is checked for good.
-const ORB_SEED = 2026
+export const ORB_SEED = 2026
 // How far apart the red and blue falloffs of the glow sit, as a share of its radius.
 const FRINGE = 0.06
 // Under reduced motion the sky has no frame loop, so the orb repaints it on this slow clock instead. A slow
@@ -54,12 +55,22 @@ export interface OrbProps {
   sky: RefObject<OrbSky | null>
   /** The boxes it must float clear of, for a viewport of this size. Keep it referentially stable. */
   keepOut: (width: number, height: number) => readonly Rect[]
+  /** The boxes its touch tag must not touch, read on every frame because labels move with the sky. Defaults to `keepOut`. */
+  tagKeepOut?: (width: number, height: number) => readonly Rect[]
   /** Called with where the orb was (0..1 stage fractions, y up, like the facet stars). */
   onOpen: (at: { x: number; y: number }) => void
   /** Draws a plain CSS glow in the button, for a sky that has no WebGL to paint one. */
   fallbackGlow?: boolean
   /** The visitor pressed R and the orb is on its way to the cursor: once per summon. */
   onSummon?: () => void
+  /** What a click will do, on the button, the cursor and the touch tag. Defaults to adding a memory. */
+  label?: string
+  /** The same in fewer words, for the touch tag where the whole label has no room; the name stays whole. */
+  shortLabel?: string
+  /** The longer explanation (Ctrl with the cursor, and the button's description). */
+  context?: string
+  /** The memories are closed to this visitor: the orb wears a padlock and a dashed ring, a shape and not a colour. */
+  locked?: boolean
 }
 
 function place(mover: HTMLElement, frame: OrbFrame) {
@@ -68,6 +79,16 @@ function place(mover: HTMLElement, frame: OrbFrame) {
   // The button is the lens at rest and grows with it, so the cursor's frame hugs the window.
   mover.style.setProperty("--orb-d", `${((2 * frame.lens) / frame.zoom).toFixed(1)}px`)
   mover.style.setProperty("--orb-zoom", frame.zoom.toFixed(3))
+}
+
+/** Puts the tag in its box, or takes it off screen when there is no room for it. */
+function placeTag(mover: HTMLElement, tag: OrbTagLayout | null) {
+  mover.dataset.side = tag?.side ?? "none"
+  if (!tag) return
+  mover.style.setProperty("--orb-tag-x", `${tag.left.toFixed(1)}px`)
+  mover.style.setProperty("--orb-tag-y", `${tag.top.toFixed(1)}px`)
+  mover.style.setProperty("--orb-tag-w", `${tag.width}px`)
+  mover.style.setProperty("--orb-tag-h", `${tag.height}px`)
 }
 
 /**
@@ -81,9 +102,14 @@ export function Orb({
   parked = false,
   sky,
   keepOut,
+  tagKeepOut,
   onOpen,
   fallbackGlow = false,
   onSummon,
+  label = ORB_LABEL,
+  shortLabel,
+  context = ORB_CONTEXT,
+  locked = false,
 }: OrbProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const moverRef = useRef<HTMLDivElement | null>(null)
@@ -94,10 +120,13 @@ export function Orb({
   const motionRef = useRef<OrbMotion | null>(null)
   // The cursor in the orb's own coordinates; null until it has moved (a touch-only visitor never has one).
   const pointerRef = useRef<Point | null>(null)
-  const live = useRef({ active, held, parked, keepOut, interactive, onSummon })
+  const tagRef = useRef<OrbTagLayout | null>(null)
+  // What the tag says right now; it only changes when the room around the orb forces the other copy.
+  const [tagText, setTagText] = useState<string | null>(null)
+  const live = useRef({ active, held, parked, keepOut, tagKeepOut, interactive, onSummon, label, shortLabel })
 
   useEffect(() => {
-    live.current = { active, held, parked, keepOut, interactive, onSummon }
+    live.current = { active, held, parked, keepOut, tagKeepOut, interactive, onSummon, label, shortLabel }
     wakeRef.current?.()
   })
 
@@ -125,12 +154,14 @@ export function Orb({
     let tookMs = 0
     let shown = false
     let alive = true
+    let boxes: readonly Rect[] = []
 
     const measure = () => {
       const width = root.clientWidth || window.innerWidth
       const height = root.clientHeight || window.innerHeight
       sizeRef.current = { width, height }
-      motion.setViewport(width, height, live.current.keepOut(width, height))
+      boxes = live.current.keepOut(width, height)
+      motion.setViewport(width, height, boxes)
     }
 
     const tick = () => {
@@ -152,7 +183,20 @@ export function Orb({
       frameRef.current = frame
       if (moverRef.current) {
         place(moverRef.current, frame)
-        moverRef.current.dataset.side = orbTagSide(frame.x, sizeRef.current.width)
+        const { width, height } = sizeRef.current
+        const tag = orbTagLayout({
+          x: frame.x,
+          y: frame.y,
+          reach: orbReach(frame.lens, frame.zoom),
+          width,
+          height,
+          copies: tagCopies(live.current.label, live.current.shortLabel, width),
+          keepOut: live.current.tagKeepOut?.(width, height) ?? boxes,
+          previous: tagRef.current,
+        })
+        tagRef.current = tag
+        placeTag(moverRef.current, tag)
+        if (tag) setTagText(tag.text)
       }
       if (frame.energy > 0) {
         shown = true
@@ -235,9 +279,8 @@ export function Orb({
   const open = () => {
     const frame = frameRef.current
     const { width, height } = sizeRef.current
-    const at = frame ? { x: frame.x / width, y: 1 - frame.y / height } : { x: 0.5, y: 0.5 }
-    sky.current?.pulse?.(at.x, at.y)
-    onOpen(at)
+    // The journey decides what the click does (and pulses the sky only when it opens the portal).
+    onOpen(frame ? { x: frame.x / width, y: 1 - frame.y / height } : { x: 0.5, y: 0.5 })
   }
 
   const aimAtOrb = () => {
@@ -254,17 +297,18 @@ export function Orb({
             moverRef.current = el
             if (el && frameRef.current) place(el, frameRef.current)
           }}
-          className="group absolute top-0 left-0"
-          data-side="right"
+          className="orb-mover group absolute top-0 left-0"
+          data-side="none"
+          data-locked={locked ? "true" : undefined}
         >
           <button
             type="button"
-            aria-label={LABEL}
+            aria-label={label}
             aria-describedby={DESCRIPTION_ID}
             data-magnetic="strong"
             data-cursor-id={ORB_CURSOR_ID}
-            data-cursor-label={LABEL}
-            data-cursor-context={CONTEXT}
+            data-cursor-label={label}
+            data-cursor-context={context}
             className="press pointer-events-auto absolute top-0 left-0 rounded-full text-ink"
             style={{
               width: "var(--orb-d, 56px)",
@@ -290,17 +334,27 @@ export function Orb({
               touchRef.current.focus = false
             }}
           />
-          {/* Touch has no hover, so no cursor label: the orb is named on screen, on the side with room. */}
+          {locked && (
+            // A dashed ring and a padlock on the orb's shoulder: the memories are closed, whatever the colours.
+            <span data-orb-lock aria-hidden="true" className="orb-lock pointer-events-none absolute top-0 left-0">
+              <span className="orb-lock-ring absolute rounded-full" />
+              <svg className="orb-lock-mark absolute" width="10" height="12" viewBox="0 0 10 12" fill="none">
+                <path d="M2.5 5.5V3.5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
+                <rect x="1" y="5.5" width="8" height="6" fill="currentColor" />
+              </svg>
+            </span>
+          )}
+          {/* Touch has no hover, so no cursor label: the orb is named on screen, wherever its label covers nothing. */}
           <span
             data-orb-tag
             aria-hidden="true"
-            className="t-label pointer-events-none absolute top-0 left-10 -translate-y-1/2 whitespace-nowrap text-ink group-data-[side=left]:right-10 group-data-[side=left]:left-auto [@media(hover:hover)_and_(pointer:fine)]:hidden [text-shadow:0_0_2px_#0A0600,0_0_5px_rgba(10,6,0,0.95),0_1px_14px_rgba(10,6,0,0.95)]"
+            className="orb-tag t-label pointer-events-none text-ink [@media(hover:hover)_and_(pointer:fine)]:hidden [text-shadow:0_0_2px_#0A0600,0_0_5px_rgba(10,6,0,0.95),0_1px_14px_rgba(10,6,0,0.95)]"
           >
-            {LABEL}
+            {tagText === shortLabel || tagText === label ? tagText : label}
           </span>
           {/* Outside the button, so it describes it without becoming part of its name. */}
           <span id={DESCRIPTION_ID} className="sr-only">
-            {CONTEXT}
+            {context}
           </span>
         </div>
       )}

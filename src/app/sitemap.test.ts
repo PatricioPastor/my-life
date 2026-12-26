@@ -30,7 +30,7 @@ describe("sitemap", () => {
     expect(sitemap().map((e) => e.lastModified)).toEqual(["2026-10-06", "2026-10-06", "2026-09-01"])
   })
 
-  it("lists nothing behind the gate or shared by link: only the work", () => {
+  it("lists neither the home nor anything shared by link: only the work", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://patriciopastor.dev")
     for (const { url } of sitemap()) expect(new URL(url).pathname).toMatch(/^\/trabajo(\/[a-z0-9-]+)?$/)
   })

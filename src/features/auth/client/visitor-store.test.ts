@@ -90,6 +90,7 @@ describe("signIn, signUp and signOut", () => {
   it("signUp refuses an invalid username or a short password without a request", async () => {
     expect(await port.signUp({ username: "ab", password: "correct horse" })).toEqual({ ok: false, error: "invalid_username" })
     expect(await port.signUp({ username: "an-a", password: "correct horse" })).toEqual({ ok: false, error: "invalid_username" })
+    expect(await port.signUp({ username: "._.", password: "correct horse" })).toEqual({ ok: false, error: "invalid_username" })
     expect(await port.signUp({ username: "ana", password: "1234567" })).toEqual({ ok: false, error: "weak_password" })
     expect(fetchMock).not.toHaveBeenCalled()
   })

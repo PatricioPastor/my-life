@@ -1,23 +1,31 @@
 "use client"
 
 import dynamic from "next/dynamic"
-import { useEffect, useState } from "react"
-import { warmUpSky } from "@/features/sky/warm-up"
-import { probeRenderer } from "./gpu-probe"
-import { whenIdle } from "./idle"
+import { useEffect, useRef, useState } from "react"
+import { SignInPanel, useVisitor, type Visitor } from "@/features/auth"
+import { MagneticCursor } from "@/features/cursor"
+import { PortalEntry, type PortalEntryProps } from "@/features/entry"
 import type { Project } from "@/features/projects"
 import { track } from "@/shared/analytics"
 import type { Story } from "@/shared/content"
 import { Onboarding } from "./onboarding"
-import { journeyWanted } from "./onboarding-machine"
 import { useOnboarding } from "./use-onboarding"
 
-// The heavy client tree (sky, tunnel, cursor, shaders) is its own chunk, fetched while the onboarding plays.
-const loadJourney = () => import("@/features/journey").then((m) => m.Journey)
-const LazyJourney = dynamic(() => loadJourney(), { ssr: false })
+// The heavy client tree (sky, cursor, shaders) is its own chunk, fetched and mounted behind the portal at once.
+const LazyJourney = dynamic(() => import("@/features/journey").then((m) => m.Journey), { ssr: false })
 
-// How long the layer takes to fade once the onboarding is done, before it leaves the DOM.
+/** After a click (or the auto-enter), the portal's warp runs this long before the sky takes over. */
+export const CROSS_WARP_MS = 600
+/** Then the portal fades and grows away over the sky, and leaves the DOM. The whole crossing stays within 1.5 s. */
+export const CROSS_FADE_MS = 900
+// How long the intro layer takes to fade once it is done, before it leaves the DOM.
 const LEAVE_MS = 900
+
+/** How the portal reads the visitor: unknown yet, nobody, or somebody who goes through without a click. */
+function sessionOf(visitor: Visitor): PortalEntryProps["session"] {
+  if (visitor.status === "loading") return "loading"
+  return visitor.status === "anonymous" ? "none" : "known"
+}
 
 interface ExperienceProps {
   story: Story
@@ -25,43 +33,105 @@ interface ExperienceProps {
   projects: readonly Project[]
 }
 
-/** The journey (gate first) with the onboarding layered above it until it is done. */
+/**
+ * "/": the portal first, the journey (the sky) already loading behind it, and the intro layered above both only when
+ * asked for (`?intro`, or "Ver intro" in the sky). Crossing reuses the portal's warp and the sky's zoom.
+ */
 export function Experience({ story, projects }: ExperienceProps) {
-  const [state, dispatch, replay] = useOnboarding()
-  const [gone, setGone] = useState(false)
-  const { phase } = state
-  const done = phase === "done"
+  const [intro, dispatch, replay] = useOnboarding()
+  const { visitor, refresh } = useVisitor()
+  const [introGone, setIntroGone] = useState(true)
+  // "warp" from the click until the sky takes over, "open" once it has; the portal layer then fades out and goes.
+  const [crossing, setCrossing] = useState<"no" | "warp" | "open">("no")
+  const [journeyReady, setJourneyReady] = useState(false)
+  const [portalGone, setPortalGone] = useState(false)
+  const [panelOpen, setPanelOpen] = useState(false)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const [stage, setStage] = useState<HTMLDivElement | null>(null)
+  const introOn = intro.phase !== "done"
+  const fading = crossing === "open" && journeyReady
 
-  // Fetch the journey chunk as soon as the onboarding is up; it mounts later, when the text is done.
-  useEffect(() => whenIdle(() => void loadJourney(), 800), [])
-
-  // Compile the sky program offscreen while the visitor reads, so the real mount is instant.
+  // The intro layer comes up at once when asked for, and fades before it leaves.
+  if (introOn && introGone) setIntroGone(false)
   useEffect(() => {
-    if (phase !== "story") return
-    return whenIdle(() => {
-      probeRenderer()
-      warmUpSky()
-    })
-  }, [phase])
-
-  useEffect(() => {
-    if (!done) return
-    const id = setTimeout(() => setGone(true), LEAVE_MS)
+    if (introOn) return
+    const id = setTimeout(() => setIntroGone(true), LEAVE_MS)
     return () => clearTimeout(id)
-  }, [done])
+  }, [introOn])
 
-  // The journey stays mounted (no WebGL teardown); the onboarding layer just comes back over it. The control is only
-  // offered while the intro is done, so it never sits (focusable, magnetic) underneath the layer.
+  useEffect(() => {
+    if (crossing !== "warp") return
+    const id = setTimeout(() => setCrossing("open"), CROSS_WARP_MS)
+    return () => clearTimeout(id)
+  }, [crossing])
+
+  useEffect(() => {
+    if (!fading) return
+    const id = setTimeout(() => setPortalGone(true), CROSS_FADE_MS)
+    return () => clearTimeout(id)
+  }, [fading])
+
+  const cross = () => {
+    setPanelOpen(false)
+    setCrossing((c) => (c === "no" ? "warp" : c))
+  }
+
   const replayIntro = () => {
     track("intro_replayed")
-    setGone(false)
     replay()
   }
 
   return (
     <>
-      {journeyWanted(state) && <LazyJourney projects={projects} onReplayIntro={done ? replayIntro : undefined} />}
-      {!gone && <Onboarding story={story} state={state} dispatch={dispatch} />}
+      <LazyJourney
+        projects={projects}
+        crossed={crossing === "open"}
+        onReady={() => setJourneyReady(true)}
+        visitor={visitor}
+        refreshVisitor={refresh}
+        // Only offered on the sky, once the intro is gone, so it never sits (focusable, magnetic) under the layer.
+        onReplayIntro={portalGone && !introOn ? replayIntro : undefined}
+      />
+      {!portalGone && (
+        <div
+          ref={(el) => {
+            stageRef.current = el
+            setStage(el)
+          }}
+          data-portal-layer
+          data-panel={panelOpen ? "open" : undefined}
+          className="portal-layer fixed inset-0 z-40"
+          style={{
+            opacity: fading ? 0 : 1,
+            transform: `scale(${fading ? 1.5 : 1})`,
+            pointerEvents: fading ? "none" : undefined,
+          }}
+        >
+          {/* With ?intro the portal waits for the intro to end, then builds itself. */}
+          {!introOn && (
+            <PortalEntry
+              session={sessionOf(visitor)}
+              leaving={crossing !== "no"}
+              onIncognito={() => {
+                track("incognito_entered")
+                cross()
+              }}
+              onSignIn={() => setPanelOpen(true)}
+              onAutoEnter={cross}
+            />
+          )}
+          <SignInPanel
+            open={panelOpen}
+            source="portal"
+            container={stage}
+            onClose={() => setPanelOpen(false)}
+            // Any account goes through: the sky is open to everyone; the star tells a pending one to wait.
+            onSignedIn={cross}
+          />
+          <MagneticCursor stageRef={stageRef} />
+        </div>
+      )}
+      {!introGone && <Onboarding story={story} state={intro} dispatch={dispatch} />}
     </>
   )
 }

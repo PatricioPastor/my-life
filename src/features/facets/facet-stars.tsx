@@ -11,7 +11,7 @@ function subscribeResize(notify: () => void) {
   return () => window.removeEventListener("resize", notify)
 }
 const viewportWidth = () => window.innerWidth
-// Before hydration there is no window; desktop is the safe guess (the stars only mount after the gate).
+// Before hydration there is no window; desktop is the safe guess (the stars only mount past the portal).
 const SERVER_WIDTH = 1280
 
 const HIT = "absolute -mt-6 -ml-6 size-12"

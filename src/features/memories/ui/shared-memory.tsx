@@ -20,7 +20,7 @@ const subscribeNever = () => () => {}
 /**
  * Container of the guest view: the memories dimension (void and dust) with only the shared memory, open in the glass.
  * It needs no cookie. Every way out ("Universo", Esc, Cerrar, "Entrar al universo") goes to the start, which then runs
- * the onboarding and the gate. There is no camera, no constellation, no add button and no other memory.
+ * the onboarding and the portal. There is no camera, no constellation, no add button and no other memory.
  */
 export function SharedMemory({ memory, shareUrl }: SharedMemoryProps) {
   const router = useRouter()

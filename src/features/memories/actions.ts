@@ -1,7 +1,7 @@
 "use server"
 
 import { randomUUID } from "node:crypto"
-import { currentVisitor, getSessionSecret } from "@/features/gate/session"
+import { currentVisitor, getSessionSecret } from "@/features/auth/session"
 import { resolveSiteUrl } from "@/shared/site/site-url"
 import { CloudinaryAdminAssets, readCloudinaryConfig } from "./cloudinary-admin-assets"
 import { createMemoryWith } from "./create-memory"

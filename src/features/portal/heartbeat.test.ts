@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
-import type { GateStatus } from "./gate-machine"
+import type { TunnelState } from "./tunnel-state"
 import { PROFILES, createHeartbeat, surgeEnvelope, waveProgress, type Beat } from "./heartbeat"
 
 const DT = 1 / 120
 
-function run(seed: number, gate: GateStatus, seconds: number): Beat[] {
+function run(seed: number, gate: TunnelState, seconds: number): Beat[] {
   const hb = createHeartbeat(seed)
   const beats: Beat[] = []
   for (let t = 0; t < seconds; t += DT) beats.push(...hb.advance(DT, gate))
@@ -71,7 +71,7 @@ describe("createHeartbeat", () => {
   })
 
   it("keeps every interval inside the bounds of its profile", () => {
-    for (const gate of Object.keys(PROFILES) as GateStatus[]) {
+    for (const gate of Object.keys(PROFILES) as TunnelState[]) {
       const p = PROFILES[gate]
       const beats = run(11, gate, 120)
       for (let i = 1; i < beats.length; i++) {
@@ -109,8 +109,8 @@ describe("createHeartbeat", () => {
   })
 
   it("beats faster and harder while checking, slower and weaker when denied", () => {
-    const rate = (gate: GateStatus) => run(2, gate, 120).length
-    const strength = (gate: GateStatus) => Math.max(...run(2, gate, 60).map((b) => b.strength))
+    const rate = (gate: TunnelState) => run(2, gate, 120).length
+    const strength = (gate: TunnelState) => Math.max(...run(2, gate, 60).map((b) => b.strength))
     expect(rate("checking")).toBeGreaterThan(rate("idle"))
     expect(rate("denied")).toBeLessThan(rate("idle"))
     expect(strength("checking")).toBeGreaterThan(strength("idle"))
@@ -127,9 +127,9 @@ describe("createHeartbeat", () => {
     expect(lo).toBeGreaterThan(0.5)
   })
 
-  it("keeps the sampled surge bounded and continuous, even as the gate changes", () => {
+  it("keeps the sampled surge bounded and continuous, even as the state changes", () => {
     const hb = createHeartbeat(4)
-    const seq: GateStatus[] = ["idle", "checking", "denied", "requested", "granted", "idle"]
+    const seq: TunnelState[] = ["idle", "checking", "denied", "requested", "granted", "idle"]
     let prev = 0
     let n = 0
     for (const gate of seq) {

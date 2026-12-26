@@ -1,4 +1,4 @@
-import type { GateStatus } from "./gate-machine"
+import type { TunnelState } from "./tunnel-state"
 import { smooth } from "./color-blend"
 
 type Range = readonly [number, number]
@@ -19,7 +19,7 @@ export interface HeartbeatProfile {
 // so idle beats every 0.9..1.5 s.
 const CALM: HeartbeatProfile = { travel: [1.4, 1.85], threshold: [0.75, 0.9], doubleChance: 0.24, dubGap: [0.17, 0.26], strength: 0.7 }
 
-export const PROFILES: Record<GateStatus, HeartbeatProfile> = {
+export const PROFILES: Record<TunnelState, HeartbeatProfile> = {
   idle: CALM,
   invalid: CALM,
   checking: { travel: [0.85, 1.25], threshold: [0.75, 0.9], doubleChance: 0.35, dubGap: [0.14, 0.2], strength: 1.1 },
@@ -66,7 +66,7 @@ export interface HeartbeatSample {
 }
 
 export interface Heartbeat {
-  advance: (dt: number, gate: GateStatus) => Beat[]
+  advance: (dt: number, state: TunnelState) => Beat[]
   sample: () => HeartbeatSample
 }
 
@@ -103,7 +103,7 @@ function mulberry32(seed: number): () => number {
 /**
  * A seeded, irregular heartbeat. Each beat launches a wave from the vanishing point; the next
  * beat fires only once that wave is near the end of its trip, so beats chain instead of overlapping
- * abruptly. Some beats are followed by a shorter, weaker second beat. The gate state sets the rhythm.
+ * abruptly. Some beats are followed by a shorter, weaker second beat. The tunnel state sets the rhythm.
  */
 export function createHeartbeat(seed: number): Heartbeat {
   const rand = mulberry32(seed)
@@ -135,9 +135,9 @@ export function createHeartbeat(seed: number): Heartbeat {
   }
 
   return {
-    advance(dt, gate) {
+    advance(dt, state) {
       const step = Math.min(Math.max(dt, 0), MAX_DT)
-      const profile = PROFILES[gate]
+      const profile = PROFILES[state]
       time += step
       for (const w of waves) w.age += step
       waves = waves.filter((w) => w.age < Math.max(w.travel, LIFETIME))

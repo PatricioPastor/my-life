@@ -22,7 +22,7 @@ export const GAS_TINTS = {
 } as const
 
 /**
- * The warm portal palette, shared by the gate's tunnel and the sky.
+ * The warm portal palette, shared by the entry portal and the sky.
  * Every value is exact and comes from here, nothing else is blended in.
  */
 export const PORTAL = {

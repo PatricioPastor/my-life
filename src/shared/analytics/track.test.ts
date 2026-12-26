@@ -23,8 +23,8 @@ describe("track", () => {
 
   it("also sends to GA when configured", () => {
     vi.stubEnv("NEXT_PUBLIC_GA_ID", "G-TEST")
-    track("gate_granted")
-    expect(sendGAEvent).toHaveBeenCalledWith("event", "gate_granted", {})
+    track("incognito_entered")
+    expect(sendGAEvent).toHaveBeenCalledWith("event", "incognito_entered", {})
   })
 
   it("never throws when a provider does", () => {
@@ -32,7 +32,7 @@ describe("track", () => {
     vercelTrack.mockImplementation(() => {
       throw new Error("blocked")
     })
-    expect(() => track("gate_denied")).not.toThrow()
+    expect(() => track("sign_in_succeeded")).not.toThrow()
     expect(sendGAEvent).toHaveBeenCalled()
   })
 })

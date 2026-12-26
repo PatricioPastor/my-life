@@ -1,4 +1,4 @@
-import type { TunnelPalette } from "@/features/gate"
+import type { TunnelPalette } from "@/features/portal/create-tunnel-renderer"
 import { oklchToSrgb, toHex } from "./oklch"
 
 const ring = (l: number, hue: number) => toHex(oklchToSrgb(l, 0.13, hue))

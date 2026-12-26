@@ -1,7 +1,7 @@
 import { StrictMode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
-import type { TunnelOptions } from "@/features/gate/create-tunnel-renderer"
+import type { TunnelOptions } from "@/features/portal/create-tunnel-renderer"
 
 const detect = vi.fn<() => "full" | "light">(() => "full")
 vi.mock("./acceleration", () => ({ detectAcceleration: () => detect() }))
@@ -11,7 +11,7 @@ const createRenderer = vi.fn<(c: HTMLCanvasElement, s: HTMLElement, o: TunnelOpt
   refresh() {},
   stop,
 }))
-vi.mock("@/features/gate/create-tunnel-renderer", () => ({
+vi.mock("@/features/portal/create-tunnel-renderer", () => ({
   createTunnelRenderer: (c: HTMLCanvasElement, s: HTMLElement, o: TunnelOptions) => createRenderer(c, s, o),
 }))
 
@@ -182,9 +182,9 @@ describe("PortalEntry", () => {
   it("warps the portal and retires the CTAs while the parent is leaving", () => {
     const { rerender } = setup()
     advance(1)
-    expect(lastOptions().getGate()).toBe("idle")
+    expect(lastOptions().getState()).toBe("idle")
     rerender({ leaving: true })
-    expect(lastOptions().getGate()).toBe("granted")
+    expect(lastOptions().getState()).toBe("granted")
     expect(usable(incognito())).toBe(false)
   })
 

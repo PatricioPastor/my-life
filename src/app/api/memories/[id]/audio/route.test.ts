@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 vi.mock("server-only", () => ({}))
 
 const currentVisitor = vi.fn(async (): Promise<{ handle: string } | null> => null)
-vi.mock("@/features/gate/session", () => ({ currentVisitor: () => currentVisitor() }))
+vi.mock("@/features/auth/session", () => ({ currentVisitor: () => currentVisitor() }))
 
 import { GET, dynamic } from "./route"
 

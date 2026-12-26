@@ -15,9 +15,9 @@ import {
 const s = (patch: Partial<JourneyState>): JourneyState => ({ ...initialJourneyState, ...patch })
 
 describe("journeyReducer", () => {
-  it("starts at the gate", () => {
+  it("starts behind the portal", () => {
     expect(initialJourneyState).toEqual({
-      screen: "gate",
+      screen: "portal",
       facetId: undefined,
       entryIndex: 0,
       page: 0,
@@ -25,10 +25,10 @@ describe("journeyReducer", () => {
     })
   })
 
-  it("opens the sky from the gate only", () => {
-    expect(journeyReducer(s({ screen: "gate" }), { type: "gateOpened" }).screen).toBe("sky")
+  it("opens the sky from the portal only", () => {
+    expect(journeyReducer(s({ screen: "portal" }), { type: "portalCrossed" }).screen).toBe("sky")
     const place = s({ screen: "place", facetId: "now" })
-    expect(journeyReducer(place, { type: "gateOpened" })).toBe(place)
+    expect(journeyReducer(place, { type: "portalCrossed" })).toBe(place)
   })
 
   it("opens a facet from the sky and clears the hover", () => {
@@ -37,8 +37,8 @@ describe("journeyReducer", () => {
   })
 
   it("ignores a facet opened outside the sky", () => {
-    const gate = s({ screen: "gate" })
-    expect(journeyReducer(gate, { type: "facetOpened", facetId: "now" })).toBe(gate)
+    const portal = s({ screen: "portal" })
+    expect(journeyReducer(portal, { type: "facetOpened", facetId: "now" })).toBe(portal)
   })
 
   it("opens an entry from the place and resets the page", () => {
@@ -63,11 +63,11 @@ describe("journeyReducer", () => {
     expect(back.facetId).toBe("now")
   })
 
-  it("does not go back from the sky or the gate", () => {
+  it("does not go back from the sky or the portal", () => {
     const sky = s({ screen: "sky" })
-    const gate = s({ screen: "gate" })
+    const portal = s({ screen: "portal" })
     expect(journeyReducer(sky, { type: "back" })).toBe(sky)
-    expect(journeyReducer(gate, { type: "back" })).toBe(gate)
+    expect(journeyReducer(portal, { type: "back" })).toBe(portal)
   })
 
   it("pages forward and back, clamped to the page count", () => {
@@ -85,11 +85,11 @@ describe("journeyReducer", () => {
 })
 
 describe("initialJourneyStateFor", () => {
-  it("starts the story at the gate, exactly as before", () => {
+  it("starts the story behind the portal, exactly as before", () => {
     expect(initialJourneyStateFor("story")).toBe(initialJourneyState)
   })
 
-  it("starts the work on the sky: there is no gate", () => {
+  it("starts the work on the sky: there is no portal", () => {
     expect(initialJourneyStateFor("work")).toEqual({ ...initialJourneyState, screen: "sky" })
   })
 
@@ -124,7 +124,7 @@ describe("memory orb journey", () => {
   })
 
   it("ignores the orb outside the sky", () => {
-    for (const screen of ["gate", "place", "entry", "orbWarp", "memories", "orbReturn"] as const) {
+    for (const screen of ["portal", "place", "entry", "orbWarp", "memories", "orbReturn"] as const) {
       const state = s({ screen })
       expect(journeyReducer(state, { type: "orbOpened", ...at })).toBe(state)
     }
@@ -158,7 +158,7 @@ describe("memory orb journey", () => {
   it("lands in the sky only when the return warp ends", () => {
     const sky = s({ screen: "sky" })
     expect(journeyReducer(sky, { type: "orbReturned" })).toBe(sky)
-    for (const screen of ["gate", "place", "entry", "orbWarp", "memories"] as const) {
+    for (const screen of ["portal", "place", "entry", "orbWarp", "memories"] as const) {
       const state = s({ screen })
       expect(journeyReducer(state, { type: "orbReturned" })).toBe(state)
     }
@@ -232,7 +232,7 @@ describe("memory orb journey", () => {
 
 describe("derived values", () => {
   it("zooms per screen", () => {
-    expect(zoomFor("gate")).toBe(1.35)
+    expect(zoomFor("portal")).toBe(1.35)
     expect(zoomFor("sky")).toBe(1)
     expect(zoomFor("place")).toBe(1.45)
     expect(zoomFor("entry")).toBe(2.1)
@@ -244,7 +244,7 @@ describe("derived values", () => {
   })
 
   it("veils the place and entry screens", () => {
-    expect(veilFor("gate")).toBe(0)
+    expect(veilFor("portal")).toBe(0)
     expect(veilFor("sky")).toBe(0)
     expect(veilFor("place")).toBe(0.5)
     expect(veilFor("entry")).toBe(0.86)
@@ -258,13 +258,13 @@ describe("derived values", () => {
     expect(focusIndexFor("sky", null, null, ids)).toBe(-1)
     expect(focusIndexFor("sky", "nope", null, ids)).toBe(-1)
     expect(focusIndexFor("place", "projects", "now", ids)).toBe(-1)
-    expect(focusIndexFor("gate", "projects", null, ids)).toBe(-1)
+    expect(focusIndexFor("portal", "projects", null, ids)).toBe(-1)
   })
 })
 
 describe("skyPausedFor", () => {
-  it("idles the sky behind the gate and while the memories void covers it", () => {
-    expect(skyPausedFor("gate")).toBe(true)
+  it("idles the sky behind the portal and while the memories void covers it", () => {
+    expect(skyPausedFor("portal")).toBe(true)
     expect(skyPausedFor("memories")).toBe(true)
   })
 

@@ -2,10 +2,10 @@
  * `orbWarp` is the portal trip from the sky to the memories space, `memories` where it lands, and `orbReturn`
  * the (faster) trip back to the sky.
  */
-export type Screen = "gate" | "sky" | "place" | "entry" | "orbWarp" | "memories" | "orbReturn"
+export type Screen = "portal" | "sky" | "place" | "entry" | "orbWarp" | "memories" | "orbReturn"
 
 /**
- * `story` is the whole journey behind the gate. `work` is the public galaxy at /trabajo: no gate, no memories, and only
+ * `story` is the whole journey behind the portal. `work` is the public galaxy at /trabajo: no portal, no memories, and only
  * Proyectos lit.
  */
 export type JourneyMode = "story" | "work"
@@ -27,7 +27,7 @@ export interface JourneyState {
 }
 
 export type JourneyEvent =
-  | { type: "gateOpened" }
+  | { type: "portalCrossed" }
   | { type: "facetOpened"; facetId: string }
   | { type: "entryOpened"; index: number }
   | ({ type: "orbOpened" } & SkyPoint)
@@ -39,7 +39,7 @@ export type JourneyEvent =
   | { type: "hover"; facetId: string | null }
 
 export const initialJourneyState: JourneyState = {
-  screen: "gate",
+  screen: "portal",
   facetId: undefined,
   orbOrigin: undefined,
   entryIndex: 0,
@@ -48,7 +48,7 @@ export const initialJourneyState: JourneyState = {
 }
 
 /**
- * Where a journey starts. The story waits at the gate. The work opens on the sky, or, for a deep link, straight on that
+ * Where a journey starts. The story waits behind the portal. The work opens on the sky, or, for a deep link, straight on that
  * case study inside Proyectos, so Back walks out through the list to the sky. A negative index means no case study.
  */
 export function initialJourneyStateFor(mode: JourneyMode, entryIndex?: number): JourneyState {
@@ -59,8 +59,8 @@ export function initialJourneyStateFor(mode: JourneyMode, entryIndex?: number): 
 
 export function journeyReducer(state: JourneyState, event: JourneyEvent): JourneyState {
   switch (event.type) {
-    case "gateOpened":
-      return state.screen === "gate" ? { ...state, screen: "sky" } : state
+    case "portalCrossed":
+      return state.screen === "portal" ? { ...state, screen: "sky" } : state
     case "facetOpened":
       return state.screen === "sky"
         ? { ...state, screen: "place", facetId: event.facetId, orbOrigin: undefined, hoveredFacet: null }
@@ -90,20 +90,20 @@ export function journeyReducer(state: JourneyState, event: JourneyEvent): Journe
   }
 }
 
-// Behind the gate the sky waits zoomed in; arriving eases it back to rest.
+// Behind the portal the sky waits zoomed in; arriving eases it back to rest.
 const ZOOM: Record<Screen, number> = {
-  gate: 1.35, sky: 1, place: 1.45, entry: 2.1, orbWarp: 1.3, memories: 1.7, orbReturn: 1.3,
+  portal: 1.35, sky: 1, place: 1.45, entry: 2.1, orbWarp: 1.3, memories: 1.7, orbReturn: 1.3,
 }
 const VEIL: Record<Screen, number> = {
-  gate: 0, sky: 0, place: 0.5, entry: 0.86, orbWarp: 0.3, memories: 0.72, orbReturn: 0.3,
+  portal: 0, sky: 0, place: 0.5, entry: 0.86, orbWarp: 0.3, memories: 0.72, orbReturn: 0.3,
 }
 
 /**
- * Whether the sky can idle (skip painting): behind the gate, and while the memories void fully covers it.
+ * Whether the sky can idle (skip painting): behind the portal, and while the memories void fully covers it.
  * Under the orb's portals it keeps painting: the way in flies out of it, and the way back must find it already
  * painting when the tunnel fades, so it wakes the moment the way back starts.
  */
-export const skyPausedFor = (screen: Screen): boolean => screen === "gate" || screen === "memories"
+export const skyPausedFor = (screen: Screen): boolean => screen === "portal" || screen === "memories"
 
 export const zoomFor = (screen: Screen): number => ZOOM[screen]
 export const veilFor = (screen: Screen): number => VEIL[screen]

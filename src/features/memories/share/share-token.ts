@@ -1,7 +1,7 @@
 import "server-only"
 import { createHmac, timingSafeEqual } from "node:crypto"
 
-// Domain separation: a session cookie or an upload ticket, signed with the same secret, can never verify as a share
+// Domain separation: an upload ticket or a bare HMAC, signed with the same secret, can never verify as a share
 // token (and the other way round), because the MAC covers this prefix.
 const DOMAIN = "share:v1:"
 const MAC_BYTES = 16

@@ -380,11 +380,74 @@ describe("Orb on touch", () => {
     const { view } = setup()
     await act(() => vi.advanceTimersByTimeAsync(100))
     const mover = view.container.querySelector("[data-orb-tag]")?.parentElement as HTMLElement
-    expect(["left", "right"]).toContain(mover.dataset.side)
+    expect(["left", "right", "below", "above"]).toContain(mover.dataset.side)
+    // Its box is placed from the orb's real reach, and never on a box the orb keeps clear of.
+    expect(mover.style.getPropertyValue("--orb-tag-w")).toMatch(/^\d+px$/)
+    expect(mover.style.getPropertyValue("--orb-tag-x")).toMatch(/px$/)
+  })
+
+  it("steps aside instead of covering a label when there is no room anywhere", async () => {
+    const { view } = setup({ keepOut: (width, height) => [{ left: 0, top: 0, right: width, bottom: height }] })
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect((view.container.querySelector("[data-orb-tag]")!.parentElement as HTMLElement).dataset.side).toBe("none")
+    // Only the visible copy goes: the button keeps its whole name.
+    expect(screen.getByRole("button", { name: "Agregar recuerdo" })).toBeTruthy()
+  })
+
+  it("reads the tag's own boxes on every frame, because the labels it avoids move with the sky", async () => {
+    let boxes: Rect[] = []
+    const { view } = setup({ tagKeepOut: () => boxes })
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    const mover = view.container.querySelector("[data-orb-tag]")!.parentElement as HTMLElement
+    expect(mover.dataset.side).not.toBe("none")
+    boxes = [{ left: 0, top: 0, right: 4000, bottom: 4000 }]
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(mover.dataset.side).toBe("none")
+  })
+
+  it("shows the shorter copy where the whole label does not fit, the button keeping the whole name", async () => {
+    vi.stubGlobal("innerWidth", 390)
+    vi.stubGlobal("innerHeight", 844)
+    const { view } = setup({ label: "Inicia sesión para ver los recuerdos", shortLabel: "Inicia sesión" })
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(view.container.querySelector("[data-orb-tag]")!.textContent).toBe("Inicia sesión")
+    const button = screen.getByRole("button", { name: "Inicia sesión para ver los recuerdos" })
+    expect(button.dataset.cursorLabel).toBe("Inicia sesión para ver los recuerdos")
   })
 
   it("has no tag while the orb is not on the sky", () => {
     const { view } = setup({ interactive: false })
     expect(view.container.querySelector("[data-orb-tag]")).toBeNull()
+  })
+})
+
+describe("Orb locked", () => {
+  const CTA = "Inicia sesión para ver los recuerdos"
+
+  it("names itself after what a click will do: the label on the button, the cursor and the tag, with its own context", () => {
+    const { view } = setup({ locked: true, label: CTA, context: "Los recuerdos son para quienes conozco." })
+    const button = screen.getByRole("button", { name: CTA })
+    expect(button.dataset.cursorLabel).toBe(CTA)
+    expect(button.dataset.cursorContext).toBe("Los recuerdos son para quienes conozco.")
+    expect(view.container.querySelector("[data-orb-tag]")!.textContent).toContain(CTA)
+  })
+
+  it("wears a lock that is a shape, not a colour: a padlock mark beside it, hidden from assistive tech", () => {
+    const { view } = setup({ locked: true, label: CTA })
+    const lock = view.container.querySelector("[data-orb-lock]")!
+    expect(lock).not.toBeNull()
+    expect(lock.closest("[aria-hidden='true']")).not.toBeNull()
+    expect(lock.querySelector("svg")).not.toBeNull()
+    cleanup()
+    const open = setup()
+    expect(open.view.container.querySelector("[data-orb-lock]")).toBeNull()
+  })
+
+  it("still reports the click with where it was, and never pulses the sky itself", async () => {
+    const { onOpen, sky } = setup({ locked: true, label: CTA })
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    fireEvent.click(screen.getByRole("button", { name: CTA }))
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(sky.current.pulse).not.toHaveBeenCalled()
   })
 })

@@ -1,8 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const checkHandle = vi.fn()
-vi.mock("@/features/gate/actions", () => ({ checkHandle: (h: string) => checkHandle(h) }))
 const listMemories = vi.fn()
 vi.mock("@/features/memories/actions", () => ({
   listMemories: () => listMemories(),
@@ -13,7 +11,16 @@ vi.mock("@/features/memories/actions", () => ({
 }))
 const track = vi.fn()
 vi.mock("@/shared/analytics", () => ({ track: (...a: unknown[]) => track(...a) }))
+// The accounts port behind the sign-in panel and the account control.
+const signIn = vi.fn<(i: { username: string; password: string }) => Promise<AuthResult>>()
+const signOut = vi.fn<() => Promise<void>>()
+vi.mock("@/features/auth/client/visitor-store", () => ({
+  signIn: (i: { username: string; password: string }) => signIn(i),
+  signUp: vi.fn(),
+  signOut: () => signOut(),
+}))
 
+import type { AuthResult, Visitor } from "@/features/auth"
 import { PROJECT } from "@/features/projects/project-fixture"
 import { Journey } from "./journey"
 import { ORB_EXIT_MS, ORB_RETURN_EXIT_MS, ORB_RETURN_MS, ORB_RETURN_REDUCED_MS, ORB_WARP_MS } from "./portal-timing"
@@ -31,66 +38,39 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.restoreAllMocks()
-  checkHandle.mockReset()
   listMemories.mockReset()
   track.mockReset()
+  signIn.mockReset()
+  signOut.mockReset()
 })
 
-async function enter(handle: string) {
-  render(<Journey projects={PROJECTS} />)
-  fireEvent.change(screen.getByLabelText("Ingresa con tu Instagram"), { target: { value: handle } })
-  fireEvent.click(screen.getByRole("button", { name: "Entrar" }))
-}
+const ANON: Visitor = { status: "anonymous" }
+const APPROVED: Visitor = { status: "approved", username: "ana" }
+const PENDING: Visitor = { status: "pending", username: "ana" }
+const REJECTED: Visitor = { status: "rejected", username: "ana" }
+const CTA = "Inicia sesión para ver los recuerdos"
 
-describe("Journey gate flow", () => {
-  it("holds checking for at least 1100 ms even when the server answers at once", async () => {
-    checkHandle.mockResolvedValue({ status: "granted" })
-    await enter("ana")
-    expect(screen.getByRole("status").textContent).toBe("Revisando la lista…")
-    await act(() => vi.advanceTimersByTimeAsync(1000))
-    expect(screen.getByRole("status").textContent).toBe("Revisando la lista…")
-    await act(() => vi.advanceTimersByTimeAsync(150))
-    expect(screen.getByText("Hola")).toBeTruthy()
-    expect(checkHandle).toHaveBeenCalledWith("ana")
-  })
-
-  it("warps into the sky after 1500 ms, then unmounts the gate layer 1300 ms later", async () => {
-    checkHandle.mockResolvedValue({ status: "granted" })
-    await enter("ana")
-    await act(() => vi.advanceTimersByTimeAsync(1200))
+describe("Journey behind the portal", () => {
+  it("waits behind the portal, sky paused and nothing to press, until the visitor crosses", async () => {
+    const view = render(<Journey projects={PROJECTS} crossed={false} visitor={ANON} />)
     expect(screen.queryByRole("button", { name: "Historias" })).toBeNull()
-    await act(() => vi.advanceTimersByTimeAsync(1500))
-    expect(screen.getByRole("button", { name: "Historias" })).toBeTruthy()
-    expect(screen.getByText("@ana")).toBeTruthy()
-    await act(() => vi.advanceTimersByTimeAsync(1300))
-    expect(screen.queryByText("@ana")).toBeNull()
-  })
-
-  it("shows the denied state with an invite request", async () => {
-    checkHandle.mockResolvedValue({ status: "denied" })
-    await enter("eve")
-    await act(() => vi.advanceTimersByTimeAsync(1200))
-    expect(screen.getByRole("status").textContent).toBe("@eve todavía no está en la lista.")
-    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
-    fireEvent.click(screen.getByRole("link", { name: "Pedir acceso por Instagram" }))
+    expect(screen.queryByRole("button", { name: CTA })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
+    view.rerender(<Journey projects={PROJECTS} crossed visitor={ANON} />)
     await act(() => vi.advanceTimersByTimeAsync(0))
-    expect(screen.getByRole("status").textContent).toBe("Mensaje copiado. Pégalo en el DM a @patriciopastor_.")
-    expect(screen.getByRole("link", { name: "Pedir acceso por Instagram" })).toBeTruthy()
-    vi.unstubAllGlobals()
+    expect(screen.getByRole("button", { name: "Historias" })).toBeTruthy()
   })
 
-  it("fails closed when the server action throws", async () => {
-    checkHandle.mockRejectedValue(new Error("boom"))
-    await enter("ana")
-    await act(() => vi.advanceTimersByTimeAsync(1200))
-    expect(screen.getByRole("status").textContent).toBe("@ana todavía no está en la lista.")
+  it("tells the page once it is mounted, so the portal knows the sky is there", () => {
+    const onReady = vi.fn()
+    render(<Journey projects={PROJECTS} crossed={false} onReady={onReady} />)
+    expect(onReady).toHaveBeenCalledTimes(1)
   })
 
-  it("clears its timers on unmount", async () => {
-    checkHandle.mockResolvedValue({ status: "granted" })
-    await enter("ana")
-    cleanup()
-    expect(vi.getTimerCount()).toBe(0)
+  it("has no gate at all: no Instagram field, no list, no invitation copy", () => {
+    render(<Journey projects={PROJECTS} crossed={false} visitor={ANON} />)
+    expect(screen.queryByLabelText("Ingresa con tu Instagram")).toBeNull()
+    expect(screen.queryByText(/Solo con invitación|Revisando la lista/)).toBeNull()
   })
 })
 
@@ -103,12 +83,9 @@ describe("Journey stage", () => {
   })
 })
 
-describe("Journey after the gate", () => {
+describe("Journey in the sky", () => {
   it("dives into a facet, opens an entry and pages through it", async () => {
-    checkHandle.mockResolvedValue({ status: "granted" })
-    await enter("ana")
-    await act(() => vi.advanceTimersByTimeAsync(1200))
-    await act(() => vi.advanceTimersByTimeAsync(1500))
+    await toSky()
 
     fireEvent.click(screen.getByRole("button", { name: "Ahora" }))
     expect(screen.getByRole("heading", { name: "Ahora" })).toBeTruthy()
@@ -176,44 +153,11 @@ describe("Journey after the gate", () => {
 })
 
 describe("Journey analytics", () => {
-  it("tracks the gate outcome without ever sending the handle", async () => {
-    checkHandle.mockResolvedValue({ status: "denied" })
-    await enter("eve")
-    await act(() => vi.advanceTimersByTimeAsync(1200))
-    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
-    fireEvent.click(screen.getByRole("link", { name: "Pedir acceso por Instagram" }))
-    await act(() => vi.advanceTimersByTimeAsync(0))
-    vi.unstubAllGlobals()
-    expect(track.mock.calls.map((c) => c[0])).toEqual(["gate_submitted", "gate_denied", "access_requested"])
-    expect(JSON.stringify(track.mock.calls)).not.toContain("eve")
-  })
-
-  it("tracks gate_submitted once per submit, not for refused or repeated submits", async () => {
-    checkHandle.mockResolvedValue({ status: "denied" })
-    render(<Journey projects={PROJECTS} />)
-    const input = screen.getByLabelText("Ingresa con tu Instagram")
-    fireEvent.change(input, { target: { value: "bad handle!" } })
-    fireEvent.submit(input.closest("form")!)
-    expect(track).not.toHaveBeenCalled()
-    fireEvent.change(input, { target: { value: "eve" } })
-    const form = input.closest("form")!
-    fireEvent.submit(form)
-    fireEvent.submit(form)
-    expect(track.mock.calls).toEqual([["gate_submitted"]])
-    await act(() => vi.advanceTimersByTimeAsync(1200))
-    expect(track.mock.calls.map((c) => c[0])).toEqual(["gate_submitted", "gate_denied"])
-  })
-
-  it("tracks a granted gate, a facet and an entry by id and index only", async () => {
-    checkHandle.mockResolvedValue({ status: "granted" })
-    await enter("ana")
-    await act(() => vi.advanceTimersByTimeAsync(1200))
-    await act(() => vi.advanceTimersByTimeAsync(1500))
+  it("tracks a facet and an entry by id and index only, never the username", async () => {
+    await toSky({ visitor: APPROVED })
     fireEvent.click(screen.getByRole("button", { name: "Ahora" }))
     fireEvent.click(screen.getByRole("button", { name: /\[Foco actual\]/ }))
     expect(track.mock.calls).toEqual([
-      ["gate_submitted"],
-      ["gate_granted"],
       ["facet_opened", { facet: "now" }],
       ["entry_opened", { facet: "now", index: 0 }],
     ])
@@ -222,36 +166,25 @@ describe("Journey analytics", () => {
 })
 
 describe("Journey replay control", () => {
-  it("offers Ver intro on the gate and reports the press", () => {
+  it("offers Ver intro on the sky and reports the press", async () => {
     const onReplayIntro = vi.fn()
-    render(<Journey projects={PROJECTS} onReplayIntro={onReplayIntro} />)
+    await toSky({ onReplayIntro })
     fireEvent.click(screen.getByRole("button", { name: "Ver intro" }))
     expect(onReplayIntro).toHaveBeenCalledTimes(1)
   })
 
-  it("is not rendered without a handler", () => {
-    render(<Journey projects={PROJECTS} />)
+  it("is not rendered without a handler", async () => {
+    await toSky()
     expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
   })
 
-  it("hides during the warp and comes back on the sky", async () => {
-    checkHandle.mockResolvedValue({ status: "granted" })
-    render(<Journey projects={PROJECTS} onReplayIntro={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText("Ingresa con tu Instagram"), { target: { value: "ana" } })
-    fireEvent.click(screen.getByRole("button", { name: "Entrar" }))
-    await act(() => vi.advanceTimersByTimeAsync(1200))
+  it("is not offered behind the portal", () => {
+    render(<Journey projects={PROJECTS} crossed={false} onReplayIntro={vi.fn()} />)
     expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
-    await act(() => vi.advanceTimersByTimeAsync(1500))
-    expect(screen.getByRole("button", { name: "Ver intro" })).toBeTruthy()
   })
 
   it("is not offered inside a facet", async () => {
-    checkHandle.mockResolvedValue({ status: "granted" })
-    render(<Journey projects={PROJECTS} onReplayIntro={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText("Ingresa con tu Instagram"), { target: { value: "ana" } })
-    fireEvent.click(screen.getByRole("button", { name: "Entrar" }))
-    await act(() => vi.advanceTimersByTimeAsync(1200))
-    await act(() => vi.advanceTimersByTimeAsync(1500))
+    await toSky({ onReplayIntro: vi.fn() })
     fireEvent.click(screen.getByRole("button", { name: "Ahora" }))
     expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
   })
@@ -260,12 +193,15 @@ describe("Journey replay control", () => {
 describe("Journey work mode", () => {
   const OFF = ["Historias", "Escritos", "Ahora"]
 
-  it("opens on the sky: no gate, and nothing is asked of the server", () => {
-    render(<Journey projects={PROJECTS} mode="work" />)
-    expect(screen.queryByLabelText("Ingresa con tu Instagram")).toBeNull()
+  it("opens on the sky: no portal, no account control, and nothing is asked of the server", () => {
+    const refreshVisitor = vi.fn()
+    render(<Journey projects={PROJECTS} mode="work" refreshVisitor={refreshVisitor} />)
     expect(screen.getByRole("button", { name: "Proyectos" })).toBeTruthy()
     expect(screen.getByRole("heading", { name: "patriciopastor" })).toBeTruthy()
-    expect(checkHandle).not.toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: "Iniciar sesión" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Cerrar sesión" })).toBeNull()
+    expect(refreshVisitor).not.toHaveBeenCalled()
+    expect(signIn).not.toHaveBeenCalled()
   })
 
   it("lights only Proyectos: the other stars are drawn off, out of reach and out of the accessibility tree", () => {
@@ -279,6 +215,7 @@ describe("Journey work mode", () => {
   it("hangs no memory orb, never summons it, and never asks for the memories", async () => {
     render(<Journey projects={PROJECTS} mode="work" />)
     expect(screen.queryByRole("button", { name: "Agregar recuerdo" })).toBeNull()
+    expect(screen.queryByRole("button", { name: CTA })).toBeNull()
     fireEvent.keyDown(window, { key: "r" })
     await act(() => vi.advanceTimersByTimeAsync(2000))
     expect(screen.queryByRole("heading", { name: "Recuerdos" })).toBeNull()
@@ -356,12 +293,12 @@ describe("Journey work mode", () => {
     expect(track.mock.calls).toEqual([...landing, ["entry_opened", { facet: "projects", index: 0 }]])
   })
 
-  it("reports nothing on its own when the journey opens on the sky or at the gate", () => {
+  it("reports nothing on its own when the journey opens on the sky or behind the portal", () => {
     render(<Journey projects={PROJECTS} mode="work" />)
     cleanup()
     render(<Journey projects={PROJECTS} mode="work" openProject="nope" />)
     cleanup()
-    render(<Journey projects={PROJECTS} />)
+    render(<Journey projects={PROJECTS} crossed={false} />)
     expect(track).not.toHaveBeenCalled()
   })
 
@@ -378,9 +315,9 @@ describe("Journey work mode", () => {
     expect(screen.getByRole("list").querySelectorAll("li")).toHaveLength(0)
   })
 
-  it("keeps the story exactly as it was when no mode is given: the gate first", () => {
+  it("keeps the story when no mode is given: behind the portal first, with no Mi historia", () => {
     render(<Journey projects={PROJECTS} />)
-    expect(screen.getByLabelText("Ingresa con tu Instagram")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Historias" })).toBeNull()
     expect(screen.queryByRole("link", { name: "Mi historia" })).toBeNull()
   })
 
@@ -391,18 +328,16 @@ describe("Journey work mode", () => {
   })
 })
 
+/** Across the portal, on the sky; an approved visitor unless told otherwise. */
 async function toSky(props: Partial<Parameters<typeof Journey>[0]> = {}) {
-  checkHandle.mockResolvedValue({ status: "granted" })
-  render(<Journey projects={PROJECTS} {...props} />)
-  fireEvent.change(screen.getByLabelText("Ingresa con tu Instagram"), { target: { value: "ana" } })
-  fireEvent.click(screen.getByRole("button", { name: "Entrar" }))
-  await act(() => vi.advanceTimersByTimeAsync(1200))
-  await act(() => vi.advanceTimersByTimeAsync(1500))
+  const view = render(<Journey projects={PROJECTS} crossed visitor={APPROVED} {...props} />)
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  return view
 }
 
 describe("Journey memory orb", () => {
-  it("offers the orb on the sky only: not at the gate, not inside a facet", async () => {
-    render(<Journey projects={PROJECTS} />)
+  it("offers the orb on the sky only: not behind the portal, not inside a facet", async () => {
+    render(<Journey projects={PROJECTS} crossed={false} visitor={APPROVED} />)
     expect(screen.queryByRole("button", { name: "Agregar recuerdo" })).toBeNull()
     cleanup()
     await toSky()
@@ -529,10 +464,8 @@ describe("Journey memory orb", () => {
     expect(calls).toEqual([["memory_orb_summoned"], ["memory_orb_summoned"]])
   })
 
-  it("never summons at the gate, typing the handle, or inside a facet", async () => {
-    render(<Journey projects={PROJECTS} />)
-    const input = screen.getByLabelText("Ingresa con tu Instagram")
-    fireEvent.keyDown(input, { key: "r" })
+  it("never summons behind the portal or inside a facet", async () => {
+    render(<Journey projects={PROJECTS} crossed={false} visitor={APPROVED} />)
     fireEvent.keyDown(window, { key: "r" })
     cleanup()
     await toSky()
@@ -570,5 +503,191 @@ describe("Journey memory orb", () => {
     expect(document.querySelector("[data-portal]")).toBeNull()
     cleanup()
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe("Journey memory star by visitor", () => {
+  const portal = () => document.querySelector("[data-portal]")
+  /** The orb's button, wherever a dialog left it in the accessibility tree. */
+  const star = (name: string) => screen.getByRole("button", { name, hidden: true })
+
+  it("names the star after what a click will do", async () => {
+    const cases: [Visitor, string][] = [
+      [APPROVED, "Agregar recuerdo"],
+      [ANON, CTA],
+      [{ status: "loading" }, CTA],
+      [PENDING, "Tu cuenta espera aprobación"],
+    ]
+    for (const [visitor, label] of cases) {
+      const { container } = await toSky({ visitor })
+      expect(star(label)).toBeTruthy()
+      expect(container.querySelector("[data-orb-tag]")!.textContent, visitor.status).toContain(label)
+      // Locked unless approved: a padlock mark, not only a colour.
+      expect(!!container.querySelector("[data-orb-lock]"), visitor.status).toBe(visitor.status !== "approved")
+      cleanup()
+    }
+  })
+
+  it("anonymous: opens the sign-in panel, with no warp, no memories request and no change of screen", async () => {
+    await toSky({ visitor: ANON })
+    fireEvent.click(star(CTA))
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    expect(track).toHaveBeenCalledWith("sign_in_opened", { source: "star" })
+    await act(() => vi.advanceTimersByTimeAsync(ORB_WARP_MS + ORB_EXIT_MS + 100))
+    expect(portal()).toBeNull()
+    expect(listMemories).not.toHaveBeenCalled()
+    expect(screen.queryByRole("heading", { name: "Recuerdos", hidden: true })).toBeNull()
+    expect(screen.getByRole("button", { name: "Historias", hidden: true })).toBeTruthy()
+    expect(track).not.toHaveBeenCalledWith("memory_orb_opened")
+  })
+
+  it("anonymous, then approved from the star: goes on into the memories by itself", async () => {
+    signIn.mockResolvedValue({ ok: true, visitor: APPROVED })
+    await toSky({ visitor: ANON })
+    fireEvent.click(star(CTA))
+    fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: "ana" } })
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "secreto1" } })
+    fireEvent.submit(screen.getByLabelText("Contraseña").closest("form")!)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(portal()).not.toBeNull()
+    await act(() => vi.advanceTimersByTimeAsync(ORB_WARP_MS + 100))
+    expect(screen.getByRole("heading", { name: "Recuerdos" })).toBeTruthy()
+    expect(listMemories).toHaveBeenCalledTimes(1)
+  })
+
+  it("anonymous, then a pending account from the star: shows the waiting state instead", async () => {
+    signIn.mockResolvedValue({ ok: true, visitor: PENDING })
+    await toSky({ visitor: ANON })
+    fireEvent.click(star(CTA))
+    fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: "ana" } })
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "secreto1" } })
+    fireEvent.submit(screen.getByLabelText("Contraseña").closest("form")!)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.getByRole("status").textContent).toContain("Tu cuenta espera aprobación")
+    expect(portal()).toBeNull()
+    expect(listMemories).not.toHaveBeenCalled()
+  })
+
+  it("pending: asks again first, and goes in when the account was approved meanwhile", async () => {
+    const refreshVisitor = vi.fn(async () => APPROVED)
+    await toSky({ visitor: PENDING, refreshVisitor })
+    fireEvent.click(star("Tu cuenta espera aprobación"))
+    expect(refreshVisitor).toHaveBeenCalledTimes(1)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(portal()).not.toBeNull()
+    expect(track).toHaveBeenCalledWith("memory_orb_opened")
+  })
+
+  it("pending: still waiting, a small waiting state with a link to message me on Instagram, and no memories request", async () => {
+    const refreshVisitor = vi.fn(async () => PENDING)
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
+    await toSky({ visitor: PENDING, refreshVisitor })
+    fireEvent.click(star("Tu cuenta espera aprobación"))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole("status").textContent).toContain("Tu cuenta espera aprobación")
+    const link = screen.getByRole("link", { name: "Escríbeme por Instagram" })
+    expect(link.getAttribute("href")).toBe("https://ig.me/m/patriciopastor_")
+    fireEvent.click(link)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(track).toHaveBeenCalledWith("access_requested")
+    expect(portal()).toBeNull()
+    expect(listMemories).not.toHaveBeenCalled()
+    expect(JSON.stringify(track.mock.calls)).not.toContain("ana")
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }))
+    expect(screen.queryByRole("status")).toBeNull()
+  })
+
+  it("rejected: a neutral line, no link, no memories", async () => {
+    const refreshVisitor = vi.fn(async () => REJECTED)
+    await toSky({ visitor: REJECTED, refreshVisitor })
+    fireEvent.click(star("Sin acceso a los recuerdos"))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole("status").textContent).toContain("Esta cuenta no tiene acceso a los recuerdos.")
+    expect(screen.queryByRole("link", { name: "Escríbeme por Instagram" })).toBeNull()
+    expect(listMemories).not.toHaveBeenCalled()
+  })
+
+  it("loading: waits for the answer, then acts on it", async () => {
+    let answer!: (v: Visitor) => void
+    const refreshVisitor = vi.fn(() => new Promise<Visitor>((r) => (answer = r)))
+    await toSky({ visitor: { status: "loading" }, refreshVisitor })
+    fireEvent.click(star(CTA))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(portal()).toBeNull()
+    await act(async () => answer(ANON))
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    expect(listMemories).not.toHaveBeenCalled()
+  })
+
+  it("R calls a locked star like any other, and never opens the memories or the panel by itself", async () => {
+    await toSky({ visitor: ANON })
+    fireEvent.keyDown(window, { key: "r" })
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(track.mock.calls.filter((c) => c[0] === "memory_orb_summoned")).toEqual([["memory_orb_summoned"]])
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(portal()).toBeNull()
+    expect(listMemories).not.toHaveBeenCalled()
+  })
+})
+
+describe("Journey memories without a session", () => {
+  it("shows the sign-in CTA inside, and reloads the memories once approved", async () => {
+    listMemories.mockResolvedValueOnce({ ok: false, reason: "no_session" }).mockResolvedValue({ ok: true, memories: [] })
+    signIn.mockResolvedValue({ ok: true, visitor: APPROVED })
+    await toSky()
+    fireEvent.click(screen.getByRole("button", { name: "Agregar recuerdo" }))
+    await act(() => vi.advanceTimersByTimeAsync(ORB_WARP_MS + 100))
+    expect(screen.getByRole("status").textContent).toBe("Inicia sesión para ver los recuerdos.")
+    fireEvent.click(screen.getAllByRole("button", { name: "Iniciar sesión" })[0]!)
+    expect(track).toHaveBeenCalledWith("sign_in_opened", { source: "memories" })
+    fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: "ana" } })
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "secreto1" } })
+    fireEvent.submit(screen.getByLabelText("Contraseña").closest("form")!)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(listMemories).toHaveBeenCalledTimes(2)
+    expect(screen.getByText("Todavía no hay recuerdos.")).toBeTruthy()
+  })
+})
+
+describe("Journey account control", () => {
+  it("incognito: a quiet Iniciar sesión on the sky that opens the panel", async () => {
+    await toSky({ visitor: ANON })
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }))
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    expect(track).toHaveBeenCalledWith("sign_in_opened", { source: "sky" })
+  })
+
+  it("signed in: the username and Cerrar sesión", async () => {
+    signOut.mockResolvedValue()
+    await toSky({ visitor: PENDING })
+    expect(screen.getByText("@ana")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(signOut).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows nothing while the session is unknown, and nothing behind the portal", async () => {
+    await toSky({ visitor: { status: "loading" } })
+    expect(screen.queryByRole("button", { name: "Iniciar sesión" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Cerrar sesión" })).toBeNull()
+    cleanup()
+    render(<Journey projects={PROJECTS} crossed={false} visitor={APPROVED} />)
+    expect(screen.queryByRole("button", { name: "Cerrar sesión" })).toBeNull()
+  })
+
+  it("signing out in the memories returns to the sky", async () => {
+    signOut.mockResolvedValue()
+    await toSky()
+    fireEvent.click(screen.getByRole("button", { name: "Agregar recuerdo" }))
+    await act(() => vi.advanceTimersByTimeAsync(ORB_WARP_MS + ORB_EXIT_MS + 100))
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }))
+    // The sign-out answers first; the way back's timer is armed after it.
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    await act(() => vi.advanceTimersByTimeAsync(ORB_RETURN_MS + ORB_RETURN_EXIT_MS + 100))
+    expect(signOut).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("heading", { name: "Recuerdos" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Historias" })).toBeTruthy()
   })
 })

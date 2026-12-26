@@ -1,6 +1,6 @@
-import { smooth } from "@/features/gate/color-blend"
-import type { TunnelBuildFrame, TunnelBuildParticle } from "@/features/gate/create-tunnel-renderer"
-import { ringRand } from "@/features/gate/ring-colors"
+import { smooth } from "@/features/portal/color-blend"
+import type { TunnelBuildFrame, TunnelBuildParticle } from "@/features/portal/create-tunnel-renderer"
+import { ringRand } from "@/features/portal/ring-colors"
 
 /**
  * The portal's build, as a pure function of time (seconds): scattered particles drift and fall into one point,

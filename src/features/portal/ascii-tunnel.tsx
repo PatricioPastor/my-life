@@ -2,10 +2,10 @@
 
 import { useEffect, useRef } from "react"
 import { createTunnelRenderer, type TunnelBuild, type TunnelPalette, type TunnelRenderer } from "./create-tunnel-renderer"
-import type { GateStatus } from "./gate-machine"
+import type { TunnelState } from "./tunnel-state"
 
 interface AsciiTunnelProps {
-  gate: GateStatus
+  state: TunnelState
   /** Fixes the ring color sequence; left out, each mount (each visit) draws its own. */
   seed?: number
   /** Tints the tunnel; left out, it is the warm portal. Keep it referentially stable (a constant). */
@@ -18,25 +18,25 @@ interface AsciiTunnelProps {
   onUnavailable?: () => void
 }
 
-export function AsciiTunnel({ gate, seed, palette, build, maxFps, onUnavailable }: AsciiTunnelProps) {
+export function AsciiTunnel({ state, seed, palette, build, maxFps, onUnavailable }: AsciiTunnelProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const bloomRef = useRef<HTMLCanvasElement>(null)
   const rendererRef = useRef<TunnelRenderer | null>(null)
 
-  // The loop reads the gate through a getter, so a state change never restarts the canvas.
-  const live = useRef({ gate, build, onUnavailable })
+  // The loop reads the state through a getter, so a state change never restarts the canvas.
+  const live = useRef({ state, build, onUnavailable })
   useEffect(() => {
-    live.current = { gate, build, onUnavailable }
+    live.current = { state, build, onUnavailable }
     // A static (reduced motion) frame has no loop to notice the change, so repaint it.
     rendererRef.current?.refresh()
-  }, [gate, build, onUnavailable])
+  }, [state, build, onUnavailable])
 
   useEffect(() => {
     const canvas = canvasRef.current
     const stage = canvas?.parentElement
     if (!canvas || !stage) return
     const renderer = createTunnelRenderer(canvas, stage, {
-      getGate: () => live.current.gate,
+      getState: () => live.current.state,
       seed,
       bloom: bloomRef.current,
       palette,

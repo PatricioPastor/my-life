@@ -1,4 +1,4 @@
-import { getSessionSecret } from "@/features/gate/session"
+import { getSessionSecret } from "@/features/auth/session"
 import { readCloudinaryConfig } from "@/features/memories/cloudinary-admin-assets"
 import { PrismaMemoryRepository } from "@/features/memories/prisma-memory-repository"
 import { serveSharedAudioWith } from "@/features/memories/serve-audio"

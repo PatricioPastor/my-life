@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 
 vi.mock("server-only", () => ({}))
 
-import { signSession } from "@/features/gate/session/session-token"
+import { createHmac } from "node:crypto"
 import { signUploadTicket, verifyUploadTicket } from "./upload-ticket"
 
 const SECRET = Buffer.alloc(32, 7).toString("base64url")
@@ -39,9 +39,19 @@ describe("upload ticket", () => {
     expect(verifyUploadTicket("a.b.c", SECRET, NOW)).toBeNull()
   })
 
-  it("refuses a session cookie presented as a ticket (domain separation and strict shape)", () => {
-    const session = signSession({ h: "ana", exp: NOW + 900 }, SECRET)
-    expect(verifyUploadTicket(session, SECRET, NOW)).toBeNull()
+  it("refuses a payload signed with the same secret but without the ticket's domain (domain separation)", () => {
+    const bare = (body: object) => {
+      const encoded = Buffer.from(JSON.stringify(body)).toString("base64url")
+      return `${encoded}.${createHmac("sha256", SECRET).update(encoded).digest("base64url")}`
+    }
+    // A ticket's exact payload, and the handle-and-expiry shape the old visitor cookie had.
+    expect(verifyUploadTicket(bare(payload), SECRET, NOW)).toBeNull()
+    expect(verifyUploadTicket(bare({ h: "ana", exp: NOW + 900 }), SECRET, NOW)).toBeNull()
+  })
+
+  it("refuses a share link presented as a ticket", async () => {
+    const { signShareToken } = await import("./share/share-token")
+    expect(verifyUploadTicket(signShareToken("3f2b8c1e-6d4a-4f3b-9c1d-0a1b2c3d4e5f", SECRET), SECRET, NOW)).toBeNull()
   })
 
   it("refuses a validly signed ticket for a public id outside our folder", () => {
