@@ -233,6 +233,85 @@ ${revoke}`
 GRANT INSERT ("id", "username") ON "users" TO auth_user;`)).toEqual([])
     })
 
+    it("are recognised however the name is written: quoted schema, spaces, no quotes, capitals", () => {
+      for (const name of [`"public"."users"`, `public.users`, `"public".users`, `public . "users"`, `USERS`, `PUBLIC.Users`]) {
+        expect(lintMigration(`GRANT SELECT ON ${name} TO app_user;`).join("\n"), name).toContain(`auth table "users"`)
+        expect(lintMigration(`GRANT SELECT ON "memories", ${name} TO app_user;`).join("\n"), name).toContain(`auth table "users"`)
+        expect(lintMigration(`GRANT UPDATE ("approval") ON ${name} TO auth_user;`).join("\n"), name).toContain("approval")
+        expect(lintMigration(`GRANT INSERT ON ${name} TO auth_user;`).join("\n"), name).toContain("approval")
+        expect(lintMigration(`CREATE POLICY p ON ${name} FOR SELECT TO app_user USING (true);`).join("\n"), name).toContain(
+          `auth table "users"`,
+        )
+        expect(lintMigration(`GRANT SELECT ON ${name} TO auth_user;`), name).toEqual([])
+      }
+      // The memory rules see through the same spellings.
+      expect(lintMigration(`GRANT UPDATE ("caption") ON "public"."memories" TO app_user;`).join("\n")).toContain("memories")
+    })
+
+    it("are not reached by a grant inside a DO block, behind a block comment or with extra options", () => {
+      for (const sql of [
+        `DO $$ BEGIN GRANT SELECT ON "users" TO app_user; END $$;`,
+        `GRANT/* x */SELECT ON "users" TO app_user;`,
+        `GRANT SELECT ON "users" TO GROUP app_user;`,
+        `GRANT SELECT ON "users" TO app_user WITH GRANT OPTION;`,
+      ]) {
+        expect(lintMigration(sql).join("\n"), sql).toContain(`auth table "users"`)
+      }
+    })
+
+    it("never let auth_user near the memories: no grant of any kind", () => {
+      for (const table of ["memories", "memory_views", `"public"."memories"`, `public.memory_views`]) {
+        for (const grant of [
+          `GRANT SELECT ON ${table} TO auth_user;`,
+          `GRANT SELECT ("id") ON ${table} TO auth_user;`,
+          `GRANT INSERT ("caption") ON ${table} TO app_user, auth_user;`,
+          `GRANT SELECT ON "users", ${table} TO auth_user;`,
+          `GRANT SELECT ON ${table} TO auth_user WITH GRANT OPTION;`,
+        ]) {
+          expect(lintMigration(grant).join("\n"), grant).toContain("auth_user must not get anything on")
+        }
+      }
+      expect(lintMigration(`GRANT SELECT ("open_count") ON "memory_views" TO app_user;`)).toEqual([])
+    })
+
+    it("never make a role a member of another: it would inherit everything the other can do", () => {
+      for (const sql of [
+        `GRANT auth_user TO app_user;`,
+        `GRANT app_user TO auth_user;`,
+        `GRANT "neondb_owner" TO "app_user";`,
+        `GRANT neondb_owner, auth_user TO app_user WITH ADMIN OPTION;`,
+        `GRANT auth_user TO CURRENT_USER;`,
+        `DO $$ BEGIN GRANT auth_user TO app_user; END $$;`,
+        `ALTER GROUP auth_user ADD USER app_user;`,
+        `CREATE ROLE reporter NOLOGIN IN ROLE auth_user;`,
+        `CREATE ROLE reporter ROLE app_user;`,
+      ]) {
+        expect(lintMigration(sql).join("\n"), sql).toContain("role membership")
+      }
+      for (const fine of [
+        `CREATE ROLE auth_user NOLOGIN NOBYPASSRLS;`,
+        `GRANT USAGE ON SCHEMA public TO auth_user;`,
+        `REVOKE auth_user FROM app_user;`,
+        `REVOKE GRANT OPTION FOR SELECT ON "things" FROM app_user;`,
+      ]) {
+        expect(lintMigration(fine), fine).toEqual([])
+      }
+    })
+
+    it("never let ALTER POLICY hand an auth table to another role", () => {
+      for (const table of [`"users"`, `"public"."users"`, `public.sessions`]) {
+        for (const role of ["app_user", "PUBLIC", "auth_user, app_user", "CURRENT_USER"]) {
+          const sql = `ALTER POLICY users_select ON ${table} TO ${role} USING (true);`
+          expect(lintMigration(sql).join("\n"), sql).toContain("must be TO auth_user only")
+        }
+        // Changing the condition, or the name, or restating the role is fine.
+        for (const fine of ["USING (true)", "TO auth_user USING (true)", "RENAME TO users_read"]) {
+          expect(lintMigration(`ALTER POLICY users_select ON ${table} ${fine};`), fine).toEqual([])
+        }
+      }
+      expect(lintMigration(`ALTER POLICY memories_insert ON "memories" TO app_user WITH CHECK (true);`)).toEqual([])
+    })
+
     it("only allow policies TO auth_user on an auth table", () => {
       const table = (policy: string) => `
 CREATE TABLE "sessions" ("id" TEXT NOT NULL);

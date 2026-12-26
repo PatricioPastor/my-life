@@ -17,8 +17,8 @@ CREATE TABLE "users" (
     "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT now(),
 
     CONSTRAINT "users_pkey" PRIMARY KEY ("id"),
-    -- The handle format of src/features/gate/handle.ts, 3 to 30 characters.
-    CONSTRAINT "users_username_format" CHECK ("username" ~ '^[a-z0-9._]{3,30}$'),
+    -- The format of src/features/auth/username.ts: 3 to 30 characters, at least one of them a letter or a digit.
+    CONSTRAINT "users_username_format" CHECK ("username" ~ '^[a-z0-9._]{3,30}$' AND "username" ~ '[a-z0-9]'),
     -- The name is the username, and the email is the synthetic one derived from it on the reserved, non-deliverable
     -- .invalid domain (dots become dashes: a dash is never in a username, so the mapping is one to one). Whatever the
     -- code does, no real address can be stored.

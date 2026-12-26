@@ -356,6 +356,47 @@ describe("the auth tables, as each role", () => {
     }
   })
 
+  it("only stores a username with at least one letter or digit", async () => {
+    for (const username of ["...", "___", "._."]) {
+      const refused = await asRole("auth_user", (tx) => tx.query(signUpUser(username)))
+      expect(refused, username).toMatchObject({ ok: false, error: { code: "23514" } })
+      expect(refused.ok === false && refused.error.message, username).toContain("users_username_format")
+    }
+    for (const username of ["bea.", ".bea", "_7_"]) {
+      expect(await asRole("auth_user", (tx) => tx.query(signUpUser(username))), username).toMatchObject({ ok: true })
+    }
+  })
+
+  it("gives neither role a privilege on the other's tables, not even on one column", async () => {
+    const privileges = async (role: string, tables: string[]) => {
+      const { rows } = await db.query<{ held: string }>(
+        `SELECT t || ' ' || p AS held FROM unnest($2::text[]) AS t, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) AS p
+         WHERE has_any_column_privilege($1, t, p)
+         UNION ALL
+         SELECT t || ' ' || p FROM unnest($2::text[]) AS t, unnest(ARRAY['DELETE', 'TRUNCATE', 'TRIGGER']) AS p
+         WHERE has_table_privilege($1, t, p)`,
+        [role, tables],
+      )
+      return rows.map((r) => r.held)
+    }
+    const authTables = ["users", "sessions", "accounts", "verifications", "rate_limits"]
+    const memoryTables = ["memories", "memory_views"]
+    expect(await privileges("app_user", authTables)).toEqual([])
+    expect(await privileges("auth_user", memoryTables)).toEqual([])
+    // The query does see a privilege where there is one.
+    expect(await privileges("app_user", memoryTables)).toContain("memories SELECT")
+    expect(await privileges("auth_user", authTables)).toContain("users SELECT")
+  })
+
+  it("makes neither role a member of another, nor another a member of them", async () => {
+    const { rows } = await db.query(
+      `SELECT r.rolname AS role, m.rolname AS member FROM pg_auth_members am
+       JOIN pg_roles r ON r.oid = am.roleid JOIN pg_roles m ON m.oid = am.member
+       WHERE r.rolname IN ('app_user', 'auth_user') OR m.rolname IN ('app_user', 'auth_user')`,
+    )
+    expect(rows).toEqual([])
+  })
+
   it("refuses app_user any access to the auth tables, even a read", async () => {
     for (const table of ["users", "sessions", "accounts", "verifications", "rate_limits"]) {
       const read = await asRole("app_user", (tx) => tx.query(`SELECT * FROM ${table}`))

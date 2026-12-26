@@ -10,7 +10,9 @@
  *  - a SECURITY DEFINER function pins its search_path and has EXECUTE revoked from PUBLIC;
  *  - the auth tables (Better Auth's, reached only by auth_user) have a narrow, named allowance: auth_user may insert
  *    the id and created_at Better Auth generates, and DELETE sessions, verifications and rate limits. Nothing on them
- *    is ever granted to app_user, their policies are TO auth_user only, and `approval` is never granted for write;
+ *    is ever granted to app_user, their policies are (and stay, through ALTER POLICY) TO auth_user only, and `approval`
+ *    is never granted for write;
+ *  - auth_user gets nothing on the memory tables, and no role is ever made a member of another;
  *  - no grant covers every table at once (`ON ALL TABLES IN SCHEMA`, `ALTER DEFAULT PRIVILEGES`).
  * `_prisma_migrations` is created by Prisma itself and is exempt from the table rules.
  */
@@ -28,6 +30,8 @@ const NEVER_UPDATED_TABLES = ["memories"]
 /** Better Auth's tables. Only auth_user reaches them. */
 const AUTH_TABLES = ["users", "sessions", "accounts", "verifications", "rate_limits"]
 const AUTH_ROLE = "auth_user"
+/** The memory tables. Only app_user reaches them. */
+const MEMORY_TABLES = ["memories", "memory_views"]
 /** The allowance for the auth tables: Better Auth generates these itself, so auth_user inserts them. */
 const AUTH_GENERATED_COLUMNS = ["id", "created_at"]
 /** Auth tables whose rows Better Auth removes (sign-out, consumed tokens, pruned counters). */
@@ -38,13 +42,31 @@ const APPROVAL_TABLE = "users"
 
 /** `CREATE FUNCTION name(...) ... $tag$ body $tag$ ...;`: the name, what comes before the body, the tag, what follows it. */
 const FUNCTION =
-  /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?"?([A-Za-z_]\w*)"?([^$]*)\$([A-Za-z_]*)\$[\s\S]*?\$\3\$([^;]*);/gi
+  /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:"?public"?\s*\.\s*)?"?([A-Za-z_]\w*)"?([^$]*)\$([A-Za-z_]*)\$[\s\S]*?\$\3\$([^;]*);/gi
 
 const PRISMA_TABLE = "_prisma_migrations"
-const IDENT = String.raw`(?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?`
+/** The schema in front of a name, quoted or not: `public.users`, `"public"."users"`. */
+const SCHEMA = String.raw`(?:"?public"?\s*\.\s*)?`
+const IDENT = String.raw`${SCHEMA}"?([A-Za-z_][A-Za-z0-9_]*)"?`
+/** A policy's name and the table it is on, then the rest of the statement. */
+const POLICY = new RegExp(String.raw`\b(CREATE|ALTER)\s+POLICY\s+(?:"[^"]+"|\w+)\s+ON\s+((?:"?\w+"?\s*\.\s*)?"?\w+"?)([\s\S]*)$`, "i")
 
 function stripComments(sql: string): string {
-  return sql.replace(/--[^\n]*/g, "")
+  return sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, "")
+}
+
+/** The table a reference names, as PostgreSQL resolves it: without its schema, and lowercase unless quoted. */
+function tableName(reference: string): string {
+  const last = reference.replace(/^\s*TABLE\s+/i, "").split(".").at(-1)!.trim()
+  return last.startsWith('"') ? last.replace(/"/g, "") : last.toLowerCase()
+}
+
+/** The roles of a `TO a, b` list, without the options that may follow it. */
+function roleNames(list: string): string[] {
+  return list
+    .replace(/\s+(WITH\s+(GRANT|ADMIN|INHERIT|SET)\b|GRANTED\s+BY\b)[\s\S]*$/i, "")
+    .split(",")
+    .map((r) => r.trim().replace(/^GROUP\s+/i, "").replace(/"/g, "").toLowerCase())
 }
 
 /** Body of a `CREATE TABLE name ( ... );` block: the text between the outer parentheses. */
@@ -108,24 +130,29 @@ export function lintMigration(rawSql: string): string[] {
       if (column) checkSnake(`column of ${table}`, column, problems)
     }
 
-    const on = String.raw`ALTER\s+TABLE\s+(?:ONLY\s+)?(?:public\.)?"?${table}"?\s+`
+    const on = String.raw`ALTER\s+TABLE\s+(?:ONLY\s+)?${SCHEMA}"?${table}"?\s+`
     for (const action of ["ENABLE", "FORCE"]) {
       if (!new RegExp(`${on}${action}\\s+ROW\\s+LEVEL\\s+SECURITY`, "i").test(sql)) {
         problems.push(`table "${table}" is missing ${action} ROW LEVEL SECURITY`)
       }
     }
-    if (!new RegExp(String.raw`CREATE\s+POLICY\s+\S+\s+ON\s+(?:public\.)?"?${table}"?\s`, "i").test(sql)) {
+    if (!new RegExp(String.raw`CREATE\s+POLICY\s+\S+\s+ON\s+${SCHEMA}"?${table}"?\s`, "i").test(sql)) {
       problems.push(`table "${table}" has no CREATE POLICY`)
     }
   }
 
   for (const statement of sql.split(";")) {
-    const policy = /^\s*CREATE\s+POLICY\s+\S+\s+ON\s+(?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?([\s\S]*)$/i.exec(statement)
-    if (!policy || !AUTH_TABLES.includes(policy[1])) continue
-    const roles = /\bTO\s+([\s\S]+?)(?:\s+USING\b|\s+WITH\s+CHECK\b|$)/i.exec(policy[2])?.[1]
-    const list = roles?.split(",").map((r) => r.trim().replace(/"/g, "").toLowerCase()) ?? []
+    const policy = POLICY.exec(statement)
+    if (!policy) continue
+    const table = tableName(policy[2])
+    if (!AUTH_TABLES.includes(table) || /^\s*RENAME\b/i.test(policy[3])) continue
+    // The role list comes before the conditions; a TO inside a condition is not it.
+    const roles = /\bTO\s+([\s\S]+)$/i.exec(policy[3].split(/\bUSING\b|\bWITH\s+CHECK\b/i)[0])?.[1]
+    // ALTER POLICY without TO keeps the roles it had; CREATE POLICY without TO means PUBLIC.
+    if (roles === undefined && policy[1].toUpperCase() === "ALTER") continue
+    const list = roles === undefined ? [] : roleNames(roles)
     if (list.length !== 1 || list[0] !== AUTH_ROLE) {
-      problems.push(`a policy on the auth table "${policy[1]}" must be TO ${AUTH_ROLE} only`)
+      problems.push(`a policy on the auth table "${table}" must be TO ${AUTH_ROLE} only`)
     }
   }
 
@@ -158,19 +185,30 @@ export function lintMigration(rawSql: string): string[] {
   }
 
   for (const statement of sql.split(";")) {
-    const grant = /^\s*GRANT\s+([\s\S]+?)\s+ON\s+[\s\S]+?\s+TO\s+([\s\S]+)$/i.exec(statement)
+    // Anywhere in the statement, so a grant inside a DO block counts; REVOKE (even of a grant option) takes away.
+    if (/\bREVOKE\b/i.test(statement)) continue
+    if (
+      /\bALTER\s+GROUP\s+\S+\s+ADD\s+USER\b/i.test(statement) ||
+      /\bCREATE\s+(?:ROLE|USER|GROUP)\s+\S+[\s\S]*\b(?:ROLE|GROUP|ADMIN|USER)\b/i.test(statement) ||
+      /\bGRANT\s+(?:(?!\bON\b)[\s\S])+?\s+TO\s/i.test(statement)
+    ) {
+      problems.push("role membership is not allowed: a member inherits everything the other role can do")
+      continue
+    }
+    const grant = /\bGRANT\s+([\s\S]+?)\s+ON\s+([\s\S]+?)\s+TO\s+([\s\S]+)$/i.exec(statement)
     if (!grant) continue
     const privileges = grant[1]
-    const roles = grant[2].split(",").map((r) => r.trim().replace(/"/g, "").toLowerCase())
+    const roles = roleNames(grant[3])
     if (roles.includes("public")) problems.push("a GRANT to PUBLIC is not allowed")
-    const table = /\bON\s+(?:TABLE\s+)?(?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?/i.exec(statement)?.[1] ?? ""
-    // Every table in `ON a, b`, so a second table cannot slip past the auth checks.
-    const onList = /\bON\s+(?:TABLE\s+)?([\s\S]+?)\s+TO\s/i.exec(statement)?.[1] ?? ""
-    const tables = onList.split(",").map((t) => t.trim().replace(/^public\./i, "").replace(/"/g, ""))
+    // Every table in `ON a, b`, so a second table cannot slip past the checks.
+    const tables = grant[2].split(",").map(tableName)
     const authTables = tables.filter((t) => AUTH_TABLES.includes(t))
     const onlyAuthRole = roles.length > 0 && roles.every((r) => r === AUTH_ROLE)
     for (const authTable of authTables) {
       if (!onlyAuthRole) problems.push(`the auth table "${authTable}" is granted only to ${AUTH_ROLE}, never to app_user or PUBLIC`)
+    }
+    for (const table of tables) {
+      if (MEMORY_TABLES.includes(table) && roles.includes(AUTH_ROLE)) problems.push(`${AUTH_ROLE} must not get anything on "${table}"`)
     }
     const tableWide = privileges.replace(/\([^)]*\)/g, "")
     // The named allowance: auth_user may DELETE rows Better Auth removes, on those tables only.
@@ -188,10 +226,12 @@ export function lintMigration(rawSql: string): string[] {
     const generatedAllowed = onlyAuthRole && authTables.length > 0 && authTables.length === tables.length
     for (const update of privileges.matchAll(/\bUPDATE\b(?:\s*\(([^)]*)\))?/gi)) {
       if (update[1] === undefined) {
-        problems.push(`app_user must not get table-wide UPDATE on ${table}: grant it per column`)
+        problems.push(`app_user must not get table-wide UPDATE on ${tables.join(", ")}: grant it per column`)
         continue
       }
-      if (NEVER_UPDATED_TABLES.includes(table)) problems.push(`app_user must not get UPDATE on ${table}`)
+      for (const table of tables) {
+        if (NEVER_UPDATED_TABLES.includes(table)) problems.push(`app_user must not get UPDATE on ${table}`)
+      }
       for (const column of update[1].split(",").map((c) => c.trim().replace(/"/g, ""))) {
         if (IMMUTABLE_COLUMNS.includes(column)) problems.push(`UPDATE grant includes "${column}", which never changes`)
       }
@@ -212,7 +252,7 @@ export function lintMigration(rawSql: string): string[] {
       problems.push(`SECURITY DEFINER function "${name}" must SET search_path`)
     }
     const revoke = new RegExp(
-      String.raw`REVOKE\s+(?:ALL|EXECUTE)(?:\s+PRIVILEGES)?\s+ON\s+FUNCTION\s+(?:public\.)?"?${name}"?[^;]*\bFROM\s+PUBLIC\b`,
+      String.raw`REVOKE\s+(?:ALL|EXECUTE)(?:\s+PRIVILEGES)?\s+ON\s+FUNCTION\s+${SCHEMA}"?${name}"?[^;]*\bFROM\s+PUBLIC\b`,
       "i",
     )
     if (!revoke.test(sql)) problems.push(`SECURITY DEFINER function "${name}" needs REVOKE EXECUTE ... FROM PUBLIC`)
