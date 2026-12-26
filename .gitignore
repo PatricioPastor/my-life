@@ -48,3 +48,6 @@ next-env.d.ts
 
 # prisma generated client
 /src/generated/
+
+# third-party reference images, never published
+/design/references/.local/
