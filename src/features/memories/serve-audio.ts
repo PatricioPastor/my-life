@@ -60,14 +60,14 @@ export function parseRange(header: string | null): ByteRange | null {
 }
 
 /** The `Range` header to send Cloudinary: the browser's, clamped to a window of {@link MAX_SLICE_BYTES}. */
-function upstreamRange(range: ByteRange): string {
+export function upstreamRange(range: ByteRange): string {
   if ("suffix" in range) return `bytes=-${Math.min(range.suffix, MAX_SLICE_BYTES)}`
   const last = range.start + MAX_SLICE_BYTES - 1
   return `bytes=${range.start}-${range.end === null ? last : Math.min(range.end, last)}`
 }
 
 /** The bytes a range means in a file of `total` bytes (clamped to the window), or null when none are left. */
-function resolveRange(range: ByteRange, total: number): { start: number; end: number } | null {
+export function resolveRange(range: ByteRange, total: number): { start: number; end: number } | null {
   let start: number
   let end: number
   if ("suffix" in range) {
@@ -81,7 +81,7 @@ function resolveRange(range: ByteRange, total: number): { start: number; end: nu
 }
 
 /** `length` bytes of `source` from byte `start`, read once and in order; the rest is never read. */
-function sliceStream(source: ReadableStream<Uint8Array>, start: number, length: number): ReadableStream<Uint8Array> {
+export function sliceStream(source: ReadableStream<Uint8Array>, start: number, length: number): ReadableStream<Uint8Array> {
   const reader = source.getReader()
   let skipped = 0
   let sent = 0

@@ -45,7 +45,7 @@ export function signDeliveryPath(transform: string, path: string, apiSecret: str
   return `s--${digest.slice(0, 8)}--`
 }
 
-function signedUrl(
+export function signedUrl(
   resourceType: "image" | "video",
   cloudName: string,
   publicId: string,

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("server-only", () => ({}))
 
@@ -8,7 +8,22 @@ interface Cached {
   tags: string[]
 }
 /** `unstable_cache` as Next.js documents it: keyed by key parts and arguments, JSON in and out, a rejection not kept. */
-const next = vi.hoisted(() => ({ store: new Map<string, Cached>(), lifetimes: [] as unknown[] }))
+const next = vi.hoisted(() => ({
+  store: new Map<string, Cached>(),
+  lifetimes: [] as unknown[],
+  after: [] as (() => Promise<void>)[],
+  afterFails: false,
+}))
+const drop = (tag: string) => {
+  for (const [key, entry] of next.store) if (entry.tags.includes(tag)) next.store.delete(key)
+}
+/** `after`: the work runs once the answer has gone, when the test says so. */
+vi.mock("next/server", () => ({
+  after: (task: () => Promise<void>) => {
+    if (next.afterFails) throw new Error("waitUntil is not available")
+    next.after.push(task)
+  },
+}))
 vi.mock("next/cache", () => ({
   unstable_cache:
     (fn: (...args: unknown[]) => Promise<unknown>, keys: string[], options: { tags: string[]; revalidate: number }) =>
@@ -21,9 +36,9 @@ vi.mock("next/cache", () => ({
       next.store.set(key, { value: JSON.stringify(value), tags: options.tags })
       return value
     },
-  updateTag: (tag: string) => {
-    for (const [key, entry] of next.store) if (entry.tags.includes(tag)) next.store.delete(key)
-  },
+  updateTag: (tag: string) => drop(tag),
+  // Any other profile would go on serving the old copy while a new one is made.
+  revalidateTag: (tag: string, profile: { expire?: number }) => void (profile?.expire === 0 && drop(tag)),
 }))
 const repository = vi.hoisted(() => ({ listPublished: vi.fn(), getPublished: vi.fn(), failure: null as Error | null }))
 vi.mock("./prisma-content-repository", () => ({
@@ -36,7 +51,7 @@ vi.mock("./prisma-content-repository", () => ({
 }))
 
 import { updateTag } from "next/cache"
-import { loadPublicEntries, loadPublicEntry, PUBLIC_CONTENT_TAG } from "./public-content"
+import { expirePublicContent, loadPublicEntries, loadPublicEntry, PUBLIC_CONTENT_TAG, readPublicEntries, SECOND_PURGE_MS } from "./public-content"
 
 const summary = (slug: string, visibility = "public") => ({ id: slug, facet: "writings", slug, title: slug, visibility })
 const entry = (slug: string, visibility = "public") => ({ ...summary(slug, visibility), body: { version: 1, blocks: [], annotations: {} }, assets: [], links: {} })
@@ -45,6 +60,8 @@ let warn: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   next.store.clear()
   next.lifetimes.length = 0
+  next.after.length = 0
+  next.afterFails = false
   repository.failure = null
   repository.listPublished.mockReset().mockResolvedValue([summary("uno")])
   repository.getPublished.mockReset().mockImplementation(async (_handle, _facet, slug) => entry(slug))
@@ -80,7 +97,7 @@ describe("loadPublicEntries", () => {
     fail()
     expect(await loadPublicEntries("writings")).toEqual([])
     expect(next.lifetimes.at(-1)).toBe(60)
-    expect([...next.store.values()].some((cached) => cached.value === "[]")).toBe(false)
+    expect([...next.store.values()].some((cached) => cached.value.includes("[]"))).toBe(false)
     expect(warn.mock.calls.flat().join(" ")).not.toContain("hunter2")
     // Back up: the very next read has the content.
     repository.failure = null
@@ -88,9 +105,59 @@ describe("loadPublicEntries", () => {
     expect(await loadPublicEntries("writings")).toEqual([summary("uno")])
   })
 
-  it("lives an hour at most, whatever is purged: a read that raced a purge cannot stay", async () => {
+  it("is read again after a minute, should every purge be lost", async () => {
     await loadPublicEntries("writings")
-    expect(next.lifetimes).toEqual([3600])
+    expect(next.lifetimes).toEqual([60])
+  })
+
+  it("tells an empty star from one it could not read", async () => {
+    repository.listPublished.mockResolvedValueOnce([])
+    expect(await readPublicEntries("writings")).toEqual([])
+    repository.listPublished.mockRejectedValueOnce(new Error("down"))
+    expect(await readPublicEntries("stories")).toBeNull()
+  })
+})
+
+describe("expirePublicContent", () => {
+  afterEach(() => void vi.useRealTimers())
+
+  it("purges at once, for the next reader to wait for what is new", async () => {
+    await loadPublicEntries("writings")
+    expirePublicContent()
+    expect(next.store.size).toBe(0)
+  })
+
+  // L6: the read began while the entry was public, and its answer is stored after the purge that restricting it made.
+  it("purges again once no read from before can be on its way, so one that raced the first purge does not stay", async () => {
+    vi.useFakeTimers()
+    let answer!: (rows: unknown) => void
+    repository.listPublished.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const racing = loadPublicEntries("writings")
+    await vi.advanceTimersByTimeAsync(0)
+
+    expirePublicContent()
+    answer([summary("ahora-restringida")])
+    await racing
+    expect(JSON.stringify([...next.store.values()])).toContain("ahora-restringida")
+
+    const second = next.after[0]!()
+    await vi.advanceTimersByTimeAsync(SECOND_PURGE_MS - 1)
+    expect(next.store.size).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await second
+    expect(next.store.size).toBe(0)
+    expect(await loadPublicEntries("writings")).toEqual([summary("uno")])
+  })
+
+  it("waits longer than a guest's read can take: Prisma gives a transaction 2 s to start and 5 s to end", () => {
+    expect(SECOND_PURGE_MS).toBeGreaterThan(7000)
+  })
+
+  it("still purges, and does not fail the change, where nothing can run after the answer", async () => {
+    await loadPublicEntries("writings")
+    next.afterFails = true
+    expect(() => expirePublicContent()).not.toThrow()
+    expect(next.store.size).toBe(0)
   })
 })
 
@@ -115,7 +182,6 @@ describe("loadPublicEntry", () => {
   ])("is null until the next purge for an entry that is %s by the time it is read, never an error, which would keep an old copy", async (_label, answer) => {
     repository.getPublished.mockResolvedValue(answer)
     expect(await loadPublicEntry("writings", "uno")).toBeNull()
-    expect(next.lifetimes).not.toContain(60)
     expect(JSON.stringify([...next.store.values()])).not.toContain("approved")
     repository.getPublished.mockResolvedValue(entry("uno"))
     updateTag(PUBLIC_CONTENT_TAG)
