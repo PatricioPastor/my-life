@@ -1,0 +1,42 @@
+# Open entry: portal, incognito and accounts
+
+- **Locator:** `odd/tasks/open-entry.md`, branch `feat/open-entry` from `main` @ `eadce64`
+- **Engram mirror:** topic `odd/open-entry/tasks` (project `my-life`). Delivery strategy: `ask-on-risk`; push only with the user's approval.
+
+## Specs
+
+- **S1 Incognito.** "por ahora, que se pueda ingresar como incognito. Eso para que, puedan explorar la pagina igual y las memorias, van a estar bloqueadas." An incognito visitor has no session and no stored identity. The server keeps refusing every non-shared memory request without an approved account.
+- **S2 Accounts.** "agregar better-auth" / "La idea es que inicien con usuario y contraseña." Only username and password are asked: no email field. A forgotten password is reset by the owner.
+- **S3 Approval.** "Registro abierto, vos aprobás." Anyone can register; memories stay locked until the owner approves the account. A visitor can never set or change their own approval.
+- **S4 Memories CTA.** "Que haya un CTA sobre las memorais que si no autenticaste, te permita autneticar desde esa estrella." The memory star shows a sign-in CTA when there is no session; signing in from it continues into the memories if approved. A pending account sees that it is waiting for approval.
+- **S5 Entry.** "Saca el buenonia y buenanoche y haria una buena animacion de construccion del portal y tenes dos CTA". The first screen is a portal that builds itself, with two CTAs: enter incognito, sign in. No greeting.
+- **S6 No question.** The "¿qué te trae por acá?" fork is removed. `/trabajo` stays as a direct link and Proyectos stays a star.
+- **S7 Friction.** "siento que hay mucha friccion para entrar a la pagina web". CTAs are usable while the portal is still building. A visitor with a session goes through without clicking or typing. Incognito needs one click and no typing.
+- **S8 Database rule (standing).** RLS (ENABLE and FORCE) on every table, snake_case mapping, runtime never connects as owner.
+
+## Design
+
+- Auth tables: `users`, `sessions`, `accounts`, `verifications`, `rate_limits`. A dedicated role `auth_user` (NOLOGIN NOBYPASSRLS in the migration; the owner gives it LOGIN and a password) is the only one with policies on them, through its own client and `AUTH_DATABASE_URL`. `app_user` gets nothing on them, so memory code can never read password hashes.
+- `users.approval` enum `pending | approved | rejected`, DB default `pending`; `auth_user` has no INSERT or UPDATE grant on that column.
+- better-auth needs an email: the server always overwrites it with a synthetic, non-deliverable one derived from the username. Client-supplied emails are ignored.
+- The username keeps today's handle format (`[a-z0-9._]`, 3 to 30) and is immutable. It feeds `app.handle`, so existing memories keep their author. Nobody is auto-approved: registering an existing handle grants nothing until the owner approves.
+- Rate limits live in the database (serverless has no shared memory).
+- `/` stays static: the client asks for the session.
+- The story and phrases are no longer on the way in. They remain reachable from the sky ("Ver intro" / `?intro`).
+- UI copy: neutral Spanish with tú, as the existing screens.
+
+## Tasks
+
+- [ ] **T1** (S1-S3, S8) Accounts: schema, migration, lint rules for auth tables, better-auth server, route, client port, `currentVisitor` on approved accounts, owner commands (list, approve, reject, reset password). Route: worker.
+- [ ] **T2** (S5, S7) Portal entry: self-building portal component with two CTAs. Route: worker.
+- [ ] **T3** (S1, S4-S7) Integration: `/` uses the portal, journey without gate, sign-in panel, memory star CTA, pending state; remove Instagram gate, greeting and fork. Route: after T1 and T2.
+- [ ] **T4** README, including every environment variable. The env example file is off limits to the agent (safety policy); the user updates it. Route: inline.
+- [ ] **T5** Deliver: user applies the migration, sets `auth_user` and env vars, approves push.
+
+Forecast: about 2,500 authored lines including tests and removals. Slices: T1, T2, T3+T4.
+
+## Log
+
+- **L1 (2026-12-26, user):** "Si, en realidad, lo que vamos a hacer, es, mejorar el inicio. Primero, habria que agregar better-auth y perY mitir lo siguiente: La idea es que inicien con usuario y contraseña. Pero por ahora, que se pueda ingresar como incognito. Eso para que, puedan explorar la pagina igual y las memorias, van a estar bloqueadas. Que haya un CTA sobre las memorais que si no autenticaste, te permita autneticar desde esa estrella. Y lo otro, es que, siento que hay mucha friccion para entrar a la pagina web"
+- **L2 (2026-12-26, user choices):** registration: "Registro abierto, vos aprobás". Email: "No, sólo usuario y contraseña". Entry: "Saca el buenonia y buenanoche y haria una buena animacion de construccion del portal y tenes dos CTA". Fork: "Sacarla".
+- **L3 (evidence):** better-auth 1.7.32 supports Prisma 7, Next 16 and Vitest 5; its username plugin still requires an email internally. Today a first visit takes about 8 s, 3 clicks and typing; a returning one about 7.7 s, 2 clicks and typing, because the cookie is never read.
