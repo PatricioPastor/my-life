@@ -230,3 +230,138 @@ describe("memory views (previous feature) are unaffected", () => {
     expect(pending).toMatchObject({ ok: false })
   })
 })
+
+describe("the auth tables, as each role", () => {
+  /** Runs `work` in a transaction as `role` (no visitor handle), then rolls everything back. */
+  async function asRole<T>(role: "auth_user" | "app_user", work: (tx: Pick<PGlite, "query">) => Promise<T>): Promise<Outcome<T>> {
+    let outcome: Outcome<T> | undefined
+    await db.transaction(async (tx) => {
+      try {
+        await tx.exec(`SET LOCAL ROLE ${role}`)
+        outcome = { ok: true, value: await work(tx) }
+      } catch (error) {
+        const failure = error as Failure
+        outcome = { ok: false, error: { code: failure.code, message: failure.message } }
+      }
+      await tx.rollback()
+    })
+    return outcome!
+  }
+
+  // The exact column lists Better Auth sends through Prisma at sign-up (no approval, no image).
+  const signUpUser = (username: string, email = `${username.replace(/\./g, "-")}@users.invalid`) =>
+    `INSERT INTO users (id, name, email, email_verified, username, created_at, updated_at)
+     VALUES ('u-${username}', '${username}', '${email}', false, '${username}', now(), now())
+     RETURNING approval::text AS approval`
+  const signUpAccount = (username: string) =>
+    `INSERT INTO accounts (id, account_id, provider_id, user_id, password, created_at, updated_at)
+     VALUES ('a-${username}', 'u-${username}', 'credential', 'u-${username}', 'salt:hash', now(), now())`
+  const signUpSession = (username: string) =>
+    `INSERT INTO sessions (id, token, user_id, expires_at, ip_address, user_agent, created_at, updated_at)
+     VALUES ('s-${username}', 'tok-${username}', 'u-${username}', now() + interval '30 days', '127.0.0.1', 'test', now(), now())`
+  const usersCount = async () => (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM users")).rows[0].n
+
+  it("creates auth_user like app_user: no login, no BYPASSRLS", async () => {
+    const { rows } = await db.query("SELECT rolcanlogin, rolbypassrls FROM pg_roles WHERE rolname = 'auth_user'")
+    expect(rows).toEqual([{ rolcanlogin: false, rolbypassrls: false }])
+  })
+
+  it("enables and forces row-level security on all five tables", async () => {
+    const { rows } = await db.query<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>(
+      `SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+       WHERE relname IN ('users', 'sessions', 'accounts', 'verifications', 'rate_limits') ORDER BY relname`,
+    )
+    expect(rows.map((r) => [r.relname, r.relrowsecurity, r.relforcerowsecurity])).toEqual(
+      ["accounts", "rate_limits", "sessions", "users", "verifications"].map((t) => [t, true, true]),
+    )
+  })
+
+  it("lets auth_user do the sign-up, sign-in and sign-out shape, and a new account is pending", async () => {
+    const result = await asRole("auth_user", async (tx) => {
+      const user = await tx.query<{ approval: string }>(signUpUser("ana.b_1"))
+      await tx.query(signUpAccount("ana.b_1"))
+      await tx.query(signUpSession("ana.b_1"))
+      await tx.query(`UPDATE sessions SET expires_at = now() + interval '31 days', updated_at = now() WHERE token = 'tok-ana.b_1'`)
+      const read = await tx.query(
+        `SELECT u.username, u.approval::text AS approval, a.password FROM users u JOIN accounts a ON a.user_id = u.id
+         JOIN sessions s ON s.user_id = u.id WHERE s.token = 'tok-ana.b_1'`,
+      )
+      const signedOut = await tx.query(`DELETE FROM sessions WHERE token = 'tok-ana.b_1'`)
+      return { inserted: user.rows[0].approval, read: read.rows, deleted: signedOut.affectedRows }
+    })
+    expect(result).toEqual({
+      ok: true,
+      value: { inserted: "pending", read: [{ username: "ana.b_1", approval: "pending", password: "salt:hash" }], deleted: 1 },
+    })
+  })
+
+  it("lets auth_user keep rate limit counters and verifications", async () => {
+    const result = await asRole("auth_user", async (tx) => {
+      await tx.query(`INSERT INTO rate_limits (id, key, count, last_request) VALUES ('r1', '1.2.3.4|/sign-in/username', 1, 1)`)
+      await tx.query(`UPDATE rate_limits SET count = count + 1, last_request = 2 WHERE key = '1.2.3.4|/sign-in/username'`)
+      await tx.query(`DELETE FROM rate_limits WHERE last_request < 3`)
+      await tx.query(`INSERT INTO verifications (id, identifier, value, expires_at, created_at, updated_at)
+        VALUES ('v1', 'x', 'y', now(), now(), now())`)
+      return (await tx.query(`DELETE FROM verifications WHERE id = 'v1'`)).affectedRows
+    })
+    expect(result).toEqual({ ok: true, value: 1 })
+  })
+
+  it("refuses auth_user any write of approval, on insert or update, and stores nothing", async () => {
+    const before = await usersCount()
+    const insert = await asRole("auth_user", (tx) =>
+      tx.query(`INSERT INTO users (id, name, email, username, approval, created_at, updated_at)
+        VALUES ('u-eve', 'eve', 'eve@users.invalid', 'eve', 'approved', now(), now())`),
+    )
+    expect(insert).toMatchObject({ ok: false, error: { code: "42501" } })
+    expect(insert.ok === false && insert.error.message).toContain("permission denied")
+
+    await db.exec(signUpUser("frank"))
+    try {
+      const update = await asRole("auth_user", (tx) => tx.query(`UPDATE users SET approval = 'approved' WHERE username = 'frank'`))
+      expect(update).toMatchObject({ ok: false, error: { code: "42501" } })
+      const { rows } = await db.query("SELECT approval::text AS approval FROM users WHERE username = 'frank'")
+      expect(rows).toEqual([{ approval: "pending" }])
+    } finally {
+      await db.exec(`DELETE FROM users WHERE username = 'frank'`)
+    }
+    expect(await usersCount()).toBe(before)
+  })
+
+  it("refuses auth_user changing a username, name or email, deleting a user or touching a memory", async () => {
+    for (const statement of [
+      `UPDATE users SET username = 'x'`,
+      `UPDATE users SET email = 'a@example.com'`,
+      `UPDATE users SET name = 'x'`,
+      `UPDATE accounts SET password = 'x'`,
+      `DELETE FROM users`,
+      `DELETE FROM accounts`,
+      `SELECT 1 FROM memories LIMIT 1`,
+      `SELECT 1 FROM memory_views LIMIT 1`,
+    ]) {
+      expect(await asRole("auth_user", (tx) => tx.query(statement)), statement).toMatchObject({ ok: false, error: { code: "42501" } })
+    }
+  })
+
+  it("only stores the synthetic email and a name equal to the username", async () => {
+    for (const statement of [
+      signUpUser("ana", "ana@gmail.com"),
+      signUpUser("ana.b", "ana.b@users.invalid"),
+      `INSERT INTO users (id, name, email, email_verified, username, created_at, updated_at)
+       VALUES ('u-x', 'Ana', 'ana@users.invalid', false, 'ana', now(), now())`,
+      signUpUser("Ana", "Ana@users.invalid"),
+      signUpUser("ab", "ab@users.invalid"),
+    ]) {
+      expect(await asRole("auth_user", (tx) => tx.query(statement)), statement).toMatchObject({ ok: false, error: { code: "23514" } })
+    }
+  })
+
+  it("refuses app_user any access to the auth tables, even a read", async () => {
+    for (const table of ["users", "sessions", "accounts", "verifications", "rate_limits"]) {
+      const read = await asRole("app_user", (tx) => tx.query(`SELECT * FROM ${table}`))
+      expect(read, table).toMatchObject({ ok: false, error: { code: "42501" } })
+    }
+    const write = await asRole("app_user", (tx) => tx.query(signUpUser("mallory")))
+    expect(write).toMatchObject({ ok: false, error: { code: "42501" } })
+  })
+})

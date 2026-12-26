@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { assertRuntimeRole } from "./assert-runtime-role"
+import { assertAuthRole, assertRuntimeRole } from "./assert-runtime-role"
 
 const url = (user: string, host = "ep-x-pooler.neon.tech") =>
   `postgresql://${user}:secret@${host}/db?sslmode=require`
@@ -47,5 +47,28 @@ describe("assertRuntimeRole", () => {
 
   it("ignores an unparsable DIRECT_URL", () => {
     expect(() => assertRuntimeRole(url("app_user"), "garbage")).not.toThrow()
+  })
+})
+
+describe("assertAuthRole", () => {
+  const roles = { directUrl: url("neondb_owner", "ep-x.neon.tech"), appUrl: url("app_user") }
+
+  it("accepts the restricted auth role", () => {
+    expect(() => assertAuthRole(url("auth_user"), roles)).not.toThrow()
+  })
+
+  it.each(["neondb_owner", "postgres", "neondb%5Fowner"])("rejects the owner role %s", (user) => {
+    expect(() => assertAuthRole(url(user), roles)).toThrow(/AUTH_DATABASE_URL.*owner/)
+  })
+
+  it("rejects the role of DIRECT_URL and the role of DATABASE_URL", () => {
+    expect(() => assertAuthRole(url("migrator"), { ...roles, directUrl: url("migrator") })).toThrow(/DIRECT_URL/)
+    expect(() => assertAuthRole(url("app_user"), roles)).toThrow(/DATABASE_URL/)
+  })
+
+  it("never echoes the connection string", () => {
+    for (const bad of [url("neondb_owner"), url("app_user"), "not a url with secret"]) {
+      expect(() => assertAuthRole(bad, roles)).toThrow(expect.objectContaining({ message: expect.not.stringContaining("secret") }))
+    }
   })
 })

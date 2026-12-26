@@ -177,6 +177,80 @@ ${revoke}`
   it("exempts _prisma_migrations from the CREATE TABLE rules", () => {
     expect(lintMigration(`CREATE TABLE "_prisma_migrations" ("id" int);`)).toEqual([])
   })
+
+  describe("the auth tables (users, sessions, accounts, verifications, rate_limits)", () => {
+    it("let auth_user insert the id and created_at Better Auth generates, on those tables only", () => {
+      for (const table of ["users", "sessions", "accounts", "verifications", "rate_limits"]) {
+        expect(lintMigration(`GRANT INSERT ("id", "created_at", "a") ON "${table}" TO auth_user;`), table).toEqual([])
+      }
+      // Still refused for app_user, for any other table, and for status.
+      expect(lintMigration(`GRANT INSERT ("id") ON "sessions" TO app_user;`).join("\n")).toContain("id")
+      expect(lintMigration(`GRANT INSERT ("id") ON "things" TO auth_user;`).join("\n")).toContain("id")
+      expect(lintMigration(`GRANT INSERT ("status") ON "sessions" TO auth_user;`).join("\n")).toContain("status")
+    })
+
+    it("let auth_user DELETE only sessions, verifications and rate_limits", () => {
+      for (const table of ["sessions", "verifications", "rate_limits"]) {
+        expect(lintMigration(`GRANT SELECT, DELETE ON "${table}" TO auth_user;`), table).toEqual([])
+      }
+      for (const table of ["users", "accounts", "memories", "things"]) {
+        expect(lintMigration(`GRANT DELETE ON "${table}" TO auth_user;`).join("\n"), table).toContain("DELETE")
+      }
+      expect(lintMigration(`GRANT DELETE ON "sessions" TO app_user;`).join("\n")).toContain("DELETE")
+      expect(lintMigration(`GRANT DELETE ON "sessions" TO auth_user, app_user;`).join("\n")).toContain("DELETE")
+      expect(lintMigration(`GRANT ALL ON "sessions" TO auth_user;`)).not.toEqual([])
+    })
+
+    it("never grant app_user (or PUBLIC) anything on an auth table, even read, even next to another table", () => {
+      for (const table of ["users", "sessions", "accounts", "verifications", "rate_limits"]) {
+        expect(lintMigration(`GRANT SELECT ON "${table}" TO app_user;`).join("\n"), table).toContain(table)
+        expect(lintMigration(`GRANT SELECT ("id") ON "${table}" TO app_user;`).join("\n"), table).toContain("app_user")
+      }
+      expect(lintMigration(`GRANT SELECT ON "memories", "users" TO app_user;`).join("\n")).toContain("users")
+      expect(lintMigration(`GRANT SELECT ON TABLE public."users" TO auth_user, app_user;`).join("\n")).toContain("app_user")
+      expect(lintMigration(`GRANT SELECT ON "memories" TO app_user;`)).toEqual([])
+    })
+
+    it("never grant on every table at once, nor by default, which would reach the auth tables", () => {
+      expect(lintMigration(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO app_user;`).join("\n")).toContain("ALL TABLES")
+      expect(lintMigration(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app_user;`).join("\n")).toContain(
+        "DEFAULT PRIVILEGES",
+      )
+    })
+
+    it("never grant a write on approval: not per column, not table-wide on users, to any role", () => {
+      for (const grant of [
+        `GRANT INSERT ("username", "approval") ON "users" TO auth_user;`,
+        `GRANT UPDATE ("approval") ON "users" TO auth_user;`,
+        `GRANT UPDATE ("approval") ON "things" TO app_user;`,
+        `GRANT INSERT ON "users" TO auth_user;`,
+        `GRANT UPDATE ON "users" TO auth_user;`,
+        `GRANT SELECT, INSERT ON TABLE "users" TO auth_user;`,
+      ]) {
+        expect(lintMigration(grant).join("\n"), grant).toContain("approval")
+      }
+      expect(lintMigration(`GRANT SELECT ON "users" TO auth_user;
+GRANT INSERT ("id", "username") ON "users" TO auth_user;`)).toEqual([])
+    })
+
+    it("only allow policies TO auth_user on an auth table", () => {
+      const table = (policy: string) => `
+CREATE TABLE "sessions" ("id" TEXT NOT NULL);
+ALTER TABLE "sessions" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "sessions" FORCE ROW LEVEL SECURITY;
+${policy}`
+      expect(lintMigration(table(`CREATE POLICY sessions_select ON "sessions" FOR SELECT TO auth_user USING (true);`))).toEqual([])
+      for (const role of ["app_user", "PUBLIC", "auth_user, app_user"]) {
+        expect(
+          lintMigration(table(`CREATE POLICY sessions_select ON "sessions" FOR SELECT TO ${role} USING (true);`)).join("\n"),
+          role,
+        ).toContain("auth_user")
+      }
+      expect(lintMigration(table(`CREATE POLICY sessions_select ON "sessions" FOR SELECT USING (true);`)).join("\n")).toContain(
+        "auth_user",
+      )
+    })
+  })
 })
 
 describe("migrations on disk", () => {
@@ -611,5 +685,32 @@ describe("the related memory and address migration", () => {
       // Every mention of the new row's column carries the table name.
       expect(policy.match(/related_memory_id/g)).toHaveLength(policy.match(/"memories"\."related_memory_id"/g)!.length)
     })
+  })
+})
+
+describe("the auth accounts migration", () => {
+  const dir = readdirSync(MIGRATIONS_DIR).find((name) => name.endsWith("_auth_accounts"))
+  const sql = dir ? readFileSync(path.join(MIGRATIONS_DIR, dir, "migration.sql"), "utf8") : ""
+  const code = sql.replace(/--[^\n]*/g, "")
+
+  it("exists and sorts after the happened time migration", () => {
+    expect(dir).toBeDefined()
+    expect(dir! > "20261007000000_memory_happened_time").toBe(true)
+  })
+
+  it("creates auth_user idempotently, NOLOGIN NOBYPASSRLS, like app_user", () => {
+    expect(code).toMatch(/IF NOT EXISTS \(SELECT 1 FROM pg_roles WHERE rolname = 'auth_user'\) THEN\s+CREATE ROLE auth_user NOLOGIN NOBYPASSRLS;/)
+  })
+
+  it("is expand-only: it touches no existing table and drops or renames nothing", () => {
+    const altered = [...code.matchAll(/ALTER\s+TABLE\s+"?(\w+)"?/gi)].map((m) => m[1])
+    expect(altered.every((t) => ["users", "sessions", "accounts", "verifications", "rate_limits"].includes(t))).toBe(true)
+    expect(code).not.toMatch(/memories|memory_views|_prisma_migrations/)
+    expect(code).not.toMatch(/\bDROP\b|RENAME|DELETE\s+FROM|TRUNCATE|REVOKE/i)
+  })
+
+  it("grants nothing to app_user and never writes approval", () => {
+    expect(code).not.toMatch(/app_user|PUBLIC/)
+    for (const grant of code.matchAll(/GRANT\s+(INSERT|UPDATE)\s*\(([^)]*)\)/gi)) expect(grant[2]).not.toContain("approval")
   })
 })

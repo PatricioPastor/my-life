@@ -7,7 +7,11 @@
  *    ALTER POLICY: a table left without its policy is default-deny, which breaks the code that is live);
  *  - nothing is granted to PUBLIC, app_user never gets DELETE or ALL, UPDATE only per column (never on an identity
  *    column, never on memories), and no INSERT grant covers a column the database fills itself (id, status, created_at);
- *  - a SECURITY DEFINER function pins its search_path and has EXECUTE revoked from PUBLIC.
+ *  - a SECURITY DEFINER function pins its search_path and has EXECUTE revoked from PUBLIC;
+ *  - the auth tables (Better Auth's, reached only by auth_user) have a narrow, named allowance: auth_user may insert
+ *    the id and created_at Better Auth generates, and DELETE sessions, verifications and rate limits. Nothing on them
+ *    is ever granted to app_user, their policies are TO auth_user only, and `approval` is never granted for write;
+ *  - no grant covers every table at once (`ON ALL TABLES IN SCHEMA`, `ALTER DEFAULT PRIVILEGES`).
  * `_prisma_migrations` is created by Prisma itself and is exempt from the table rules.
  */
 
@@ -20,6 +24,17 @@ const FORBIDDEN_PRIVILEGES = /\b(DELETE|ALL|TRUNCATE|REFERENCES|TRIGGER)\b/i
 const IMMUTABLE_COLUMNS = ["id", "handle", "memory_id", "status", "created_at"]
 /** Tables app_user can never update, not even one column. */
 const NEVER_UPDATED_TABLES = ["memories"]
+
+/** Better Auth's tables. Only auth_user reaches them. */
+const AUTH_TABLES = ["users", "sessions", "accounts", "verifications", "rate_limits"]
+const AUTH_ROLE = "auth_user"
+/** The allowance for the auth tables: Better Auth generates these itself, so auth_user inserts them. */
+const AUTH_GENERATED_COLUMNS = ["id", "created_at"]
+/** Auth tables whose rows Better Auth removes (sign-out, consumed tokens, pruned counters). */
+const AUTH_DELETE_TABLES = ["sessions", "verifications", "rate_limits"]
+/** Only the owner changes whether an account is let in. */
+const APPROVAL_COLUMN = "approval"
+const APPROVAL_TABLE = "users"
 
 /** `CREATE FUNCTION name(...) ... $tag$ body $tag$ ...;`: the name, what comes before the body, the tag, what follows it. */
 const FUNCTION =
@@ -104,6 +119,16 @@ export function lintMigration(rawSql: string): string[] {
     }
   }
 
+  for (const statement of sql.split(";")) {
+    const policy = /^\s*CREATE\s+POLICY\s+\S+\s+ON\s+(?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?([\s\S]*)$/i.exec(statement)
+    if (!policy || !AUTH_TABLES.includes(policy[1])) continue
+    const roles = /\bTO\s+([\s\S]+?)(?:\s+USING\b|\s+WITH\s+CHECK\b|$)/i.exec(policy[2])?.[1]
+    const list = roles?.split(",").map((r) => r.trim().replace(/"/g, "").toLowerCase()) ?? []
+    if (list.length !== 1 || list[0] !== AUTH_ROLE) {
+      problems.push(`a policy on the auth table "${policy[1]}" must be TO ${AUTH_ROLE} only`)
+    }
+  }
+
   for (const m of sql.matchAll(/ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([A-Za-z_][A-Za-z0-9_]*)"?/gi)) {
     checkSnake("added column", m[1], problems)
   }
@@ -120,6 +145,14 @@ export function lintMigration(rawSql: string): string[] {
     problems.push(`${m[1].toUpperCase().replace(/\s+/g, " ")} ROW LEVEL SECURITY is not allowed`)
   }
 
+  // A grant on every table (now or by default) would reach the auth tables and memories at once: grant per table.
+  if (/\bON\s+ALL\s+(TABLES|SEQUENCES|FUNCTIONS)\s+IN\s+SCHEMA\b/i.test(sql)) {
+    problems.push("GRANT ... ON ALL TABLES IN SCHEMA is not allowed: grant per table")
+  }
+  if (/\bALTER\s+DEFAULT\s+PRIVILEGES\b/i.test(sql)) {
+    problems.push("ALTER DEFAULT PRIVILEGES is not allowed: grant per table")
+  }
+
   if (/\bDROP\s+POLICY\b/i.test(sql)) {
     problems.push("DROP POLICY is not allowed: replace the policy with ALTER POLICY so the table is never left without it")
   }
@@ -130,10 +163,29 @@ export function lintMigration(rawSql: string): string[] {
     const privileges = grant[1]
     const roles = grant[2].split(",").map((r) => r.trim().replace(/"/g, "").toLowerCase())
     if (roles.includes("public")) problems.push("a GRANT to PUBLIC is not allowed")
-    if (FORBIDDEN_PRIVILEGES.test(privileges.replace(/\([^)]*\)/g, ""))) {
+    const table = /\bON\s+(?:TABLE\s+)?(?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?/i.exec(statement)?.[1] ?? ""
+    // Every table in `ON a, b`, so a second table cannot slip past the auth checks.
+    const onList = /\bON\s+(?:TABLE\s+)?([\s\S]+?)\s+TO\s/i.exec(statement)?.[1] ?? ""
+    const tables = onList.split(",").map((t) => t.trim().replace(/^public\./i, "").replace(/"/g, ""))
+    const authTables = tables.filter((t) => AUTH_TABLES.includes(t))
+    const onlyAuthRole = roles.length > 0 && roles.every((r) => r === AUTH_ROLE)
+    for (const authTable of authTables) {
+      if (!onlyAuthRole) problems.push(`the auth table "${authTable}" is granted only to ${AUTH_ROLE}, never to app_user or PUBLIC`)
+    }
+    const tableWide = privileges.replace(/\([^)]*\)/g, "")
+    // The named allowance: auth_user may DELETE rows Better Auth removes, on those tables only.
+    const deleteAllowed =
+      onlyAuthRole && tables.every((t) => AUTH_DELETE_TABLES.includes(t)) && !/\b(ALL|TRUNCATE|REFERENCES|TRIGGER)\b/i.test(tableWide)
+    if (FORBIDDEN_PRIVILEGES.test(tableWide) && !deleteAllowed) {
       problems.push(`app_user must not get ${privileges.replace(/\s+/g, " ").trim()}`)
     }
-    const table = /\bON\s+(?:TABLE\s+)?(?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?/i.exec(statement)?.[1] ?? ""
+    for (const write of privileges.matchAll(/\b(INSERT|UPDATE|ALL)\b(?:\s*\(([^)]*)\))?/gi)) {
+      const columns = write[2]?.split(",").map((c) => c.trim().replace(/"/g, ""))
+      if (columns ? columns.includes(APPROVAL_COLUMN) : tables.includes(APPROVAL_TABLE)) {
+        problems.push(`${write[1].toUpperCase()} must never cover "${APPROVAL_COLUMN}": only the owner changes it`)
+      }
+    }
+    const generatedAllowed = onlyAuthRole && authTables.length > 0 && authTables.length === tables.length
     for (const update of privileges.matchAll(/\bUPDATE\b(?:\s*\(([^)]*)\))?/gi)) {
       if (update[1] === undefined) {
         problems.push(`app_user must not get table-wide UPDATE on ${table}: grant it per column`)
@@ -146,6 +198,7 @@ export function lintMigration(rawSql: string): string[] {
     }
     const insertColumns = /INSERT\s*\(([^)]*)\)/i.exec(privileges)?.[1] ?? ""
     for (const column of insertColumns.split(",").map((c) => c.trim().replace(/"/g, ""))) {
+      if (generatedAllowed && AUTH_GENERATED_COLUMNS.includes(column)) continue
       if (DB_FILLED_COLUMNS.includes(column)) problems.push(`INSERT grant includes "${column}", which the database fills`)
     }
   }

@@ -28,8 +28,8 @@
 
 ## Tasks
 
-- [ ] **T1** (S1-S3, S8) Accounts: schema, migration, lint rules for auth tables, better-auth server, route, client port, `currentVisitor` on approved accounts, owner commands (list, approve, reject, reset password). Route: worker.
-- [ ] **T2** (S5, S7, S9) Portal entry: self-building portal component with two CTAs. Route: worker.
+- [x] **T1** (S1-S3, S8) Accounts: schema, migration, lint rules for auth tables, better-auth server, route, client port, `currentVisitor` on approved accounts, owner commands (list, approve, reject, reset password). Route: worker.
+- [x] **T2** (S5, S7, S9) Portal entry: self-building portal component with two CTAs. Route: worker.
 - [ ] **T3** (S1, S4-S7) Integration: `/` uses the portal, journey without gate, sign-in panel, memory star CTA, pending state; remove Instagram gate, greeting and fork. Route: after T1 and T2.
 - [ ] **T4** README, including every environment variable. The env example file is off limits to the agent (safety policy); the user updates it. Route: inline.
 - [ ] **T5** Deliver: user applies the migration, sets `auth_user` and env vars, approves push.
@@ -43,3 +43,5 @@ Forecast: about 2,500 authored lines including tests and removals. Slices: T1, T
 - **L3 (evidence):** better-auth 1.7.32 supports Prisma 7, Next 16 and Vitest 5; its username plugin still requires an email internally. Today a first visit takes about 8 s, 3 clicks and typing; a returning one about 7.7 s, 2 clicks and typing, because the cookie is never read.
 - **L4 (2026-12-26, user):** "O sea, podrias hacer animación de como que se concentra y se genera el portal pero antes, evaluar si esta activo o la aceleración por hardware y luego realizar la animación". Added S9.
 - **L5 (baseline):** 3657 tests pass (210 files, 38 s); typecheck and lint clean at `7d6eba7`.
+- **L6 (T2 evidence):** committed in `feat(entry): self-building portal with two ways in`. RED observed for renderer, timeline and component; 177 focused tests green; stills checked at 1440x900 and 390x844. Frame rate on a real device is not checked.
+- **L7 (T1 evidence):** full suite 221 files, 3802 tests green on an idle machine; build keeps `/` static. The sign-up runs as `auth_user` against the real migrations in PGlite. Production steps: apply the migration as owner, `ALTER ROLE auth_user LOGIN PASSWORD`, set `AUTH_DATABASE_URL`, `BETTER_AUTH_SECRET`, `NEXT_PUBLIC_SITE_URL`. The Neon database is named `main`.

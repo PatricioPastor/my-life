@@ -31,3 +31,26 @@ export function assertRuntimeRole(databaseUrl: string, directUrl?: string): void
     )
   }
 }
+
+/**
+ * Pure guard for Better Auth's connection (AUTH_DATABASE_URL): the restricted `auth_user` role, never an owner role,
+ * never the migration owner (DIRECT_URL) and never the app role (DATABASE_URL), so the memory code and the auth code
+ * keep separate privileges. Error messages never include a connection string.
+ */
+export function assertAuthRole(authUrl: string, roles: { directUrl?: string; appUrl?: string }): void {
+  const authUser = usernameOf(authUrl)
+  if (!authUser) {
+    throw new Error("AUTH_DATABASE_URL is not a valid connection URL with a username.")
+  }
+  if (FORBIDDEN_ROLES.has(authUser)) {
+    throw new Error(
+      `AUTH_DATABASE_URL must use the restricted auth_user role, not the owner role "${authUser}": the owner bypasses row-level security.`,
+    )
+  }
+  if (authUser === usernameOf(roles.directUrl)) {
+    throw new Error("AUTH_DATABASE_URL and DIRECT_URL use the same role: auth must not connect as the migration owner.")
+  }
+  if (authUser === usernameOf(roles.appUrl)) {
+    throw new Error("AUTH_DATABASE_URL and DATABASE_URL use the same role: auth needs its own auth_user role.")
+  }
+}

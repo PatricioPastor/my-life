@@ -124,3 +124,97 @@ model MemoryViewRecord {
   @@index([memoryId], map: "memory_views_memory_id_idx")
   @@map("memory_views")
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Accounts (Better Auth). Only the restricted `auth_user` role reaches these tables, through its own client
+// (AUTH_DATABASE_URL); app_user has no grant on them. Field names are the ones Better Auth addresses; the columns are
+// snake_case. See prisma/migrations/*_auth_accounts for the grants and the row-level security.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Whether the owner let an account in. Every account starts `pending`; only the owner changes it (accounts:approve).
+enum AccountApproval {
+  pending
+  approved
+  rejected
+
+  @@map("account_approval")
+}
+
+/// A visitor account: a username and (in `Account`) a password. `email` is synthetic and derived from the username on
+/// a reserved, non-deliverable domain (Better Auth needs one); `name` is the username too.
+model User {
+  id            String          @id
+  name          String
+  email         String          @unique
+  emailVerified Boolean         @default(false) @map("email_verified")
+  image         String?
+  /// Normalized like an Instagram handle (lowercase `[a-z0-9._]`, 3 to 30): it is the `app.handle` of their memories.
+  username      String          @unique @db.VarChar(30)
+  /// DB-side default only (`dbgenerated`), so the Prisma engine never sends it and auth_user needs no grant to write it.
+  approval      AccountApproval @default(dbgenerated("'pending'::account_approval"))
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sessions      Session[]
+  accounts      Account[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  token     String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "sessions_user_id_idx")
+  @@map("sessions")
+}
+
+/// The credential of a user (`provider_id = 'credential'`, the password hash). The OAuth columns exist because Better
+/// Auth checks the schema for them; they stay null.
+model Account {
+  id                    String    @id
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([userId], map: "accounts_user_id_idx")
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([identifier], map: "verifications_identifier_idx")
+  @@map("verifications")
+}
+
+/// Better Auth's rate limit counters (serverless instances share no memory). `last_request` is epoch milliseconds.
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt @map("last_request")
+
+  @@map("rate_limits")
+}

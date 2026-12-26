@@ -68,6 +68,14 @@ model Owner {
     expect(lintPrismaSchema(good.replace("Restrict", "Cascade"))).toEqual([])
   })
 
+  it("requires approval to have a DB-side default only, so the engine never writes it", () => {
+    const withApproval = (field: string) => good.replace("  handle    String\n", `  handle    String\n  ${field}\n`)
+    expect(lintPrismaSchema(withApproval(`approval MemoryStatus @default(dbgenerated("'pending'::memory_status"))`))).toEqual([])
+    for (const field of ["approval MemoryStatus @default(pending)", "approval MemoryStatus", "approval MemoryStatus?"]) {
+      expect(lintPrismaSchema(withApproval(field)).join("\n"), field).toContain("approval")
+    }
+  })
+
   it("only looks at the owning side of a relation (the one with fields)", () => {
     expect(lintPrismaSchema(good.replace(`  @@map("owners")`, `  things Memory[]\n  @@map("owners")`))).toEqual([])
   })
@@ -108,6 +116,27 @@ describe("prisma/schema.prisma (memory views)", () => {
     expect(block).toMatch(/openCount\s+Int\s+@default\(dbgenerated\("1"\)\)\s+@map\("open_count"\)/)
     expect(block).toMatch(/firstViewedAt\s+DateTime\s+@default\(dbgenerated\("now\(\)"\)\)\s+@map\("first_viewed_at"\)\s+@db\.Timestamptz\(3\)/)
     expect(block).toMatch(/lastViewedAt\s+DateTime\s+@default\(dbgenerated\("now\(\)"\)\)\s+@map\("last_viewed_at"\)\s+@db\.Timestamptz\(3\)/)
+  })
+})
+
+describe("prisma/schema.prisma (accounts)", () => {
+  const source = readFileSync(path.join(process.cwd(), "prisma", "schema.prisma"), "utf8")
+
+  it("maps Better Auth's five models to the snake_case auth tables", () => {
+    for (const [model, table] of [
+      ["User", "users"],
+      ["Session", "sessions"],
+      ["Account", "accounts"],
+      ["Verification", "verifications"],
+      ["RateLimit", "rate_limits"],
+    ]) {
+      expect(new RegExp(`model ${model} \\{[\\s\\S]*?@@map\\("${table}"\\)\\n\\}`).test(source), model).toBe(true)
+    }
+  })
+
+  it("keeps a unique username and a pending-by-default approval", () => {
+    expect(source).toMatch(/username\s+String\s+@unique\s+@db\.VarChar\(30\)/)
+    expect(source).toMatch(/approval\s+AccountApproval\s+@default\(dbgenerated\("'pending'::account_approval"\)\)/)
   })
 })
 

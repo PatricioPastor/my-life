@@ -3,6 +3,8 @@
  * snake_case, TypeScript stays camelCase, so every model and enum needs `@@map`, every
  * camelCase scalar field needs `@map`, and every mapped name must be snake_case. The owning side of a relation (the one
  * with `fields:`) must also say what a delete does to its rows (`onDelete`), so cascading is always a decision.
+ * An `approval` field must be required with a DB-side default only (`dbgenerated`): the engine then never sends it in an
+ * INSERT, so the runtime role needs no grant to write it.
  */
 
 const SNAKE_CASE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/
@@ -68,6 +70,9 @@ export function lintPrismaSchema(source: string): string[] {
         }
         if (mapped === undefined && !SNAKE_CASE.test(name)) {
           problems.push(`model ${block.name}: field ${name} needs a snake_case @map`)
+        }
+        if (name === "approval" && !/^\w+\s+\w+\s.*@default\(dbgenerated\(/.test(line)) {
+          problems.push(`model ${block.name}: approval needs a required type and @default(dbgenerated(...)), never a value the engine sends`)
         }
       }
       if (mapped !== undefined && !SNAKE_CASE.test(mapped)) {
