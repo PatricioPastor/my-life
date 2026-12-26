@@ -1,12 +1,14 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useId, useState, type ReactNode } from "react"
+import type { ContentDocument } from "@/features/content/document"
+import type { EntryLink } from "@/features/content/entry"
+import type { DeliveredAsset } from "@/features/content/media/delivered"
+import { EntryBody, type BodyLook } from "@/features/content/reader/entry-body"
 import type { StackGroup } from "@/features/projects"
-import type { Block } from "@/shared/content"
 import { cn } from "@/shared/lib/utils"
 import { GRID, GRID_ASIDE, GRID_CONTENT } from "@/shared/ui/grid"
 import { NarrativeFont } from "./narrative-font"
-import { PageBlock } from "./page-block"
 import { PANEL_ATTRIBUTE, SectionIndex } from "./section-index"
 import { sectionsOf } from "./sections"
 import { useHeadlineProgress } from "./use-headline-progress"
@@ -27,8 +29,28 @@ interface CaseStudyProps {
   /** The full logo (a site path to an SVG) heading the case study in place of its title, which stays the heading's name. */
   logo?: string
   stack: readonly StackGroup[]
-  blocks: readonly Block[]
+  /** The whole text; null while it is on its way, or when it could not be had, and then `children` says so. */
+  body: ContentDocument | null
+  assets?: readonly DeliveredAsset[]
+  links?: Readonly<Record<string, EntryLink>>
+  /** A phrase that leads to another entry was followed. */
+  onOpenEntry?: (id: string) => void
+  /** In the text's place while there is no text. */
+  children?: ReactNode
+  /** Drawn after the text. */
+  footer?: ReactNode
 }
+
+/** The narrative face, whose bold is real, and subheadings as quiet labels: what the index beside the text lists. */
+const CASE_LOOK: BodyLook = {
+  heading2: "font-sans text-xs tracking-[0.06em] text-ink-muted",
+  heading3: "mt-1 text-[19px] leading-[1.35] font-semibold",
+  quote: "border-l border-ink-faint pl-5 text-ink-muted",
+  // A section ends: space, and a faint hairline across the text's measure.
+  separator: "my-5 h-px border-0 bg-ink-faint/40",
+  strong: "font-semibold",
+}
+const NO_BLOCKS: ContentDocument["blocks"] = []
 
 /**
  * A case study on the place grid, in one panel that scrolls. The left zone (columns 1–2) holds still under the way back:
@@ -39,11 +61,11 @@ interface CaseStudyProps {
  * index of its sections holds still in column 6. A phone reads one column: the logo, the meta, the headline, the text,
  * then the stack.
  */
-export function CaseStudy({ meta, title, summary, logo, stack, blocks }: CaseStudyProps) {
+export function CaseStudy({ meta, title, summary, logo, stack, body, assets = [], links = {}, onOpenEntry, children, footer }: CaseStudyProps) {
   const id = useId()
   const titleId = `${id}-title`
   const { panel, headline, line } = useHeadlineProgress()
-  const sections = sectionsOf(blocks)
+  const sections = sectionsOf(body?.blocks ?? NO_BLOCKS)
   const anchors = new Map(sections.map((s) => [s.block, s.id]))
   // Indices of the open categories, and of every one opened so far: a category's isotypes are fetched when it first
   // opens, then stay, so that closing it can animate. Both copies of the stack (the left zone's, the phone's) read them.
@@ -122,17 +144,12 @@ export function CaseStudy({ meta, title, summary, logo, stack, blocks }: CaseStu
                 role="region"
                 aria-labelledby={titleId}
                 tabIndex={0}
-                className="flex max-w-[66ch] flex-col gap-5 font-narrative text-[17px] leading-[1.6] text-ink focus-visible:outline-1 focus-visible:outline-offset-8 focus-visible:outline-ink-faint md:text-[18px] [@media(max-height:520px)]:text-[16px] [&_strong]:font-semibold [&>h2]:mt-1 [&>h2]:w-fit [&>h2]:scroll-mt-(--case-land) [&>h2]:focus-visible:outline-1 [&>h2]:focus-visible:outline-offset-8 [&>h2]:focus-visible:outline-ink-faint"
+                className="flex max-w-[66ch] flex-col gap-5 font-narrative text-[17px] leading-[1.6] text-ink focus-visible:outline-1 focus-visible:outline-offset-8 focus-visible:outline-ink-faint md:text-[18px] [@media(max-height:520px)]:text-[16px] [&>h2]:mt-1 [&>h2]:w-fit [&>h2]:scroll-mt-(--case-land) [&>h2]:focus-visible:outline-1 [&>h2]:focus-visible:outline-offset-8 [&>h2]:focus-visible:outline-ink-faint"
               >
-                {blocks.map((block, i) =>
-                  block.type === "break" ? (
-                    // A section ends: space, and a faint hairline across the text's measure.
-                    <hr key={i} className="my-5 h-px border-0 bg-ink-faint/40" />
-                  ) : (
-                    <PageBlock key={i} block={block} id={anchors.get(i)} />
-                  ),
-                )}
+                {/* Phrases open in the text, here at any width: the margin is the index's. */}
+                {body ? <EntryBody body={body} assets={assets} links={links} look={CASE_LOOK} anchors={anchors} onOpenEntry={onOpenEntry} /> : children}
               </div>
+              {footer && <div className="mt-12">{footer}</div>}
             </div>
             {/* Only where the sixth column is wide enough to hold a title on a line or two. */}
             {sections.length > 0 && (

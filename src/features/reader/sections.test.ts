@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
-import type { Block } from "@/shared/content"
+import type { ContentBlock } from "@/features/content/document"
 import { sectionsOf, slugOf } from "./sections"
 
-const sub = (text: string): Block => ({ type: "subheading", text })
-const para = (text: string): Block => ({ type: "paragraph", runs: [{ kind: "text", text }] })
+const sub = (text: string): ContentBlock => ({ type: "heading", level: 2, content: [{ text }] })
+const para = (text: string): ContentBlock => ({ type: "paragraph", content: [{ text }] })
 
 describe("slugOf", () => {
   it("makes a readable id of a Spanish title: lowercase, no accents, words joined by hyphens", () => {
@@ -17,11 +17,17 @@ describe("slugOf", () => {
 
 describe("sectionsOf", () => {
   it("lists every subheading in order, with its title and where it is among the blocks", () => {
-    const blocks = [para("Intro."), { type: "break" } as const, sub("El problema"), para("Uno."), sub("Arquitectura")]
+    const blocks = [para("Intro."), { type: "separator" } as const, sub("El problema"), para("Uno."), sub("Arquitectura")]
     expect(sectionsOf(blocks)).toEqual([
       { id: "el-problema", title: "El problema", block: 2 },
       { id: "arquitectura", title: "Arquitectura", block: 4 },
     ])
+  })
+
+  it("reads a title in several runs as one, and leaves a smaller heading inside its section", () => {
+    const split: ContentBlock = { type: "heading", level: 2, content: [{ text: "La " }, { text: "mesa", em: true }] }
+    const small: ContentBlock = { type: "heading", level: 3, content: [{ text: "Un detalle" }] }
+    expect(sectionsOf([split, small])).toEqual([{ id: "la-mesa", title: "La mesa", block: 0 }])
   })
 
   it("keeps every id unique, numbering a title that repeats (or that collides with a numbered one)", () => {

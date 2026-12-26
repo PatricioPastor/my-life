@@ -20,7 +20,15 @@ vi.mock("@/features/auth/client/visitor-store", () => ({
   signOut: () => signOut(),
 }))
 
+// What the entries are read with: nobody asks for the lists or the texts in these tests but who says so.
+const ask = vi.hoisted(() => ({ askForEntries: vi.fn(), askForEntry: vi.fn() }))
+vi.mock("@/features/content/reader/ask", () => ask)
+
 import type { AuthResult, Visitor } from "@/features/auth"
+// Loaded here, so opening one only waits for a promise.
+import "@/features/content/reader/entry-reader"
+import "@/features/reader/case-study"
+import type { PublishedSummary } from "@/features/content/entry"
 import { PROJECT } from "@/features/projects/project-fixture"
 import { fakeGl } from "@/features/sky/fake-gl"
 import { Journey } from "./journey"
@@ -30,6 +38,8 @@ const PROJECTS = [PROJECT]
 
 beforeEach(() => {
   listMemories.mockResolvedValue({ ok: true, memories: [] })
+  ask.askForEntries.mockReset().mockResolvedValue({ ok: true, entries: [] })
+  ask.askForEntry.mockReset().mockResolvedValue({ ok: true, entry: null })
   vi.useFakeTimers()
   // jsdom has neither WebGL nor 2D canvas; both renderers degrade gracefully.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
@@ -44,6 +54,12 @@ afterEach(() => {
   signIn.mockReset()
   signOut.mockReset()
 })
+
+/** What was asked for, or loaded on demand, arrives. */
+const settle = () => act(() => vi.advanceTimersByTimeAsync(0))
+const NOW: PublishedSummary = {
+  id: "n1", facet: "now", slug: "foco", visibility: "public", title: "Foco actual", dateLabel: "Diciembre", summary: "", project: null, minutes: 1, publishedAt: "2026-12-26T00:00:00.000Z",
+}
 
 const ANON: Visitor = { status: "anonymous" }
 const APPROVED: Visitor = { status: "approved", username: "ana" }
@@ -98,31 +114,27 @@ describe("Journey stage", () => {
 })
 
 describe("Journey in the sky", () => {
-  it("dives into a facet, opens an entry and pages through it", async () => {
-    await toSky()
-
+  it("dives into a facet, opens an entry and walks back out", async () => {
+    await toSky({ visitor: ANON, published: { now: [NOW] } })
     fireEvent.click(screen.getByRole("button", { name: "Ahora" }))
     expect(screen.getByRole("heading", { name: "Ahora" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Universo" })).toBeTruthy()
 
-    fireEvent.click(screen.getByRole("button", { name: /\[Foco actual\]/ }))
-    expect(screen.getByRole("heading", { name: "[Foco actual]" })).toBeTruthy()
-    // A placeholder entry keeps the paged reader: only a case study reads as one text with its stack.
+    fireEvent.click(screen.getByRole("button", { name: "Foco actual" }))
+    await settle()
+    // Only a case study has a stack.
     expect(screen.queryByRole("list", { name: "Stack" })).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }))
-    expect(screen.getByText("2 de 3")).toBeTruthy()
-
     fireEvent.click(screen.getByRole("button", { name: "Ahora" }))
     expect(screen.getByRole("heading", { name: "Ahora" })).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Universo" }))
     expect(screen.getByRole("button", { name: "Historias" })).toBeTruthy()
   })
 
-  it("opens Proyectos with no case study at all: the place shows an empty list", async () => {
-    await toSky({ projects: [] })
+  it("opens Proyectos with no case study at all: the place says so", async () => {
+    await toSky({ projects: [], visitor: ANON, published: { projects: [] } })
     fireEvent.click(screen.getByRole("button", { name: "Proyectos" }))
     expect(screen.getByRole("heading", { name: "Proyectos" })).toBeTruthy()
-    expect(screen.getByRole("list").querySelectorAll("li")).toHaveLength(0)
+    expect(screen.getByText("Todavía no hay proyectos para mostrar.")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Universo" }))
     expect(screen.getByRole("button", { name: "Proyectos" })).toBeTruthy()
   })
@@ -132,6 +144,7 @@ describe("Journey in the sky", () => {
     fireEvent.click(screen.getByRole("button", { name: "Proyectos" }))
     expect(screen.queryByText("[Nombre del proyecto]")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: /Consola de prueba/ }))
+    await settle()
 
     expect(screen.getByRole("heading", { level: 1, name: "Consola de prueba" })).toBeTruthy()
     expect(screen.getByText("Diseño y desarrollo, 2026")).toBeTruthy()
@@ -156,6 +169,7 @@ describe("Journey in the sky", () => {
     await toSky()
     fireEvent.click(screen.getByRole("button", { name: "Proyectos" }))
     fireEvent.click(screen.getByRole("button", { name: /Consola de prueba/ }))
+    await settle()
     const back = screen.getByRole("button", { name: "Proyectos" })
     const [firstItem] = screen.getAllByRole("button", { name: "Frontend" })
     expect(back.compareDocumentPosition(firstItem!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -168,9 +182,9 @@ describe("Journey in the sky", () => {
 
 describe("Journey analytics", () => {
   it("tracks a facet and an entry by id and index only, never the username", async () => {
-    await toSky({ visitor: APPROVED })
+    await toSky({ visitor: APPROVED, published: { now: [NOW] } })
     fireEvent.click(screen.getByRole("button", { name: "Ahora" }))
-    fireEvent.click(screen.getByRole("button", { name: /\[Foco actual\]/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Foco actual" }))
     expect(track.mock.calls).toEqual([
       ["facet_opened", { facet: "now" }],
       ["entry_opened", { facet: "now", index: 0 }],
@@ -245,12 +259,13 @@ describe("Journey work mode", () => {
     expect(link.dataset.magnetic).toBe("light")
   })
 
-  it("opens Proyectos, reads a case study and walks back out to the sky", () => {
+  it("opens Proyectos, reads a case study and walks back out to the sky", async () => {
     render(<Journey projects={PROJECTS} mode="work" />)
     fireEvent.click(screen.getByRole("button", { name: "Proyectos" }))
     expect(screen.getByRole("heading", { name: "Proyectos" })).toBeTruthy()
     expect(screen.queryByRole("link", { name: "Mi historia" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: /Consola de prueba/ }))
+    await settle()
     expect(screen.getByRole("heading", { level: 1, name: "Consola de prueba" })).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Proyectos" }))
@@ -262,9 +277,10 @@ describe("Journey work mode", () => {
     ])
   })
 
-  it("opens a deep-linked case study straight away; Back goes to the Proyectos list, then to the sky", () => {
+  it("opens a deep-linked case study straight away; Back goes to the Proyectos list, then to the sky", async () => {
     const second = { ...PROJECT, meta: { ...PROJECT.meta, slug: "otra", title: "Otra consola", order: 2 } }
     render(<Journey projects={[PROJECT, second]} mode="work" openProject="otra" />)
+    await settle()
     expect(screen.getByRole("heading", { level: 1, name: "Otra consola" })).toBeTruthy()
     expect(screen.getByRole("region", { name: "Otra consola" }).textContent).toContain("con fuerza")
 
@@ -277,9 +293,10 @@ describe("Journey work mode", () => {
     expect(screen.getByRole("link", { name: "Mi historia" })).toBeTruthy()
   })
 
-  it("heads a case study that has a logo with it, the title still naming the heading, and lists it by its full logo", () => {
+  it("heads a case study that has a logo with it, the title still naming the heading, and lists it by its full logo", async () => {
     const branded = { ...PROJECT, meta: { ...PROJECT.meta, logo: "/projects/consola/logo.svg", mark: "/projects/consola/mark.svg" } }
     render(<Journey projects={[branded]} mode="work" openProject="consola" />)
+    await settle()
     const heading = screen.getByRole("heading", { level: 1, name: "Consola de prueba" })
     expect(heading.querySelector("img")?.getAttribute("src")).toBe("/projects/consola/logo.svg")
 
@@ -288,9 +305,10 @@ describe("Journey work mode", () => {
     expect(row.querySelector("img")?.getAttribute("src")).toBe("/projects/consola/logo.svg")
   })
 
-  it("reports a deep link once, as the two clicks it skipped: Proyectos, then that case study", () => {
+  it("reports a deep link once, as the two clicks it skipped: Proyectos, then that case study", async () => {
     const second = { ...PROJECT, meta: { ...PROJECT.meta, slug: "otra", title: "Otra consola", order: 2 } }
     const { rerender } = render(<Journey projects={[PROJECT, second]} mode="work" openProject="otra" />)
+    await settle()
     const landing = [
       ["facet_opened", { facet: "projects" }],
       ["entry_opened", { facet: "projects", index: 1 }],
@@ -304,6 +322,7 @@ describe("Journey work mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Proyectos" }))
     expect(track.mock.calls).toEqual(landing)
     fireEvent.click(screen.getByRole("button", { name: /Consola de prueba/ }))
+    await settle()
     expect(track.mock.calls).toEqual([...landing, ["entry_opened", { facet: "projects", index: 0 }]])
   })
 
@@ -322,11 +341,11 @@ describe("Journey work mode", () => {
     expect(screen.getByRole("button", { name: "Proyectos" })).toBeTruthy()
   })
 
-  it("opens Proyectos with no case study at all: the place shows an empty list", () => {
-    render(<Journey projects={[]} mode="work" />)
+  it("opens Proyectos with no case study at all: the place says so", () => {
+    render(<Journey projects={[]} published={{ projects: [] }} mode="work" />)
     fireEvent.click(screen.getByRole("button", { name: "Proyectos" }))
     expect(screen.getByRole("heading", { name: "Proyectos" })).toBeTruthy()
-    expect(screen.getByRole("list").querySelectorAll("li")).toHaveLength(0)
+    expect(screen.getByText("Todavía no hay proyectos para mostrar.")).toBeTruthy()
   })
 
   it("keeps the story when no mode is given: behind the portal first, with no Mi historia", () => {

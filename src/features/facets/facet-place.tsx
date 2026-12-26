@@ -8,9 +8,16 @@ import { GRID_X } from "@/shared/ui/grid"
 import { TITLE_LABEL, usePlaceTitle } from "@/shared/ui/place-title"
 import type { Facet, FacetEntry } from "./content"
 
+/** Whether what is listed is all there is: it may still be coming, or have failed to. */
+export type PlaceState = "ready" | "loading" | "failed"
+
 interface FacetPlaceProps {
   facet: Facet
+  entries: readonly FacetEntry[]
+  state?: PlaceState
   onOpenEntry: (index: number) => void
+  /** Asks again for what failed. */
+  onRetry?: () => void
 }
 
 /**
@@ -21,12 +28,18 @@ const TITLE_HERO =
   "bottom-[calc(72px+env(safe-area-inset-bottom))] left-[calc(var(--grid-left)-var(--title-bearing))] text-[clamp(56px,11.1vw,160px)] leading-[0.82] [@media(max-height:520px)]:bottom-[calc(32px+env(safe-area-inset-bottom))] [@media(max-height:520px)]:text-[32px]"
 
 /**
- * The list, between the grid's insets, clear of the label under the way back (76 px down on a desktop width, 64 on a
- * phone). From md it is two columns every row shares: the widest name (a logo, or a title), then the summaries, as wide
+ * What scrolls when a star has more entries than the screen: everything under the label and the way back (76 px down on
+ * a desktop width, 64 on a phone), which it never covers. The first pixels fade, so a row leaves instead of being cut.
+ */
+const SCROLL =
+  "absolute inset-x-0 bottom-0 top-[calc(92px+env(safe-area-inset-top))] overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_1rem)] md:top-[116px] [@media(max-height:520px)]:top-[96px]"
+
+/**
+ * The list, between the grid's insets. From md it is two columns every row shares: the widest name (a logo, or a title), then the summaries, as wide
  * as the longest one or as the room left, so every summary starts at one x. Neither column stretches to the list's
  * width, so a row is only as wide as what it holds.
  */
-const LIST = `absolute ${GRID_X} top-[calc(108px+env(safe-area-inset-top))] m-0 flex list-none flex-col gap-y-1 p-0 md:top-[132px] md:grid md:grid-cols-[max-content_minmax(0,max-content)] [@media(max-height:520px)]:top-[112px]`
+const LIST = `absolute ${GRID_X} top-4 m-0 flex list-none flex-col gap-y-1 p-0 pb-[calc(var(--space-12)+env(safe-area-inset-bottom))] md:grid md:grid-cols-[max-content_minmax(0,max-content)]`
 
 /** A row's part of the list's two columns, passed down from the item to the button to the line that shifts on hover. */
 const COLUMNS = "md:col-span-2 md:grid md:grid-cols-subgrid"
@@ -36,13 +49,16 @@ const COLUMNS = "md:col-span-2 md:grid md:grid-cols-subgrid"
  * place's title: large on arrival, in the facet's pixel face and star color, then the small label under the way back
  * (the same motion as "Recuerdos").
  */
-export function FacetPlace({ facet, onOpenEntry }: FacetPlaceProps) {
+export function FacetPlace({ facet, entries, state = "ready", onOpenEntry, onRetry }: FacetPlaceProps) {
   const reduced = useReducedMotion()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const title = usePlaceTitle(titleRef, { reduced })
   const id = useId()
   return (
     <>
+      {/* The list may fall on a bright cloud of the sky: the void behind its words, gone before the far side,
+          and under everything else in the place. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 animate-in bg-(--scrim) fade-in duration-700 motion-reduce:animate-none md:bg-transparent md:bg-[linear-gradient(to_right,var(--scrim)_30%,transparent_75%)]" />
       <h1
         ref={titleRef}
         data-title={title.mode}
@@ -54,14 +70,45 @@ export function FacetPlace({ facet, onOpenEntry }: FacetPlaceProps) {
         {/* The rise on arrival lives on the word, so it never fights the FLIP on the heading. */}
         <span className="rise-late inline-block">{facet.name}</span>
       </h1>
-      <ol className={LIST}>
-        {facet.entries.map((entry, i) => (
-          <li key={i} className={cn("rise", COLUMNS)} style={{ animationDelay: `${520 + i * 60}ms` }}>
-            <EntryRow entry={entry} id={`${id}-${i}`} onOpen={() => onOpenEntry(i)} />
-          </li>
-        ))}
-      </ol>
+      <div className={SCROLL}>
+        {entries.length > 0 && (
+          <ol className={LIST}>
+            {entries.map((entry, i) => (
+              <li key={entry.slug} className={cn("rise", COLUMNS)} style={{ animationDelay: `${520 + Math.min(i, 8) * 60}ms` }}>
+                <EntryRow entry={entry} id={`${id}-${i}`} onOpen={() => onOpenEntry(i)} />
+              </li>
+            ))}
+            {state === "failed" && (
+              <li className={cn("py-3", COLUMNS)}>
+                <Failed onRetry={onRetry}>Puede faltar algo: no se pudo cargar la lista completa.</Failed>
+              </li>
+            )}
+          </ol>
+        )}
+        {entries.length === 0 && (
+          <div className={`rise-late absolute ${GRID_X} top-4 font-serif text-[length:var(--type-2)] leading-[1.4] text-ink`}>
+            {state === "ready" && <p className="m-0 py-4">{facet.empty}</p>}
+            {state === "loading" && (
+              <p role="status" className="m-0 py-4 text-ink-muted">
+                Cargando…
+              </p>
+            )}
+            {state === "failed" && <Failed onRetry={onRetry}>No se pudo cargar la lista. Revisa tu conexión y vuelve a probar.</Failed>}
+          </div>
+        )}
+      </div>
     </>
+  )
+}
+
+function Failed({ children, onRetry }: { children: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-x-4 font-serif text-[length:var(--type-1)] leading-[1.4] text-ink md:col-span-2">
+      <p className="m-0">{children}</p>
+      <button type="button" onClick={onRetry} data-magnetic="light" className="press min-h-11 underline decoration-signal underline-offset-4">
+        Reintentar
+      </button>
+    </div>
   )
 }
 
@@ -94,7 +141,7 @@ function EntryRow({ entry, id, onOpen }: { entry: FacetEntry; id: string; onOpen
             // eslint-disable-next-line @next/next/no-img-element
             <img src={entry.logo} alt={entry.title} draggable={false} className="block h-6 w-auto max-w-full md:h-7" />
           ) : (
-            <span className="font-serif text-[30px] leading-[1.2] text-ink">
+            <span className="font-serif text-[length:var(--type-3)] leading-[1.2] break-words text-ink md:text-[30px]">
               {entry.mark && (
                 // Decoration only, since the name beside it says the same; its tip dips a hair under the baseline to
                 // sit optically on it.

@@ -8,6 +8,7 @@ import type { Block } from "@/shared/content"
 import { GRID, GRID_ASIDE, GRID_CONTENT } from "@/shared/ui/grid"
 import { TITLE_EASE, TITLE_FADE_IN_MS, TITLE_FADE_OUT_MS } from "@/shared/ui/place-title"
 import { CaseStudy } from "./case-study"
+import { documentOf } from "./document-of"
 
 afterEach(cleanup)
 
@@ -27,7 +28,7 @@ const STACK: readonly StackGroup[] = [
 const SUMMARY = "Una consola para probar."
 
 const show = (logo?: string, summary?: string) =>
-  render(<CaseStudy meta="Diseño y desarrollo, 2026" title="Consola de prueba" summary={summary} logo={logo} stack={STACK} blocks={PROJECT.blocks} />)
+  render(<CaseStudy meta="Diseño y desarrollo, 2026" title="Consola de prueba" summary={summary} logo={logo} stack={STACK} body={documentOf(PROJECT.blocks)} />)
 
 const classesOf = (el: Element | null) => (el?.getAttribute("class") ?? "").split(/\s+/).filter(Boolean)
 const hasAll = (el: Element | null, classes: string) => classes.split(" ").every((c) => classesOf(el).includes(c))
@@ -120,6 +121,32 @@ describe("CaseStudy text", () => {
   it("keeps the panel's width whether or not it has a scrollbar, so the grid never shifts", () => {
     show()
     expect(classesOf(body().closest(`[class~="overflow-y-auto"]`))).toContain("[scrollbar-gutter:stable]")
+  })
+})
+
+describe("CaseStudy written on the site", () => {
+  const BODY = {
+    version: 1 as const,
+    blocks: [{ type: "paragraph" as const, content: [{ text: "Nació de " }, { text: "otra historia", annotation: "n1" }, { text: "." }] }],
+    annotations: { n1: { type: "entry" as const, entryId: "e1" } },
+  }
+  const LINKS = { e1: { id: "e1", facet: "stories" as const, slug: "por-que", title: "Por qué creé esto" } }
+
+  it("opens what a phrase carries in the text, and follows it", () => {
+    const onOpenEntry = vi.fn()
+    render(<CaseStudy meta="m" title="Consola" stack={STACK} body={BODY} links={LINKS} onOpenEntry={onOpenEntry} footer={<p>Final</p>} />)
+    fireEvent.click(screen.getByRole("button", { name: /^otra historia/ }))
+    fireEvent.click(screen.getByRole("link", { name: /Por qué creé esto/ }))
+    expect(onOpenEntry.mock.calls).toEqual([["e1"]])
+    expect(screen.getByText("Final")).toBeTruthy()
+  })
+
+  it("keeps its heading, summary and stack while the text is on its way", () => {
+    render(<CaseStudy meta="m" title="Consola" summary={SUMMARY} stack={STACK} body={null}><p role="status">Cargando…</p></CaseStudy>)
+    expect(screen.getByRole("heading", { level: 1, name: "Consola" })).toBeTruthy()
+    expect(screen.getByRole("heading", { level: 2, name: SUMMARY })).toBeTruthy()
+    expect(within(screen.getByRole("region", { name: "Consola" })).getByRole("status").textContent).toBe("Cargando…")
+    expect(screen.queryByRole("navigation", { name: "Índice" })).toBeNull()
   })
 })
 
@@ -261,7 +288,7 @@ describe("CaseStudy headline", () => {
 
     // The index is drawn in the text's layer, under the bar: a backdrop over its column would hide it.
     it("leaves the index where it holds: from xl, what reaches down to it stops at the text's column", () => {
-      render(<CaseStudy meta="m" title="Consola de prueba" summary={SUMMARY} stack={STACK} blocks={[{ type: "subheading", text: "Uno" }]} />)
+      render(<CaseStudy meta="m" title="Consola de prueba" summary={SUMMARY} stack={STACK} body={documentOf([{ type: "subheading", text: "Uno" }])} />)
       const index = screen.getByRole("navigation", { name: "Índice" })
       expect(hasAll(index, "xl:top-(--case-anchor) xl:col-start-4")).toBe(true)
       // Where the index holds, below --case-top: the compact line's 2rem, then --space-3 (24px).
@@ -384,7 +411,7 @@ describe("CaseStudy index", () => {
   afterEach(() => vi.unstubAllGlobals())
 
   const showSections = () =>
-    render(<CaseStudy meta="Diseño y desarrollo, 2026" title="Consola de prueba" summary={SUMMARY} stack={STACK} blocks={BLOCKS} />)
+    render(<CaseStudy meta="Diseño y desarrollo, 2026" title="Consola de prueba" summary={SUMMARY} stack={STACK} body={documentOf(BLOCKS)} />)
   const index = () => screen.getByRole("navigation", { name: "Índice" })
   const entries = () => within(index()).getAllByRole("link")
   const current = () => entries().filter((a) => a.getAttribute("aria-current") === "location").map((a) => a.textContent)
@@ -416,7 +443,7 @@ describe("CaseStudy index", () => {
     const { rerender } = showSections()
     expect(headings().map((h) => h.id)).toEqual(IDS)
     expect(entries().map((a) => a.getAttribute("href"))).toEqual(IDS.map((id) => `#${id}`))
-    rerender(<CaseStudy meta="Diseño y desarrollo, 2026" title="Consola de prueba" summary={SUMMARY} stack={STACK} blocks={BLOCKS} />)
+    rerender(<CaseStudy meta="Diseño y desarrollo, 2026" title="Consola de prueba" summary={SUMMARY} stack={STACK} body={documentOf(BLOCKS)} />)
     expect(headings().map((h) => h.id)).toEqual(IDS)
     // Focusable from a script only, so a jump can move focus there; never a tab stop.
     for (const h of headings()) expect(h.tabIndex).toBe(-1)
@@ -538,7 +565,7 @@ describe("CaseStudy index", () => {
   })
 
   it("has no index when the text has no sections", () => {
-    render(<CaseStudy meta="m" title="Consola de prueba" stack={STACK} blocks={[{ type: "paragraph", runs: [{ kind: "text", text: "Solo." }] }]} />)
+    render(<CaseStudy meta="m" title="Consola de prueba" stack={STACK} body={documentOf([{ type: "paragraph", runs: [{ kind: "text", text: "Solo." }] }])} />)
     expect(screen.queryByRole("navigation", { name: "Índice" })).toBeNull()
   })
 })

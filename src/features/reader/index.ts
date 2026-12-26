@@ -1,5 +1,2 @@
-export { CaseStudy } from "./case-study"
-export { Reader, READER_PAGES } from "./reader"
-export type { ReaderDetail } from "./reader"
-export { pagesOf } from "./pages"
-export type { ReaderPage } from "./pages"
+// The case study itself is loaded on demand: import it from "./case-study" with a dynamic import.
+export { documentOf } from "./document-of"

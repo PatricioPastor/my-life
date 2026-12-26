@@ -11,19 +11,22 @@ export const WORK_TITLE = "Trabajo"
 export const WORK_DESCRIPTION = "Proyectos de Patricio Pastor: qué construí, cómo y por qué."
 
 /**
- * A page of the public work galaxy: its own title (under the site's name) and description, in the link preview too.
- * Metadata merges shallowly, so the preview is spelled out whole, card included; otherwise it would keep the home's
- * description. The work is the one part of the site open to search engines: it overrides the root layout's
- * noindex and names its canonical URL (`path`, resolved against the layout's metadataBase).
+ * A page with its own title (under the site's name) and description, in the link preview too, at its canonical URL
+ * (`path`, resolved against the layout's metadataBase). Metadata merges shallowly, so the preview is spelled out whole,
+ * card included; otherwise it would keep the home's description. Out of search engines, like the root layout says.
  */
-export function workMetadata(title: string, description: string, path: string): Metadata {
+export function pageMetadata(title: string, description: string, path: string): Metadata {
   const full = `${title} · ${SITE}`
   return {
     title: full,
     description,
     alternates: { canonical: path },
-    robots: { index: true, follow: true },
     openGraph: { title: full, description, type: "website", locale: "es_AR", siteName: SITE, images: [PREVIEW_CARD] },
     twitter: { card: "summary_large_image", title: full, description, images: [PREVIEW_CARD] },
   }
+}
+
+/** A page of the public work galaxy: the one part of the site open to search engines. */
+export function workMetadata(title: string, description: string, path: string): Metadata {
+  return { ...pageMetadata(title, description, path), robots: { index: true, follow: true } }
 }

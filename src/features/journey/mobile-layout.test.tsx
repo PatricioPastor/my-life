@@ -5,7 +5,8 @@ import type { MemoryView } from "@/features/memories"
 import { ContributeButton } from "@/features/memories/ui/contribute-button"
 import { MemoriesPlace } from "@/features/memories/ui/memories-place"
 import { PROJECT } from "@/features/projects/project-fixture"
-import { CaseStudy } from "@/features/reader"
+import { CaseStudy } from "@/features/reader/case-study"
+import { documentOf } from "@/features/reader/document-of"
 import { BAR_LEFT, BAR_RIGHT, BAR_TOP } from "@/shared/lib/top-bar"
 import { BackButton } from "./back-button"
 import { ReplayIntroButton } from "./replay-intro-button"
@@ -65,9 +66,9 @@ describe("safe areas", () => {
   })
 
   it("keeps a facet's title above the home indicator and its list below the status bar", () => {
-    render(<FacetPlace facet={FACETS[0]!} onOpenEntry={() => {}} />)
+    render(<FacetPlace facet={FACETS[0]!} entries={[{ slug: "uno", meta: "", title: "Una historia" }]} onOpenEntry={() => {}} />)
     expect(hasInset(screen.getByRole("heading", { level: 1 }), "bottom")).toBe(true)
-    expect(hasInset(screen.getByRole("list"), "top")).toBe(true)
+    expect(hasInset(screen.getByRole("list").parentElement, "top")).toBe(true)
   })
 
   it("keeps the memories title above the home indicator and the Contribuir control below the status bar", () => {
@@ -138,7 +139,7 @@ describe("one top bar", () => {
 
 describe("facet entries on a phone", () => {
   it("stacks a row in one column on a phone, and lines it up on the list's shared columns from md", () => {
-    render(<FacetPlace facet={FACETS[0]!} onOpenEntry={() => {}} />)
+    render(<FacetPlace facet={FACETS[0]!} entries={[{ slug: "uno", meta: "", title: "Una historia" }]} onOpenEntry={() => {}} />)
     const row = screen.getAllByRole("button")[0]!
     const line = classesOf(row.querySelector(".shift"))
     expect(line.has("max-md:flex-col")).toBe(true)
@@ -149,7 +150,7 @@ describe("facet entries on a phone", () => {
 describe("case study on a phone", () => {
   it("reads in one column on the grid's left axis, with no fixed width that could overflow a 360 px screen", () => {
     const { container } = render(
-      <CaseStudy meta="Diseño y desarrollo, 2026" title="Consola" stack={[{ name: "Frontend", items: [{ name: "Next.js 16", icon: "/tech/nextjs.svg" }] }]} blocks={PROJECT.blocks} />,
+      <CaseStudy meta="Diseño y desarrollo, 2026" title="Consola" stack={[{ name: "Frontend", items: [{ name: "Next.js 16", icon: "/tech/nextjs.svg" }] }]} body={documentOf(PROJECT.blocks)} />,
     )
     const article = screen.getByRole("article")
     expect(classesOf(article).has("flex-col")).toBe(true)
@@ -165,13 +166,15 @@ describe("facet place in a short landscape viewport", () => {
   const short = "[@media(max-height:520px)]"
 
   it("shrinks and lowers the large title, and starts the list below the small label, so none of them overlap", () => {
-    render(<FacetPlace facet={FACETS[0]!} onOpenEntry={() => {}} />)
+    render(<FacetPlace facet={FACETS[0]!} entries={[{ slug: "uno", meta: "", title: "Una historia" }]} onOpenEntry={() => {}} />)
     const title = screen.getByRole("heading", { level: 1 }).className
     expect(title).toContain(`${short}:text-[32px]`)
     expect(title).toContain(`${short}:bottom-[calc(32px+env(safe-area-inset-bottom))]`)
     // The label sits under the bar's row (76 px down on a desktop width); the list keeps clear of it, across the grid.
     const list = screen.getByRole("list").className
-    expect(list).toContain(`${short}:top-[112px]`)
+    // Its area starts at 96 px, and the list 16 px into it.
+    expect(screen.getByRole("list").parentElement!.className).toContain(`${short}:top-[96px]`)
+    expect(list).toContain("top-4")
     expect(list).not.toMatch(/(^|\s)\S*w-\[\d+px\]/)
     expect(screen.getAllByRole("button")[0]!.className).toContain(`${short}:min-h-[56px]`)
   })

@@ -75,6 +75,7 @@ import { CROSS_FADE_MS, CROSS_WARP_MS, Experience } from "./experience"
 import { STORY } from "./story-fixture"
 
 const PROJECTS = [PROJECT]
+const PUBLISHED = { stories: [], writings: [], now: null, projects: [] }
 const fetchSpy = vi.fn()
 
 beforeEach(() => {
@@ -112,7 +113,7 @@ const incognito = () => screen.getByRole("button", { name: "Entrar de incógnito
 
 describe("Experience entry", () => {
   it("opens on the portal with its two ways in: no greeting, no question, no intro", async () => {
-    render(<Experience story={STORY} projects={PROJECTS} />)
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
     await advance(0)
     expect(incognito()).toBeTruthy()
     expect(screen.getByRole("button", { name: "Iniciar sesión" })).toBeTruthy()
@@ -122,16 +123,17 @@ describe("Experience entry", () => {
     }
   })
 
-  it("has the sky loading behind the portal from the start, with the case studies", async () => {
-    render(<Experience story={STORY} projects={PROJECTS} />)
+  it("has the sky loading behind the portal from the start, with what the stars list for anyone", async () => {
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
     await advance(0)
     expect(journey.mounts).toBe(1)
     expect(journey.props?.projects).toEqual(PROJECTS)
+    expect(journey.props?.published).toEqual(PUBLISHED)
     expect(crossed()).toBe(false)
   })
 
   it("goes straight across on one incognito click, in 1.5 s or less, storing nothing and asking the server nothing", async () => {
-    render(<Experience story={STORY} projects={PROJECTS} />)
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
     await advance(0)
     fireEvent.click(incognito())
     expect(track.mock.calls).toEqual([["incognito_entered"]])
@@ -149,7 +151,7 @@ describe("Experience entry", () => {
 
   it.each(["pending", "approved", "rejected"] as const)("takes a %s visitor across without a click", async (status) => {
     auth.visitor = { status, username: "ana" }
-    render(<Experience story={STORY} projects={PROJECTS} />)
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
     await advance(0)
     expect(document.querySelector(".entry-ctas")!.getAttribute("data-shown")).toBe("false")
     await advance(900)
@@ -161,7 +163,7 @@ describe("Experience entry", () => {
 
   it("waits a moment for an unknown session, then shows the CTAs once it turns out anonymous", async () => {
     auth.visitor = { status: "loading" }
-    render(<Experience story={STORY} projects={PROJECTS} />)
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
     await advance(0)
     expect(document.querySelector(".entry-ctas")!.getAttribute("data-shown")).toBe("false")
     act(() => auth.set({ status: "anonymous" }))
@@ -171,7 +173,7 @@ describe("Experience entry", () => {
 
   it("opens the sign-in panel over the portal, and crosses once signed in, whatever the approval", async () => {
     signIn.mockResolvedValue({ ok: true, visitor: { status: "pending", username: "ana" } })
-    render(<Experience story={STORY} projects={PROJECTS} />)
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
     await advance(0)
     fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }))
     expect(screen.getByRole("dialog")).toBeTruthy()
@@ -190,7 +192,7 @@ describe("Experience entry", () => {
   })
 
   it("stays on the portal when the panel is closed without signing in", async () => {
-    render(<Experience story={STORY} projects={PROJECTS} />)
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
     await advance(0)
     fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }))
     fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
@@ -204,7 +206,7 @@ describe("Experience entry", () => {
 describe("Experience intro", () => {
   it("with ?intro plays the phrases first, skippable from the first moment, then shows the portal", async () => {
     window.history.replaceState(null, "", "/?intro")
-    render(<Experience story={STORY} projects={PROJECTS} />)
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
     await advance(0)
     expect(intro()?.getAttribute("data-phase")).toBe("life")
     expect(screen.queryByRole("button", { name: "Entrar de incógnito" })).toBeNull()
@@ -216,7 +218,7 @@ describe("Experience intro", () => {
   })
 
   it("Ver intro in the sky plays the phrases and the story again, then returns to the sky, not the portal", async () => {
-    render(<Experience story={STORY} projects={PROJECTS} />)
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
     await advance(0)
     fireEvent.click(incognito())
     await crossOver()
@@ -242,13 +244,13 @@ describe("Experience intro", () => {
 
   it("remembers nothing about the intro: a later load goes to the portal again", async () => {
     window.history.replaceState(null, "", "/?intro")
-    render(<Experience story={STORY} projects={PROJECTS} />)
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
     await advance(0)
     fireEvent.click(screen.getByRole("button", { name: "Saltar" }))
     await advance(1000)
     cleanup()
     window.history.replaceState(null, "", "/")
-    render(<Experience story={STORY} projects={PROJECTS} />)
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
     await advance(0)
     expect(intro()).toBeNull()
     expect(incognito()).toBeTruthy()

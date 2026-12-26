@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { FACETS, workFacets } from "./content"
+import { FACETS, WORK_FACETS } from "./content"
 import { FacetStars } from "./facet-stars"
 
 afterEach(() => {
@@ -54,7 +54,7 @@ describe("FacetStars with stars turned off", () => {
   function setupWork() {
     const onHover = vi.fn()
     const onOpen = vi.fn()
-    render(<FacetStars facets={workFacets(FACETS)} hovered={null} sky={{ current: null }} onHover={onHover} onOpen={onOpen} />)
+    render(<FacetStars facets={WORK_FACETS} hovered={null} sky={{ current: null }} onHover={onHover} onOpen={onOpen} />)
     return { onHover, onOpen }
   }
 

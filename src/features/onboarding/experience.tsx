@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { SignInPanel, useVisitor, type Visitor } from "@/features/auth"
 import { MagneticCursor } from "@/features/cursor"
 import { PortalEntry, type PortalEntryProps } from "@/features/entry"
-import type { Project } from "@/features/projects"
+import type { Galaxy } from "@/features/facets/load-galaxy"
 import { track } from "@/shared/analytics"
 import type { Story } from "@/shared/content"
 import { Onboarding } from "./onboarding"
@@ -27,17 +27,16 @@ function sessionOf(visitor: Visitor): PortalEntryProps["session"] {
   return visitor.status === "anonymous" ? "none" : "known"
 }
 
-interface ExperienceProps {
+interface ExperienceProps extends Galaxy {
   story: Story
-  /** The case studies behind Proyectos, loaded on the server and passed through to the journey. */
-  projects: readonly Project[]
 }
 
 /**
  * "/": the portal first, the journey (the sky) already loading behind it, and the intro layered above both only when
  * asked for (`?intro`, or "Ver intro" in the sky). Crossing reuses the portal's warp and the sky's zoom.
+ * What the stars list for anyone comes from the server and is passed through to the journey.
  */
-export function Experience({ story, projects }: ExperienceProps) {
+export function Experience({ story, published, projects }: ExperienceProps) {
   const [intro, dispatch, replay] = useOnboarding()
   const { visitor, refresh } = useVisitor()
   const [introGone, setIntroGone] = useState(true)
@@ -84,6 +83,7 @@ export function Experience({ story, projects }: ExperienceProps) {
   return (
     <>
       <LazyJourney
+        published={published}
         projects={projects}
         crossed={crossing === "open"}
         onReady={() => setJourneyReady(true)}

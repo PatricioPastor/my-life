@@ -6,15 +6,16 @@ vi.mock("@/features/work/work-experience", () => ({ WorkExperience: () => null }
 
 import { PROJECT } from "@/features/projects/project-fixture"
 
-const load = vi.fn(() => [PROJECT])
-vi.mock("@/features/projects/load-projects", () => ({ loadProjects: () => load() }))
+const load = vi.fn(async () => ({ published: null, projects: [PROJECT] }))
+vi.mock("@/features/projects/load-work", () => ({ loadWork: () => load() }))
 
 import Page, { metadata } from "./page"
 
 describe("/trabajo page", () => {
-  it("renders the work galaxy with the case studies read on the server, and no deep link", () => {
-    const element = Page() as unknown as { props: { projects: unknown; openProject?: string } }
+  it("renders the work galaxy with the case studies read on the server, and no deep link", async () => {
+    const element = (await Page()) as unknown as { props: { published: unknown; projects: unknown; openProject?: string } }
     expect(element.props.projects).toEqual([PROJECT])
+    expect(element.props.published).toBeNull()
     expect(element.props.openProject).toBeUndefined()
     expect(load).toHaveBeenCalledTimes(1)
   })

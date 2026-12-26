@@ -14,7 +14,8 @@ export function BackButton({ label, hint, onClick }: BackButtonProps) {
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
           <path d="M9 2L4 7l5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
         </svg>
-        <span>{label}</span>
+        {/* The title of an entry can be long: it gives way before the bar's other end does. */}
+        <span className="max-w-[min(28rem,55vw)] truncate">{label}</span>
       </button>
     </div>
   )

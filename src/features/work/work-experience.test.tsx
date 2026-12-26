@@ -31,12 +31,12 @@ describe("WorkExperience", () => {
   })
 
   it("renders the journey in the work mode with the case studies, and never offers the intro replay", () => {
-    render(<WorkExperience projects={PROJECTS} />)
-    expect(journeyProps).toHaveBeenLastCalledWith({ mode: "work", projects: PROJECTS, openProject: undefined })
+    render(<WorkExperience published={null} projects={PROJECTS} />)
+    expect(journeyProps).toHaveBeenLastCalledWith({ mode: "work", published: { projects: null }, projects: PROJECTS, openProject: undefined })
   })
 
   it("passes a deep link through to the journey", () => {
-    render(<WorkExperience projects={PROJECTS} openProject="consola" />)
-    expect(journeyProps).toHaveBeenLastCalledWith({ mode: "work", projects: PROJECTS, openProject: "consola" })
+    render(<WorkExperience published={[]} projects={PROJECTS} openProject="consola" />)
+    expect(journeyProps).toHaveBeenLastCalledWith({ mode: "work", published: { projects: [] }, projects: PROJECTS, openProject: "consola" })
   })
 })

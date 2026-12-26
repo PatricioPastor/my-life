@@ -1,6 +1,6 @@
-import type { Block } from "@/shared/content"
+import type { ContentBlock } from "@/features/content/document"
 
-/** A section of a case study's text: it starts at a subheading. */
+/** A section of a case study's text: it starts at a subheading (a heading of level 2; a level 3 is inside one). */
 export interface Section {
   /** The subheading's id, readable and unique in the text: what the index links to. */
   id: string
@@ -23,16 +23,17 @@ export function slugOf(text: string): string {
  * The text's sections, in order, one per subheading. Each id comes from its title alone, so it is the same on every
  * render and on every visit; a title used again is numbered, and one with nothing to spell is named by its place.
  */
-export function sectionsOf(blocks: readonly Block[]): Section[] {
+export function sectionsOf(blocks: readonly ContentBlock[]): Section[] {
   const used = new Set<string>()
   const sections: Section[] = []
   blocks.forEach((block, i) => {
-    if (block.type !== "subheading") return
-    const base = slugOf(block.text) || `seccion-${sections.length + 1}`
+    if (block.type !== "heading" || block.level !== 2) return
+    const title = block.content.map((run) => run.text).join("")
+    const base = slugOf(title) || `seccion-${sections.length + 1}`
     let id = base
     for (let n = 2; used.has(id); n++) id = `${base}-${n}`
     used.add(id)
-    sections.push({ id, title: block.text, block: i })
+    sections.push({ id, title, block: i })
   })
   return sections
 }

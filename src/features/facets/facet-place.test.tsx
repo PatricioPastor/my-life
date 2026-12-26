@@ -1,9 +1,9 @@
-import { act, cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { STAR_HEX } from "@/shared/lib/palette"
 import { GRID, GRID_X } from "@/shared/ui/grid"
 import { TITLE_EASE, TITLE_FADE_OUT_MS, TITLE_HOLD_MS, TITLE_LABEL, TITLE_SHRINK_MS } from "@/shared/ui/place-title"
-import { FACETS, findFacet, type Facet } from "./content"
+import { FACETS, findFacet, type FacetEntry } from "./content"
 import { FacetPlace } from "./facet-place"
 
 afterEach(() => {
@@ -22,21 +22,20 @@ const stubAnimate = () => {
   return animate
 }
 
-const PROYECTOS: Facet = {
-  ...findFacet("projects", FACETS)!,
-  entries: [
+const PROYECTOS = findFacet("projects", FACETS)!
+const ENTRIES: FacetEntry[] = [
     {
+      slug: "consola",
       meta: "Diseño y desarrollo, 2026",
       title: "Consola",
       summary: "Una consola para vigilar una flota.",
       logo: "/projects/consola/logo.svg",
       mark: "/projects/consola/mark.svg",
     },
-    { meta: "Desarrollo, 2025", title: "Otra consola", mark: "/projects/otra/mark.svg" },
-  ],
-}
+    { slug: "otra", meta: "Desarrollo, 2025", title: "Otra consola", mark: "/projects/otra/mark.svg" },
+]
 
-const show = (facet: Facet = PROYECTOS) => render(<FacetPlace facet={facet} onOpenEntry={() => {}} />)
+const show = (entries: readonly FacetEntry[] = ENTRIES) => render(<FacetPlace facet={PROYECTOS} entries={entries} onOpenEntry={() => {}} />)
 const title = () => screen.getByRole("heading", { level: 1 })
 const classesOf = (el: Element | null) => (el?.getAttribute("class") ?? "").split(/\s+/).filter(Boolean)
 const hasAll = (el: Element | null, classes: string) => classes.split(" ").every((c) => classesOf(el).includes(c))
@@ -199,12 +198,11 @@ describe("FacetPlace rows", () => {
     expect(classesOf(name!).some((c) => c.includes("col-span"))).toBe(false)
   })
 
-  it("keeps a placeholder facet's entries on the same columns, each named by its title", () => {
-    show(FACETS[0]!)
-    const buttons = screen.getAllByRole("button", { name: "[Título de la historia]" })
-    expect(buttons).toHaveLength(3)
-    expect(hasAll(buttons[0]!.querySelector(".shift"), "md:grid md:grid-cols-subgrid")).toBe(true)
-    expect(buttons[0]!.querySelector("img")).toBeNull()
+  it("keeps an entry with neither logo nor summary on the same columns, named by its title", () => {
+    show([{ slug: "uno", meta: "2026", title: "Una historia" }])
+    const button = screen.getByRole("button", { name: "Una historia" })
+    expect(hasAll(button.querySelector(".shift"), "md:grid md:grid-cols-subgrid")).toBe(true)
+    expect(button.querySelector("img")).toBeNull()
   })
 
   it("stacks a row on a phone: the logo over the summary, both on the axis, the row across the column", () => {
@@ -217,6 +215,49 @@ describe("FacetPlace rows", () => {
     expect(follows(name!, summary!)).toBe(true)
     // The gap before the summary is a desktop one: on a phone it starts on the axis, under the logo.
     expect(classesOf(summary!).some((c) => /^(?:max-md:)?-?[pm][xlsre]?-/.test(c))).toBe(false)
+  })
+})
+
+describe("FacetPlace states", () => {
+  const STORIES = findFacet("stories", FACETS)!
+  const place = (props: Partial<Parameters<typeof FacetPlace>[0]>) => {
+    cleanup()
+    render(<FacetPlace facet={STORIES} entries={[]} onOpenEntry={() => {}} {...props} />)
+  }
+
+  it("says so in one line when the star has nothing, and only once it knows", () => {
+    place({})
+    expect(screen.getByText("Todavía no hay historias para leer.")).toBeTruthy()
+    expect(screen.queryByRole("list")).toBeNull()
+    place({ state: "loading" })
+    expect(screen.getByRole("status").textContent).toBe("Cargando…")
+    expect(screen.queryByText(/Todavía no/)).toBeNull()
+  })
+
+  it("says when the list could not be loaded, and asks again", () => {
+    const onRetry = vi.fn()
+    place({ state: "failed", onRetry })
+    expect(screen.getByRole("alert").textContent).toContain("No se pudo cargar la lista")
+    expect(screen.queryByText(/Todavía no/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps what it has when the rest is on its way or failed", () => {
+    const entries = [{ slug: "uno", meta: "", title: "Una historia" }]
+    place({ entries, state: "loading" })
+    expect(screen.getByRole("button", { name: "Una historia" })).toBeTruthy()
+    expect(screen.queryByRole("status")).toBeNull()
+    place({ entries, state: "failed" })
+    expect(screen.getByRole("button", { name: "Una historia" })).toBeTruthy()
+    expect(screen.getByRole("alert").textContent).toContain("Puede faltar algo")
+  })
+
+  it("scrolls a long list inside its own area, clear of the way back", () => {
+    place({ entries: Array.from({ length: 40 }, (_, i) => ({ slug: `e${i}`, meta: "", title: `Entrada ${i}` })) })
+    const scroller = screen.getByRole("list").parentElement
+    expect(hasAll(scroller, "overflow-y-auto overscroll-contain bottom-0")).toBe(true)
+    expect(classesOf(scroller)).not.toContain("inset-0")
   })
 })
 

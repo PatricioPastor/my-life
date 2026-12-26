@@ -26,9 +26,9 @@
 ## Tasks
 
 - [x] **T1** (S1-S4, S7) Data and rules: owner flag and command, schema, migration, document format, repository, server actions, public cache. Route: worker.
-- [ ] **T2** (S3, S4) Editor in the site, with autosave, media upload and marked phrases.
-- [ ] **T3** (S2, S4, S6) Reader: margin and inline modes, links between entries, all four stars fed from the database.
-- [ ] **T4** (S5) Voltaicco import, `/trabajo` from the database.
+- [x] **T2** (S3, S4) Editor in the site, with autosave, media upload and marked phrases.
+- [x] **T3** (S2, S4, S6) Reader: margin and inline modes, links between entries, all four stars fed from the database.
+- [x] **T4** (S5) Voltaicco import, `/trabajo` from the database.
 - [ ] **T5** Verify, review, deliver.
 
 ## Log
@@ -41,3 +41,5 @@
 - **L6 (accepted risks, to state to the user):** a signed media link copied while an entry was readable keeps working after it is restricted; a public read racing a purge can keep a just-restricted entry in the cache for up to an hour. T3 should shorten or remove both where it can.
 - **L7 (T2/T3 split):** T2 owns `src/features/studio/`, the route `/estudio` and media upload; T3 owns `src/features/content/reader/`, media delivery, the stars and `/trabajo` (so T4's page side is T3; its import is T2's side). They share `content/media/delivered.ts` and the props of `EntryReader`. Editor library: Tiptap 3.35.3, loaded only in `/estudio`.
 - **L8 (independent verification of aadabc0):** S1, S4 and S7 met; no non-owner became owner or read a draft or a restricted entry. One defect (S2): a public read racing a restriction stored its old copy after the purge, and time-based revalidation does not bound it (served once after 7 days). This corrects L6. The reader's work closes it; reproduction in `public-content.next-cache.test.ts`. Advisories: publishing an archived entry makes it live with its old visibility; re-approving a rejected owner restores ownership silently.
+- **L9 (T2 and T3 evidence):** integrated: 264 files, 4601 tests, lint, types and build green; `/` and `/trabajo` static, `/estudio` dynamic and 404 to everyone else. A just-restricted entry: text and linked titles gone at once, media within 60 s, list titles about 10 s (worst case, with the second purge lost, one more visit within a day; never the text). Limits: images 10 MB, video 100 MB and 10 min, audio 100 MB and 60 min. Never run against real Neon or Cloudinary, iOS or Android.
+- **L10 (after import):** delete `content/projects/voltaicco.md`, or restricting Voltaicco brings the Markdown version back in public.

@@ -12,6 +12,8 @@ import {
   type JourneyState,
 } from "./journey-machine"
 
+const UNO = { facet: "now", slug: "uno" } as const
+const DOS = { facet: "writings", slug: "dos" } as const
 const s = (patch: Partial<JourneyState>): JourneyState => ({ ...initialJourneyState, ...patch })
 
 describe("journeyReducer", () => {
@@ -19,8 +21,7 @@ describe("journeyReducer", () => {
     expect(initialJourneyState).toEqual({
       screen: "portal",
       facetId: undefined,
-      entryIndex: 0,
-      page: 0,
+      trail: [],
       hoveredFacet: null,
     })
   })
@@ -41,14 +42,25 @@ describe("journeyReducer", () => {
     expect(journeyReducer(portal, { type: "facetOpened", facetId: "now" })).toBe(portal)
   })
 
-  it("opens an entry from the place and resets the page", () => {
-    const next = journeyReducer(s({ screen: "place", facetId: "now", page: 2 }), { type: "entryOpened", index: 1 })
-    expect(next).toMatchObject({ screen: "entry", entryIndex: 1, page: 0 })
+  it("opens an entry from the place", () => {
+    const next = journeyReducer(s({ screen: "place", facetId: "now" }), { type: "entryOpened", entry: UNO })
+    expect(next).toMatchObject({ screen: "entry", facetId: "now", trail: [UNO] })
   })
 
   it("ignores an entry opened outside the place", () => {
     const sky = s({ screen: "sky" })
-    expect(journeyReducer(sky, { type: "entryOpened", index: 1 })).toBe(sky)
+    expect(journeyReducer(sky, { type: "entryOpened", entry: UNO })).toBe(sky)
+    expect(journeyReducer(sky, { type: "linkFollowed", entry: UNO })).toBe(sky)
+  })
+
+  it("follows a link into another star's entry and comes back through each, then to the star it started from", () => {
+    let state = s({ screen: "entry", facetId: "now", trail: [UNO] })
+    state = journeyReducer(state, { type: "linkFollowed", entry: DOS })
+    state = journeyReducer(state, { type: "linkFollowed", entry: UNO })
+    expect(state).toMatchObject({ screen: "entry", facetId: "now", trail: [UNO, DOS, UNO] })
+    state = journeyReducer(journeyReducer(state, { type: "back" }), { type: "back" })
+    expect(state).toMatchObject({ screen: "entry", trail: [UNO] })
+    expect(journeyReducer(state, { type: "back" })).toMatchObject({ screen: "place", facetId: "now", trail: [] })
   })
 
   it("goes back entry to place, then place to sky", () => {
@@ -70,14 +82,6 @@ describe("journeyReducer", () => {
     expect(journeyReducer(portal, { type: "back" })).toBe(portal)
   })
 
-  it("pages forward and back, clamped to the page count", () => {
-    const entry = s({ screen: "entry", page: 1 })
-    expect(journeyReducer(entry, { type: "nextPage", pageCount: 3 }).page).toBe(2)
-    expect(journeyReducer(s({ screen: "entry", page: 2 }), { type: "nextPage", pageCount: 3 }).page).toBe(2)
-    expect(journeyReducer(entry, { type: "prevPage" }).page).toBe(0)
-    expect(journeyReducer(s({ screen: "entry", page: 0 }), { type: "prevPage" }).page).toBe(0)
-  })
-
   it("tracks the hovered facet", () => {
     expect(journeyReducer(s({ screen: "sky" }), { type: "hover", facetId: "now" }).hoveredFacet).toBe("now")
     expect(journeyReducer(s({ hoveredFacet: "now" }), { type: "hover", facetId: null }).hoveredFacet).toBeNull()
@@ -93,25 +97,14 @@ describe("initialJourneyStateFor", () => {
     expect(initialJourneyStateFor("work")).toEqual({ ...initialJourneyState, screen: "sky" })
   })
 
-  it("opens a case study straight away, inside Proyectos, on its first page", () => {
-    expect(initialJourneyStateFor("work", 1)).toEqual({
-      ...initialJourneyState,
-      screen: "entry",
-      facetId: "projects",
-      entryIndex: 1,
-      page: 0,
-    })
-  })
-
-  it("leaves a deep-linked case study for the Proyectos list, then for the sky", () => {
-    const place = journeyReducer(initialJourneyStateFor("work", 0), { type: "back" })
-    expect(place).toMatchObject({ screen: "place", facetId: "projects" })
-    expect(journeyReducer(place, { type: "back" }).screen).toBe("sky")
-  })
-
-  it("never opens a case study in the story, nor one that does not exist", () => {
-    expect(initialJourneyStateFor("story", 0)).toBe(initialJourneyState)
-    expect(initialJourneyStateFor("work", -1).screen).toBe("sky")
+  it("opens the entry an address names straight away, inside its star, in the work and in the story", () => {
+    for (const mode of ["work", "story"] as const) {
+      const state = initialJourneyStateFor(mode, { facetId: "writing", entry: DOS })
+      expect(state).toEqual({ ...initialJourneyState, screen: "entry", facetId: "writing", trail: [DOS] })
+      const place = journeyReducer(state, { type: "back" })
+      expect(place).toMatchObject({ screen: "place", facetId: "writing" })
+      expect(journeyReducer(place, { type: "back" }).screen).toBe("sky")
+    }
   })
 })
 

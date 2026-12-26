@@ -39,7 +39,7 @@ afterEach(() => {
 })
 
 describe("Journey facets", () => {
-  it("hands the stars the same facets on every render while the case studies stay the same", () => {
+  it("hands the stars the same facets on every render", () => {
     render(<Journey projects={PROJECTS} mode="work" />)
     const star = screen.getByRole("button", { name: "Proyectos" })
     fireEvent.mouseEnter(star)
@@ -48,9 +48,10 @@ describe("Journey facets", () => {
     expect(new Set(handed).size).toBe(1)
   })
 
-  it("derives them again when the case studies change", () => {
+  // What a star holds is not the sky's business: its anchors and names are never derived again for it.
+  it("keeps them when what the stars hold changes", () => {
     const { rerender } = render(<Journey projects={PROJECTS} mode="work" />)
-    rerender(<Journey projects={[...PROJECTS]} mode="work" />)
-    expect(new Set(handed).size).toBe(2)
+    rerender(<Journey projects={[...PROJECTS]} published={{ projects: [] }} mode="work" />)
+    expect(new Set(handed).size).toBe(1)
   })
 })

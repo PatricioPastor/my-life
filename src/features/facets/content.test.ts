@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest"
+import type { PublishedSummary } from "@/features/content/entry"
 import { PROJECT } from "@/features/projects/project-fixture"
+import { documentOf } from "@/features/reader"
 import { STAR_HEX } from "@/shared/lib/palette"
-import { FACETS, FACET_ANCHORS, facetAnchors, facetsWithProjects, findFacet, workFacets } from "./content"
+import { contentFacetOf, FACETS, FACET_ANCHORS, facetAnchors, facetIdOf, findFacet, projectEntries, publishedEntries, WORK_FACETS } from "./content"
+
+const summary = (over: Partial<PublishedSummary> = {}): PublishedSummary => ({
+  id: "id-1", facet: "writings", slug: "uno", visibility: "public", title: "Uno", dateLabel: "Diciembre 2026", summary: "Sobre uno.", project: null, minutes: 2, publishedAt: "2026-12-26T10:00:00.000Z", ...over,
+})
+const PUBLISHED_PROJECT = summary({
+  facet: "projects", slug: "consola", title: "Consola del sitio", dateLabel: "",
+  project: { role: "Diseño", period: "2026", stack: [{ name: "Frontend", items: ["React 19", "Cobol"] }], logo: "/projects/consola/logo.svg", mark: null },
+})
 
 describe("facets content", () => {
   it("hangs the four facets in the design's positions", () => {
@@ -22,20 +32,15 @@ describe("facets content", () => {
     ])
   })
 
-  it("gives every facet but Proyectos three placeholder entries; Proyectos is fed from the case studies", () => {
-    for (const f of FACETS) expect(f.entries).toHaveLength(f.id === "projects" ? 0 : 3)
-    expect(FACETS[0].entries[0]).toEqual({ meta: "[Año]", title: "[Título de la historia]" })
+  it("has an honest line for each empty star, with no placeholder and no hint of anything hidden", () => {
+    for (const { empty } of FACETS) {
+      expect(empty).toMatch(/^Todavía no .+\.$/)
+      expect(empty).not.toMatch(/\[|públic|aprobad|cuenta|restring/i)
+    }
   })
 
   it("gives each facet its own ring color", () => {
-    expect(FACETS.map((f) => [f.id, f.color])).toEqual([
-      ["stories", "gold"],
-      ["writing", "clay"],
-      ["projects", "sandy"],
-      ["now", "bronze"],
-    ])
     expect(FACETS.map((f) => STAR_HEX[f.color])).toEqual(["#FFC15E", "#F7B05B", "#F7934C", "#CC5803"])
-    expect(new Set(FACETS.map((f) => f.color)).size).toBe(FACETS.length)
   })
 
   it("hangs the sky anchors with the facet tint indices", () => {
@@ -53,115 +58,84 @@ describe("facets content", () => {
     expect(findFacet(undefined)).toBeUndefined()
   })
 
-  it("finds a facet among the ones given", () => {
-    const facets = facetsWithProjects([PROJECT])
-    expect(findFacet("projects", facets)?.entries).toHaveLength(1)
+  it("pairs each star with its content facet, and back", () => {
+    expect(FACETS.map((f) => contentFacetOf(f.id))).toEqual(["stories", "writings", "projects", "now"])
+    for (const { id } of FACETS) expect(facetIdOf(contentFacetOf(id))).toBe(id)
   })
 })
 
-describe("facetsWithProjects", () => {
-  const second = { ...PROJECT, meta: { ...PROJECT.meta, slug: "otra", title: "Otra consola", role: "Desarrollo", period: "2024–2025", order: 2 } }
-
-  it("feeds Proyectos with one entry per case study, in the order given", () => {
-    const projects = facetsWithProjects([PROJECT, second]).find((f) => f.id === "projects")!
-    expect(projects.entries.map((e) => e.title)).toEqual(["Consola de prueba", "Otra consola"])
+describe("publishedEntries", () => {
+  it("lists them as they come, with the date, the title and the summary, and the id that opens and edits them", () => {
+    expect(publishedEntries([summary(), summary({ id: "id-2", slug: "dos", title: "Dos", summary: "", dateLabel: "" })])).toEqual([
+      { id: "id-1", slug: "uno", meta: "Diciembre 2026", title: "Uno", summary: "Sobre uno." },
+      { id: "id-2", slug: "dos", meta: "", title: "Dos" },
+    ])
   })
+})
 
-  it("reads a project's role and period as the entry meta, its summary, its stack with each mark and its text as the blocks", () => {
-    const [entry] = facetsWithProjects([PROJECT]).find((f) => f.id === "projects")!.entries
-    expect(entry).toEqual({
-      meta: "Diseño y desarrollo, 2026",
-      title: "Consola de prueba",
-      summary: "Una consola de prueba.",
-      stack: [
-        {
-          name: "Frontend",
-          items: [
-            { name: "Next.js 16", icon: "/tech/nextjs.svg" },
-            { name: "React 19", icon: "/tech/react.svg" },
-          ],
-        },
-      ],
-      blocks: PROJECT.blocks,
-    })
-  })
-
-  it("keeps the stack's categories and their technologies in the order the project writes them", () => {
-    const stack = [
-      { name: "Testing", items: ["Vitest"] },
-      { name: "Backend", items: ["Prisma 7", "Neon Postgres"] },
-    ]
-    const [entry] = facetsWithProjects([{ ...PROJECT, meta: { ...PROJECT.meta, stack } }]).find((f) => f.id === "projects")!.entries
-    expect(entry.stack?.map((g) => [g.name, g.items.map((t) => t.name)])).toEqual([
-      ["Testing", ["Vitest"]],
-      ["Backend", ["Prisma 7", "Neon Postgres"]],
+describe("projectEntries", () => {
+  it("reads a published project's role and period as its meta, and its stack with each mark it knows", () => {
+    expect(projectEntries([PUBLISHED_PROJECT], [])).toEqual([
+      {
+        id: "id-1",
+        slug: "consola",
+        meta: "Diseño, 2026",
+        title: "Consola del sitio",
+        summary: "Sobre uno.",
+        stack: [{ name: "Frontend", items: [{ name: "React 19", icon: "/tech/react.svg" }, { name: "Cobol" }] }],
+        logo: "/projects/consola/logo.svg",
+      },
     ])
   })
 
-  it("keeps a stack name the registry does not know, as written, with no mark", () => {
-    const unknown = { ...PROJECT, meta: { ...PROJECT.meta, stack: [{ name: "Legado", items: ["Cobol", "React 19"] }] } }
-    const [entry] = facetsWithProjects([unknown]).find((f) => f.id === "projects")!.entries
-    expect(entry.stack).toEqual([{ name: "Legado", items: [{ name: "Cobol" }, { name: "React 19", icon: "/tech/react.svg" }] }])
-    expect("icon" in entry.stack![0]!.items[0]!).toBe(false)
+  it("reads a Markdown case study the same way, with its text", () => {
+    const branded = { ...PROJECT, meta: { ...PROJECT.meta, mark: "/projects/consola/mark.svg" } }
+    expect(projectEntries([], [branded])).toEqual([
+      {
+        slug: "consola",
+        meta: "Diseño y desarrollo, 2026",
+        title: "Consola de prueba",
+        summary: "Una consola de prueba.",
+        stack: [
+          {
+            name: "Frontend",
+            items: [
+              { name: "Next.js 16", icon: "/tech/nextjs.svg" },
+              { name: "React 19", icon: "/tech/react.svg" },
+            ],
+          },
+        ],
+        mark: "/projects/consola/mark.svg",
+        body: documentOf(PROJECT.blocks),
+      },
+    ])
   })
 
-  it("carries a project's logo and mark, as the site paths it gives", () => {
-    const branded = { ...PROJECT, meta: { ...PROJECT.meta, logo: "/projects/consola/logo.svg", mark: "/projects/consola/mark.svg" } }
-    const [entry] = facetsWithProjects([branded]).find((f) => f.id === "projects")!.entries
-    expect(entry.logo).toBe("/projects/consola/logo.svg")
-    expect(entry.mark).toBe("/projects/consola/mark.svg")
-  })
-
-  it("gives a project with neither no logo and no mark: its name stays text", () => {
-    const [entry] = facetsWithProjects([PROJECT]).find((f) => f.id === "projects")!.entries
-    expect("logo" in entry).toBe(false)
-    expect("mark" in entry).toBe(false)
-  })
-
-  it("leaves the other facets as they are, and every star where it hangs", () => {
-    const facets = facetsWithProjects([PROJECT])
-    expect(facets.filter((f) => f.id !== "projects")).toEqual(FACETS.filter((f) => f.id !== "projects"))
-    expect(facets.map(({ id, name, x, y, color }) => [id, name, x, y, color])).toEqual(
-      FACETS.map(({ id, name, x, y, color }) => [id, name, x, y, color]),
-    )
+  it("falls back to the Markdown only for an address the site has not published", () => {
+    const other = { ...PROJECT, meta: { ...PROJECT.meta, slug: "otra", title: "Otra", order: 2 } }
+    expect(projectEntries([PUBLISHED_PROJECT], [PROJECT, other]).map((e) => e.title)).toEqual(["Consola del sitio", "Otra"])
   })
 })
 
-describe("workFacets", () => {
-  it("keeps Proyectos lit, with its case studies, and turns every other facet off", () => {
-    const facets = workFacets(facetsWithProjects([PROJECT]))
-    expect(facets.map((f) => [f.id, f.off === true])).toEqual([
+describe("WORK_FACETS", () => {
+  it("keeps Proyectos lit and turns every other facet off, where they always hang", () => {
+    expect(WORK_FACETS.map((f) => [f.id, f.off === true])).toEqual([
       ["stories", true],
       ["writing", true],
       ["projects", false],
       ["now", true],
     ])
-    expect(findFacet("projects", facets)?.entries.map((e) => e.title)).toEqual(["Consola de prueba"])
-  })
-
-  it("hangs the off stars where they always hang: it is the same galaxy", () => {
-    expect(workFacets(FACETS).map(({ id, name, x, y, color }) => [id, name, x, y, color])).toEqual(
-      FACETS.map(({ id, name, x, y, color }) => [id, name, x, y, color]),
-    )
-  })
-
-  it("never lights anything in the story: no facet there is off", () => {
+    expect(WORK_FACETS.map(({ id, name, x, y, color }) => [id, name, x, y, color])).toEqual(FACETS.map(({ id, name, x, y, color }) => [id, name, x, y, color]))
     expect(FACETS.some((f) => f.off)).toBe(false)
   })
-})
 
-describe("facetAnchors", () => {
   it("hangs one anchor per facet, and marks the off ones", () => {
-    expect(facetAnchors(workFacets(FACETS))).toEqual([
+    expect(facetAnchors(WORK_FACETS)).toEqual([
       { x: 0.21, y: 0.68, tint: 0, off: true },
       { x: 0.57, y: 0.79, tint: 1, off: true },
       { x: 0.75, y: 0.45, tint: 2 },
       { x: 0.39, y: 0.29, tint: 3, off: true },
     ])
-  })
-
-  it("is what the story hangs: every anchor lit", () => {
     expect(facetAnchors(FACETS)).toStrictEqual(FACET_ANCHORS)
-    expect(FACET_ANCHORS.some((a) => "off" in a)).toBe(false)
   })
 })

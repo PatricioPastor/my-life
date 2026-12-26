@@ -1,3 +1,5 @@
+import type { EntryRef } from "./content-store"
+
 /**
  * `orbWarp` is the portal trip from the sky to the memories space, `memories` where it lands, and `orbReturn`
  * the (faster) trip back to the sky.
@@ -21,40 +23,40 @@ export interface JourneyState {
   facetId: string | undefined
   /** Where the memory orb was when it was opened; the sky dives toward it, like toward a facet star. */
   orbOrigin: SkyPoint | undefined
-  entryIndex: number
-  page: number
+  /**
+   * The entries being read: the one opened from its star's place, then each one a link inside led to. The last is on
+   * screen, and going back uncovers the one before, exactly where it was left. Empty outside `entry`.
+   */
+  trail: readonly EntryRef[]
   hoveredFacet: string | null
 }
 
 export type JourneyEvent =
   | { type: "portalCrossed" }
   | { type: "facetOpened"; facetId: string }
-  | { type: "entryOpened"; index: number }
+  | { type: "entryOpened"; entry: EntryRef }
+  | { type: "linkFollowed"; entry: EntryRef }
   | ({ type: "orbOpened" } & SkyPoint)
   | { type: "orbArrived" }
   | { type: "orbReturned" }
   | { type: "back" }
-  | { type: "nextPage"; pageCount: number }
-  | { type: "prevPage" }
   | { type: "hover"; facetId: string | null }
 
 export const initialJourneyState: JourneyState = {
   screen: "portal",
   facetId: undefined,
   orbOrigin: undefined,
-  entryIndex: 0,
-  page: 0,
+  trail: [],
   hoveredFacet: null,
 }
 
 /**
- * Where a journey starts. The story waits behind the portal. The work opens on the sky, or, for a deep link, straight on that
- * case study inside Proyectos, so Back walks out through the list to the sky. A negative index means no case study.
+ * Where a journey starts. The story waits behind the portal, the work on the sky. An address that names an entry opens
+ * straight on it, inside its star, so Back walks out through the list to the sky.
  */
-export function initialJourneyStateFor(mode: JourneyMode, entryIndex?: number): JourneyState {
-  if (mode === "story") return initialJourneyState
-  if (entryIndex === undefined || entryIndex < 0) return { ...initialJourneyState, screen: "sky" }
-  return { ...initialJourneyState, screen: "entry", facetId: "projects", entryIndex, page: 0 }
+export function initialJourneyStateFor(mode: JourneyMode, open?: { facetId: string; entry: EntryRef }): JourneyState {
+  if (open) return { ...initialJourneyState, screen: "entry", facetId: open.facetId, trail: [open.entry] }
+  return mode === "story" ? initialJourneyState : { ...initialJourneyState, screen: "sky" }
 }
 
 export function journeyReducer(state: JourneyState, event: JourneyEvent): JourneyState {
@@ -74,17 +76,17 @@ export function journeyReducer(state: JourneyState, event: JourneyEvent): Journe
     case "orbReturned":
       return state.screen === "orbReturn" ? { ...state, screen: "sky" } : state
     case "entryOpened":
-      return state.screen === "place" ? { ...state, screen: "entry", entryIndex: event.index, page: 0 } : state
+      return state.screen === "place" ? { ...state, screen: "entry", trail: [event.entry] } : state
+    case "linkFollowed":
+      return state.screen === "entry" ? { ...state, trail: [...state.trail, event.entry] } : state
     case "back":
-      if (state.screen === "entry") return { ...state, screen: "place" }
+      if (state.screen === "entry") {
+        return state.trail.length > 1 ? { ...state, trail: state.trail.slice(0, -1) } : { ...state, screen: "place", trail: [] }
+      }
       // The memories space leaves through the portal; a facet's place goes straight back to the sky.
       if (state.screen === "memories") return { ...state, screen: "orbReturn" }
       if (state.screen === "place") return { ...state, screen: "sky" }
       return state
-    case "nextPage":
-      return { ...state, page: Math.min(event.pageCount - 1, state.page + 1) }
-    case "prevPage":
-      return { ...state, page: Math.max(0, state.page - 1) }
     case "hover":
       return { ...state, hoveredFacet: event.facetId }
   }

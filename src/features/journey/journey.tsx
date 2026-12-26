@@ -1,29 +1,36 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import {
+  contentFacetOf,
   FACETS,
   FacetPlace,
   FacetStars,
   facetAnchors,
-  facetsWithProjects,
+  facetIdOf,
   findFacet,
-  workFacets,
+  projectEntries,
+  publishedEntries,
+  WORK_FACETS,
   type FacetEntry,
 } from "@/features/facets"
 import { SignInPanel, signOut, type SignInSource, type Visitor } from "@/features/auth"
+import type { ContentFacet, PublishedSummary } from "@/features/content/entry"
+import { hush } from "@/features/content/reader/now-playing"
 import { ContextPanel, MagneticCursor, type CursorTarget } from "@/features/cursor"
 import { MemoriesSpace } from "@/features/memories"
 import { useReducedMotion } from "@/features/onboarding/reader/use-reduced-motion"
 import { ORB_CURSOR_ID, ORB_PORTAL, Orb } from "@/features/orb"
 import { AsciiTunnel } from "@/features/portal/ascii-tunnel"
 import type { Project } from "@/features/projects"
-import { CaseStudy, READER_PAGES, Reader, pagesOf } from "@/features/reader"
 import { HalftoneSky, resolveSkyParams, type HalftoneSkyHandle, type SkyPresetName } from "@/features/sky"
 import { track } from "@/shared/analytics"
 import { AccessNotice } from "./access-notice"
 import { AccountControl } from "./account-control"
 import { BackButton } from "./back-button"
+import { createContentStore, entryKey, type EntryRef, type Reader } from "./content-store"
+import { EntryLayer, preloadReader } from "./entry-layer"
+import { OwnerLink } from "./owner-link"
 import { ReplayIntroButton } from "./replay-intro-button"
 import { StoryLink } from "./story-link"
 import {
@@ -55,6 +62,11 @@ const FACET_IDS = FACETS.map((f) => f.id)
 const SHADOW = "[text-shadow:0_1px_10px_rgba(0,0,0,0.9)]"
 
 const ANONYMOUS: Visitor = { status: "anonymous" }
+const NOTHING_PUBLISHED = {}
+
+/** Whose content it is: only an approved account is anybody. Undefined while the session is unknown. */
+const readerOf = (visitor: Visitor): Reader =>
+  visitor.status === "loading" ? undefined : visitor.status === "approved" ? visitor.username : null
 
 interface JourneyProps {
   preset?: SkyPresetName
@@ -66,10 +78,17 @@ interface JourneyProps {
   mode?: JourneyMode
   /** Plays the onboarding again over this journey. The control only shows when given, and never in the work. */
   onReplayIntro?: () => void
-  /** The case studies behind Proyectos, loaded on the server. */
+  /**
+   * The public entries of each star, without their text, from the server: null (or absent) for one it could not read,
+   * which is then asked for when its star is opened. What only some may read is never here.
+   */
+  published?: Partial<Record<ContentFacet, readonly PublishedSummary[] | null>>
+  /** The Markdown case studies behind Proyectos, for the addresses nothing published has. */
   projects: readonly Project[]
   /** Work only: the slug of a case study to open straight away (a deep link). An unknown one opens the sky. */
   openProject?: string
+  /** Story only: the entry its address names, opened straight away, with no portal. */
+  openEntry?: EntryRef
   /** Story only: the visitor went through the portal; the sky eases out of its zoom and comes alive. */
   crossed?: boolean
   /**
@@ -87,16 +106,22 @@ export function Journey({
   preset = "ember",
   mode = "story",
   onReplayIntro,
+  published = NOTHING_PUBLISHED,
   projects,
   openProject,
+  openEntry,
   crossed = false,
   onReady,
   visitor = ANONYMOUS,
   refreshVisitor,
 }: JourneyProps) {
   const work = mode === "work"
-  // Where the journey lands: behind the portal, the sky, or (a deep link) straight on one case study.
-  const [landing] = useState(() => initialJourneyStateFor(mode, projects.findIndex((p) => p.meta.slug === openProject)))
+  // Where the journey lands: behind the portal, the sky, or (an entry's own address) straight on it.
+  const [landing] = useState(() => {
+    if (!work) return initialJourneyStateFor(mode, openEntry && { facetId: facetIdOf(openEntry.facet), entry: openEntry })
+    const known = projectEntries(published.projects ?? [], projects).some((p) => p.slug === openProject)
+    return initialJourneyStateFor(mode, openProject && known ? { facetId: "projects", entry: { facet: "projects", slug: openProject } } : undefined)
+  })
   const [journey, dispatch] = useReducer(journeyReducer, landing)
   // The sign-in panel, and where it was opened from; null while closed.
   const [panel, setPanel] = useState<SignInSource | null>(null)
@@ -126,13 +151,45 @@ export function Journey({
   )
   const keepOut = useCallback((width: number, height: number) => skyKeepOut(width, height, planet), [planet])
   const { screen } = journey
-  // Derived once per set of case studies, not on every render, so the stars and the place keep the same facets.
-  const facets = useMemo(() => {
-    const fed = facetsWithProjects(projects)
-    return work ? workFacets(fed) : fed
-  }, [projects, work])
+  // The stars never change with what they hold: the sky and their names are drawn once.
+  const facets = work ? WORK_FACETS : FACETS
   const anchors = useMemo(() => facetAnchors(facets), [facets])
   const facet = findFacet(journey.facetId, facets)
+
+  // What this visitor was given while here. A star asks when it is opened, never while the portal or the sky runs.
+  const reader = readerOf(visitor)
+  const [store] = useState(createContentStore)
+  const readContent = () => store.read(reader)
+  const content = useSyncExternalStore(store.subscribe, readContent, readContent)
+  /** What a star lists for this visitor: what they were given, or else what came with the page. */
+  const listOf = (of: ContentFacet): FacetEntry[] => {
+    const summaries = content.lists[of]?.entries ?? published[of] ?? []
+    return of === "projects" ? projectEntries(summaries, projects) : publishedEntries(summaries)
+  }
+  const listed = (ref: EntryRef) => listOf(ref.facet).find((e) => e.slug === ref.slug)
+  const loaded = (ref: EntryRef) => {
+    const state = content.entries[entryKey(ref)]
+    return state?.state === "ready" ? state.entry : undefined
+  }
+
+  const place = facet && contentFacetOf(facet.id)
+  const opened = screen === "place" ? place : undefined
+  // The page has every public entry. An approved visitor may have more, and a star the page could not read, anything.
+  const asks = opened !== undefined && (typeof reader === "string" || !published[opened])
+  useEffect(() => {
+    if (opened) preloadReader(opened === "projects")
+    if (opened && asks) void store.askList(reader, opened)
+  }, [opened, asks, reader, store])
+
+  const reading = journey.trail.at(-1)
+  const readingFacet = reading?.facet
+  const readingSlug = reading?.slug
+  // A Markdown case study came whole with the page.
+  const complete = reading !== undefined && listed(reading)?.body !== undefined
+  useEffect(() => {
+    if (readingFacet && readingSlug && !complete) void store.askEntry(reader, { facet: readingFacet, slug: readingSlug })
+  }, [readingFacet, readingSlug, complete, reader, store])
+
   // Async answers (a session read) act only if the visitor is still where they asked from.
   const screenRef = useRef(screen)
   useEffect(() => {
@@ -168,11 +225,16 @@ export function Journey({
 
   // A deep link lands on a case study without the two clicks that report one, so it reports them itself, the same way,
   // once per landing; later visits to an entry are clicks and report themselves.
+  const [landed] = useState(() => {
+    const entry = landing.trail[0]
+    return entry && { facet: facetIdOf(entry.facet), index: listOf(entry.facet).findIndex((e) => e.slug === entry.slug) }
+  })
   useEffect(() => {
-    if (landing.screen !== "entry" || landing.facetId !== "projects") return
-    track("facet_opened", { facet: landing.facetId })
-    track("entry_opened", { facet: landing.facetId, index: landing.entryIndex })
-  }, [landing])
+    if (!landed) return
+    track("facet_opened", { facet: landed.facet })
+    // Not in the public list: opened by someone who may, and nothing of it is measured.
+    if (landed.index >= 0) track("entry_opened", landed)
+  }, [landed])
 
   // Crossed: the sky eases out of its zoom, with a ripple from the middle, where the portal was.
   useEffect(() => {
@@ -278,11 +340,28 @@ export function Journey({
   const orbShown = !work && (screen === "sky" || screen === "orbWarp" || screen === "memories" || screen === "orbReturn")
   const tunnelUp = screen === "orbWarp" || (screen === "orbReturn" && !reduced)
   const tunnelBack = screen === "orbReturn" || portalLinger === "back"
-  const shown = facet ?? facets[0]
-  // Undefined only while a facet with no entries is open (Proyectos with no case study); then no entry can be.
-  const entry: FacetEntry | undefined = shown.entries[journey.entryIndex] ?? shown.entries[0]
-  const pages = entry?.blocks ? pagesOf(entry.blocks) : undefined
-  const pageCount = pages?.length ?? READER_PAGES.length
+  const isOwner = visitor.status === "approved" && visitor.isOwner === true
+
+  const back = () => {
+    hush()
+    dispatch({ type: "back" })
+  }
+  const follow = (entry: EntryRef) => {
+    hush()
+    const index = listOf(entry.facet).findIndex((e) => e.slug === entry.slug)
+    if (index >= 0) track("entry_opened", { facet: facetIdOf(entry.facet), index })
+    dispatch({ type: "linkFollowed", entry })
+  }
+
+  const entries = opened ? listOf(opened) : []
+  const list = opened && content.lists[opened]
+  // Someone with an account is told that something may be missing; anyone else has all that the page has.
+  const failed = list?.state === "failed" && (entries.length === 0 || typeof reader === "string")
+  const placeState = failed ? "failed" : list?.state === "loading" || (asks && !list) ? "loading" : "ready"
+  // Reading: the way back leads to the entry the link was in, or to the star.
+  const from = journey.trail.at(-2)
+  const fromTitle = from && (listed(from)?.title ?? loaded(from)?.title)
+  const editing = reading && (listed(reading)?.id ?? loaded(reading)?.id)
 
   return (
     <main
@@ -355,48 +434,46 @@ export function Journey({
       )}
 
       {screen === "place" && facet && (
-        <div className="absolute inset-0">
+        <div className="absolute inset-0 isolate">
           <BackButton label="Universo" hint="Volver al universo" onClick={() => dispatch({ type: "back" })} />
+          {isOwner && <OwnerLink href="/estudio">Escribir</OwnerLink>}
           <FacetPlace
             facet={facet}
+            entries={entries}
+            state={placeState}
+            onRetry={() => void store.askList(reader, contentFacetOf(facet.id))}
             onOpenEntry={(index) => {
               track("entry_opened", { facet: facet.id, index })
-              dispatch({ type: "entryOpened", index })
+              dispatch({ type: "entryOpened", entry: { facet: contentFacetOf(facet.id), slug: entries[index]!.slug } })
             }}
           />
         </div>
       )}
 
-      {screen === "entry" && facet && entry && (
+      {screen === "entry" && facet && (
         <div className="absolute inset-0">
-          {/* Lifted over the case study's panel, which spans the screen and scrolls its text under the way back on a
-              phone; first in the DOM, so it stays first in the tab order. */}
+          {/* Lifted over the entry's panel, which spans the screen and scrolls its text under the way back; first in the
+              DOM, so it stays first in the tab order. */}
           <div className="relative z-10">
-            <BackButton label={facet.name} hint={`Volver a ${facet.name}`} onClick={() => dispatch({ type: "back" })} />
+            {from ? (
+              <BackButton label={fromTitle ?? "Volver"} hint="Volver a donde estabas" onClick={back} />
+            ) : (
+              <BackButton label={facet.name} hint={`Volver a ${facet.name}`} onClick={back} />
+            )}
+            {isOwner && editing && <OwnerLink href={`/estudio/${editing}`}>Editar</OwnerLink>}
           </div>
-          {/* A case study reads as one text with its stack beside it; the placeholder entries keep the paged reader. */}
-          {facet.id === "projects" ? (
-            <CaseStudy
-              meta={entry.meta}
-              title={entry.title}
-              summary={entry.summary}
-              logo={entry.logo}
-              stack={entry.stack ?? []}
-              blocks={entry.blocks ?? []}
+          {/* The entries a link was followed from stay as they were left, under the one on screen. */}
+          {journey.trail.map((entry, i) => (
+            <EntryLayer
+              key={`${i} ${entryKey(entry)}`}
+              entry={entry}
+              listed={listed(entry)}
+              state={content.entries[entryKey(entry)]}
+              covered={i < journey.trail.length - 1}
+              onFollow={follow}
+              onRetry={() => void store.askEntry(reader, entry)}
             />
-          ) : (
-            <div className="pointer-events-none absolute inset-0 flex justify-center overflow-y-auto overscroll-contain px-6 [@media(max-height:520px)]:pt-[76px]">
-              <Reader
-                meta={entry.meta}
-                title={entry.title}
-                logo={entry.logo}
-                pages={pages}
-                page={journey.page}
-                onPrev={() => dispatch({ type: "prevPage" })}
-                onNext={() => dispatch({ type: "nextPage", pageCount })}
-              />
-            </div>
-          )}
+          ))}
         </div>
       )}
 

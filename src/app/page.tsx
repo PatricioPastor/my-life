@@ -1,14 +1,13 @@
 import { Experience } from "@/features/onboarding"
-import { loadProjects } from "@/features/projects/load-projects"
+import { loadGalaxy } from "@/features/facets/load-galaxy"
 import { loadStory } from "@/shared/content/load-story"
 
-// The story and the case studies are read and parsed on the server: at build time, and again when a Server Action
-// re-renders "/" (the files ship with the function through next.config.ts). A malformed file fails the build with the
-// parser's message. Both reach the client as plain props.
+// Everything here is read on the server, at build time and again when what the public sees changes (or a Server Action
+// re-renders "/"; the Markdown ships with the function through next.config.ts). A malformed file fails the build with the
+// parser's message. The page stays static: it holds the titles of the public entries, and nothing of the restricted ones.
 const INTRO_STORY = "content/intro/por-que-cree-esto.md"
 
-export default function Home() {
+export default async function Home() {
   const story = loadStory(INTRO_STORY)
-  const projects = loadProjects()
-  return <Experience story={story} projects={projects} />
+  return <Experience story={story} {...(await loadGalaxy())} />
 }
