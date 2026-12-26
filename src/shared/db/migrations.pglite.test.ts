@@ -328,6 +328,45 @@ describe("the auth tables, as each role", () => {
     expect(await usersCount()).toBe(before)
   })
 
+  it("refuses auth_user any write of is_owner, on insert or update, lets it read the flag, and a new account is not the owner", async () => {
+    for (const value of ["true", "false"]) {
+      const insert = await asRole("auth_user", (tx) =>
+        tx.query(`INSERT INTO users (id, name, email, username, is_owner, created_at, updated_at)
+          VALUES ('u-eve', 'eve', 'eve@users.invalid', 'eve', ${value}, now(), now())`),
+      )
+      expect(insert, value).toMatchObject({ ok: false, error: { code: "42501" } })
+    }
+    const update = await asRole("auth_user", (tx) => tx.query(`UPDATE users SET is_owner = true`))
+    expect(update).toMatchObject({ ok: false, error: { code: "42501" } })
+    const read = await asRole("auth_user", async (tx) => {
+      await tx.query(signUpUser("frank"))
+      return (await tx.query(`SELECT is_owner FROM users WHERE username = 'frank'`)).rows
+    })
+    expect(read).toEqual({ ok: true, value: [{ is_owner: false }] })
+  })
+
+  it("keeps the insert policy as a second guard: even with the grant, auth_user cannot insert an owner", async () => {
+    let outcome: unknown
+    await db.transaction(async (tx) => {
+      await tx.exec(`GRANT INSERT ("is_owner") ON users TO auth_user; SET LOCAL ROLE auth_user`)
+      outcome = await tx
+        .query(`INSERT INTO users (id, name, email, username, is_owner, created_at, updated_at)
+          VALUES ('u-eve', 'eve', 'eve@users.invalid', 'eve', true, now(), now())`)
+        .catch((error: Failure) => error.message)
+      await tx.rollback()
+    })
+    expect(outcome).toContain("row-level security")
+  })
+
+  it("holds one owner at most, whoever writes", async () => {
+    await db.exec(`${signUpUser("ana")}; ${signUpUser("bea")}; UPDATE users SET is_owner = true WHERE username = 'ana'`)
+    try {
+      await expect(db.exec(`UPDATE users SET is_owner = true WHERE username = 'bea'`)).rejects.toThrow(/users_single_owner_key/)
+    } finally {
+      await db.exec(`DELETE FROM users WHERE username IN ('ana', 'bea')`)
+    }
+  })
+
   it("refuses auth_user changing a username, name or email, deleting a user or touching a memory", async () => {
     for (const statement of [
       `UPDATE users SET username = 'x'`,
@@ -338,6 +377,9 @@ describe("the auth tables, as each role", () => {
       `DELETE FROM accounts`,
       `SELECT 1 FROM memories LIMIT 1`,
       `SELECT 1 FROM memory_views LIMIT 1`,
+      `SELECT 1 FROM content_entries LIMIT 1`,
+      `SELECT 1 FROM content_drafts LIMIT 1`,
+      `SELECT 1 FROM content_assets LIMIT 1`,
     ]) {
       expect(await asRole("auth_user", (tx) => tx.query(statement)), statement).toMatchObject({ ok: false, error: { code: "42501" } })
     }

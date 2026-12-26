@@ -39,6 +39,8 @@ export function getAuth(env: Record<string, string | undefined> = process.env): 
 export interface SessionAccount {
   username: string
   approval: string
+  /** Present, and true, only for the owner's account. */
+  isOwner?: boolean
 }
 
 /**
@@ -51,6 +53,7 @@ export async function readSessionAccount(requestHeaders: Headers): Promise<Sessi
   // No renewal here: a renewed cookie could not reach the browser from this read. The client's own read renews it.
   const session = await auth.api.getSession({ headers: requestHeaders, query: { disableCookieCache: true, disableRefresh: true } })
   if (!session) return null
-  const { username, approval } = session.user as { username?: unknown; approval?: unknown }
-  return typeof username === "string" && typeof approval === "string" ? { username, approval } : null
+  const { username, approval, isOwner } = session.user as { username?: unknown; approval?: unknown; isOwner?: unknown }
+  if (typeof username !== "string" || typeof approval !== "string") return null
+  return { username, approval, ...(isOwner === true && { isOwner }) }
 }

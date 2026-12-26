@@ -25,7 +25,7 @@
 
 ## Tasks
 
-- [ ] **T1** (S1-S4, S7) Data and rules: owner flag and command, schema, migration, document format, repository, server actions, public cache. Route: worker.
+- [x] **T1** (S1-S4, S7) Data and rules: owner flag and command, schema, migration, document format, repository, server actions, public cache. Route: worker.
 - [ ] **T2** (S3, S4) Editor in the site, with autosave, media upload and marked phrases.
 - [ ] **T3** (S2, S4, S6) Reader: margin and inline modes, links between entries, all four stars fed from the database.
 - [ ] **T4** (S5) Voltaicco import, `/trabajo` from the database.
@@ -36,3 +36,6 @@
 - **L1 (2026-12-26, user):** "Y yo quiero poder autenticar con mi cuenta y poder comenzar a desarrollar mis: Historias, Escritos, Proyectos, Ahora"
 - **L2 (2026-12-26, user choices):** visibility "Elegís en cada entrada"; content "Texto, Imagenes, Videos y Audios. Idealmente, por ejemplo, en los escrtos, si quisiera marcar una frase y agregar un audio contextual, imagenes o relacionarlo ocn otra historia, escrito o lo que sea, seria increible"; projects "Sí, todo desde el sitio"; design "Margen vivo, y sobre la página en celular".
 - **L3 (2026-12-26, user choice):** editor header "Se aparta" (option 2 of `design/editor-escritos/04-encabezados.html`, on branch `feat/fast-start`): one 49 px line with saved state, "Leer", visibility and "Publicar"; it slides away while writing, leaving a status dot, and returns on scroll up, pointer movement near the top or Tab focus. A failed save must bring it back. On touch it returns on scroll up.
+- **L4 (T1 evidence):** 221 files, 4120 tests, lint and types green; `next build` passes in a copy with real modules (Turbopack refuses the worktree's symlinked ones), with `/` and `/trabajo` static. Drafts live in `content_drafts`, owner-only by policy; `revision` is on the draft so readers cannot tell an entry is being edited; assets are always `authenticated` deliveries. The public API is what `src/features/content/index.ts`, `actions.ts` and `public-content.ts` export.
+- **L5 (production, needs approval):** apply both migrations before deploying (sign-in reads `is_owner`), deploy, then `pnpm accounts:make-owner <username>`.
+- **L6 (accepted risks, to state to the user):** a signed media link copied while an entry was readable keeps working after it is restricted; a public read racing a purge can keep a just-restricted entry in the cache for up to an hour. T3 should shorten or remove both where it can.

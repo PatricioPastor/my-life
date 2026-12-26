@@ -67,4 +67,18 @@ describe("readSessionAccount", () => {
     expect(built.getSession.mock.calls[0][0].query).toEqual({ disableCookieCache: true, disableRefresh: true })
     vi.unstubAllEnvs()
   })
+
+  it.each([
+    [true, true],
+    [false, undefined],
+    ["true", undefined],
+    [undefined, undefined],
+  ])("reads isOwner %j as %j: only the boolean true makes an owner", async (isOwner, expected) => {
+    vi.stubEnv("AUTH_DATABASE_URL", OK.AUTH_DATABASE_URL)
+    vi.stubEnv("BETTER_AUTH_SECRET", OK.BETTER_AUTH_SECRET)
+    built.getSession.mockResolvedValue({ user: { username: "ana", approval: "approved", isOwner } })
+    const { readSessionAccount } = await import("./server")
+    expect((await readSessionAccount(new Headers()))?.isOwner).toBe(expected)
+    vi.unstubAllEnvs()
+  })
 })

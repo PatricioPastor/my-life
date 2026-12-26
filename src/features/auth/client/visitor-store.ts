@@ -6,7 +6,8 @@ const AUTH_BASE = "/api/auth"
 export type Visitor =
   | { status: "loading" }
   | { status: "anonymous" }
-  | { status: "pending" | "approved" | "rejected"; username: string }
+  /** `isOwner` is only ever set, to true, on the owner's approved account. It shows tools; the server decides again. */
+  | { status: "pending" | "approved" | "rejected"; username: string; isOwner?: boolean }
 
 export type AuthError = "invalid_credentials" | "username_taken" | "invalid_username" | "weak_password" | "rate_limited" | "unavailable"
 export type AuthResult = { ok: true; visitor: Visitor } | { ok: false; error: AuthError }
@@ -30,10 +31,10 @@ function publish(visitor: Visitor): Visitor {
 /** A Better Auth user (from a session or a sign-in/up answer) as a Visitor. An unknown approval grants nothing. */
 function visitorFrom(user: unknown): Visitor {
   if (!user || typeof user !== "object") return ANONYMOUS
-  const { username, approval } = user as { username?: unknown; approval?: unknown }
+  const { username, approval, isOwner } = user as { username?: unknown; approval?: unknown; isOwner?: unknown }
   if (typeof username !== "string" || !username) return ANONYMOUS
   const status = approval === "approved" || approval === "rejected" ? approval : "pending"
-  return { status, username }
+  return status === "approved" && isOwner === true ? { status, username, isOwner } : { status, username }
 }
 
 async function readJson(response: Response): Promise<unknown> {

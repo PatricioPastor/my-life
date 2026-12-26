@@ -15,7 +15,8 @@
     "accounts:list": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/accounts/cli.ts list",
     "accounts:approve": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/accounts/cli.ts approve",
     "accounts:reject": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/accounts/cli.ts reject",
-    "accounts:reset-password": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/accounts/cli.ts reset-password"
+    "accounts:reset-password": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/accounts/cli.ts reset-password",
+    "accounts:make-owner": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/accounts/cli.ts make-owner"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",

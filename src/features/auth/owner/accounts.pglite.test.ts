@@ -132,8 +132,72 @@ describe("accounts:reset-password", () => {
   })
 })
 
+describe("accounts:make-owner", () => {
+  const owners = async () => (await db.query<{ username: string }>(`SELECT username FROM users WHERE is_owner ORDER BY username`)).rows.map((r) => r.username)
+
+  it("makes an approved account the owner, says there was none, and keeps its sessions", async () => {
+    const { code, out, err } = await run("make-owner", "@Old.Approved")
+    expect({ code, err }).toEqual({ code: 0, err: "" })
+    expect(out).toBe("Current owner: none.\nold.approved is now the owner.")
+    expect(await owners()).toEqual(["old.approved"])
+    expect((await snapshot()).find((r) => r.username === "old.approved")).toMatchObject({ approval: "approved", sessions: 1 })
+  })
+
+  it.each([["newer_pending", "pending"], ["gone", "rejected"]])("refuses %s, which is %s, and changes nothing", async (username, approval) => {
+    const { code, out, err } = await run("make-owner", username)
+    expect(code).toBe(1)
+    expect(out).toBe("Current owner: none.")
+    expect(err).toBe(`${username} is ${approval}: only an approved account can be the owner. Nothing changed.`)
+    expect(await owners()).toEqual([])
+  })
+
+  it("refuses an unknown username and changes nothing", async () => {
+    const { code, err } = await run("make-owner", "nobody")
+    expect(code).toBe(1)
+    expect(err).toBe('No account "nobody". Nothing changed.')
+    expect(await owners()).toEqual([])
+  })
+
+  describe("when there is an owner already", () => {
+    beforeEach(async () => {
+      await db.exec(`UPDATE users SET is_owner = true WHERE username = 'old.approved'; UPDATE users SET approval = 'approved' WHERE username = 'older_pending'`)
+    })
+
+    it("does nothing for the same account", async () => {
+      expect(await run("make-owner", "old.approved")).toEqual({ code: 0, out: "Current owner: old.approved.\nold.approved is already the owner. Nothing changed.", err: "" })
+      expect(await owners()).toEqual(["old.approved"])
+    })
+
+    it("refuses to move the ownership without --transfer, naming the current owner", async () => {
+      const { code, out, err } = await run("make-owner", "older_pending")
+      expect(code).toBe(1)
+      expect(out).toBe("Current owner: old.approved.")
+      expect(err).toBe("Ownership moves only with --transfer. Nothing changed.")
+      expect(await owners()).toEqual(["old.approved"])
+    })
+
+    it.each([[["older_pending", "--transfer"]], [["--transfer", "older_pending"]]])("moves it with %j, leaving one owner", async (args) => {
+      const { code, out } = await run("make-owner", ...args)
+      expect(code).toBe(0)
+      expect(out).toBe("Current owner: old.approved.\nolder_pending is now the owner. old.approved no longer is.")
+      expect(await owners()).toEqual(["older_pending"])
+    })
+
+    it("keeps the owner when the transfer is to an account that cannot be one", async () => {
+      expect((await run("make-owner", "newer_pending", "--transfer")).code).toBe(1)
+      expect((await run("make-owner", "nobody", "--transfer")).code).toBe(1)
+      expect(await owners()).toEqual(["old.approved"])
+    })
+
+    it("is marked in accounts:list", async () => {
+      const lines = (await run("list")).out.split("\n")
+      expect(lines.filter((line) => line.endsWith(" owner"))).toEqual([expect.stringMatching(/^old\.approved /)])
+    })
+  })
+})
+
 describe("usage", () => {
-  it.each([[[]], [["approve"]], [["frobnicate", "ana"]]])("exits 1 with the usage for %j and changes nothing", async (argv) => {
+  it.each([[[]], [["approve"]], [["frobnicate", "ana"]], [["make-owner"]], [["make-owner", "--transfer"]], [["make-owner", "old.approved", "gone"]], [["make-owner", "old.approved", "--force"]]])("exits 1 with the usage for %j and changes nothing", async (argv) => {
     const before = await snapshot()
     const { code, err } = await run(...argv)
     expect(code).toBe(1)

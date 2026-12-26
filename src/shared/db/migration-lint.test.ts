@@ -235,6 +235,19 @@ ${revoke}`
 GRANT INSERT ("id", "username") ON "users" TO auth_user;`)).toEqual([])
     })
 
+    it("never grant a write on is_owner either: only the owner command makes an owner", () => {
+      for (const grant of [
+        `GRANT INSERT ("username", "is_owner") ON "users" TO auth_user;`,
+        `GRANT UPDATE ("is_owner") ON "users" TO auth_user;`,
+        `GRANT UPDATE (IS_OWNER) ON "users" TO auth_user;`,
+        `GRANT UPDATE ("is_owner") ON "things" TO app_user;`,
+        `GRANT INSERT ON "users" TO auth_user;`,
+      ]) {
+        expect(lintMigration(grant).join("\n"), grant).toContain(`"is_owner"`)
+      }
+      expect(lintMigration(`GRANT SELECT ("is_owner") ON "users" TO auth_user;`)).toEqual([])
+    })
+
     it("are recognised however the name is written: quoted schema, spaces, no quotes, capitals", () => {
       for (const name of [`"public"."users"`, `public.users`, `"public".users`, `public . "users"`, `USERS`, `PUBLIC.Users`]) {
         expect(lintMigration(`GRANT SELECT ON ${name} TO app_user;`).join("\n"), name).toContain(`auth table "users"`)
@@ -331,6 +344,65 @@ ${policy}`
         "auth_user",
       )
     })
+  })
+})
+
+describe("the content tables (content_entries, content_drafts, content_assets)", () => {
+  const OWNER = "(current_setting('app.owner', true) = 'on')"
+  const TABLES = ["content_entries", "content_drafts", "content_assets"]
+
+  it("are never granted to auth_user", () => {
+    for (const table of TABLES) {
+      expect(lintMigration(`GRANT SELECT ON "${table}" TO auth_user;`).join("\n"), table).toContain("auth_user must not get anything on")
+    }
+  })
+
+  it("let app_user update the status of an entry, and of nothing else", () => {
+    expect(lintMigration(`GRANT UPDATE ("status", "slug") ON "content_entries" TO app_user;`)).toEqual([])
+    for (const table of ["content_drafts", "content_assets", "things", "memories"]) {
+      expect(lintMigration(`GRANT UPDATE ("status") ON "${table}" TO app_user;`).join("\n"), table).toContain("status")
+    }
+    expect(lintMigration(`GRANT UPDATE ("status") ON "content_entries", "things" TO app_user;`).join("\n")).toContain("status")
+  })
+
+  it("never let the facet of an entry or the entry of a draft change, nor allow DELETE", () => {
+    expect(lintMigration(`GRANT UPDATE ("facet") ON "content_entries" TO app_user;`).join("\n")).toContain("facet")
+    expect(lintMigration(`GRANT UPDATE ("entry_id") ON "content_drafts" TO app_user;`).join("\n")).toContain("entry_id")
+    for (const table of TABLES) expect(lintMigration(`GRANT DELETE ON "${table}" TO app_user;`).join("\n"), table).toContain("DELETE")
+  })
+
+  it("only have policies TO app_user", () => {
+    for (const role of ["PUBLIC", "auth_user", "app_user, auth_user"]) {
+      const sql = `CREATE POLICY p ON "content_entries" FOR SELECT TO ${role} USING (status = 'published');`
+      expect(lintMigration(sql).join("\n"), role).toContain("must be TO app_user only")
+    }
+    expect(lintMigration(`CREATE POLICY p ON "content_entries" FOR SELECT USING (true);`).join("\n")).toContain("must be TO app_user only")
+    expect(lintMigration(`CREATE POLICY p ON "content_entries" FOR SELECT TO app_user USING (status = 'published');`)).toEqual([])
+  })
+
+  it("only let the owner write, and only let the owner read a draft: the condition is exactly the owner setting", () => {
+    for (const fine of [
+      `CREATE POLICY p ON "content_drafts" FOR SELECT TO app_user USING ${OWNER};`,
+      `CREATE POLICY p ON "content_entries" FOR INSERT TO app_user WITH CHECK ${OWNER};`,
+      `CREATE POLICY p ON "content_assets" FOR UPDATE TO app_user USING ${OWNER} WITH CHECK ${OWNER};`,
+      `ALTER POLICY content_entries_select ON "content_entries" USING (status = 'published');`,
+    ]) {
+      expect(lintMigration(fine), fine).toEqual([])
+    }
+    for (const loose of [
+      `CREATE POLICY p ON "content_drafts" FOR SELECT TO app_user USING (true);`,
+      `CREATE POLICY p ON "content_drafts" FOR SELECT TO app_user USING (${OWNER} OR revision > 1);`,
+      `CREATE POLICY p ON "content_drafts" TO app_user USING (true);`,
+      `CREATE POLICY p ON "content_entries" FOR INSERT TO app_user WITH CHECK (true);`,
+      `CREATE POLICY p ON "content_entries" FOR UPDATE TO app_user USING ${OWNER} WITH CHECK (true);`,
+      `CREATE POLICY p ON "content_entries" FOR UPDATE TO app_user USING (true) WITH CHECK ${OWNER};`,
+      `CREATE POLICY p ON "content_entries" FOR ALL TO app_user USING (true);`,
+      `ALTER POLICY p ON "content_drafts" USING (true);`,
+      `ALTER POLICY content_entries_update ON "content_entries" USING (true);`,
+      `ALTER POLICY content_drafts_select ON "content_drafts" USING (true);`,
+    ]) {
+      expect(lintMigration(loose).join("\n"), loose).toContain("app.owner")
+    }
   })
 })
 
@@ -793,5 +865,33 @@ describe("the auth accounts migration", () => {
   it("grants nothing to app_user and never writes approval", () => {
     expect(code).not.toMatch(/app_user|PUBLIC/)
     for (const grant of code.matchAll(/GRANT\s+(INSERT|UPDATE)\s*\(([^)]*)\)/gi)) expect(grant[2]).not.toContain("approval")
+  })
+})
+
+describe("the account owner migration", () => {
+  const dir = readdirSync(MIGRATIONS_DIR).find((name) => name.endsWith("_account_owner"))
+  const code = (dir ? readFileSync(path.join(MIGRATIONS_DIR, dir, "migration.sql"), "utf8") : "").replace(/--[^\n]*/g, "")
+
+  it("exists, sorts after the accounts migration and only touches users", () => {
+    expect(dir! > "20261008000000_auth_accounts").toBe(true)
+    expect([...code.matchAll(/ALTER\s+TABLE\s+"?(\w+)"?/gi)].map((m) => m[1])).toEqual(["users"])
+  })
+
+  it("adds a flag that defaults to false, one owner at most, and grants nobody anything", () => {
+    expect(code).toMatch(/ADD\s+COLUMN\s+"is_owner"\s+BOOLEAN\s+NOT\s+NULL\s+DEFAULT\s+false/i)
+    expect(code).toMatch(/CREATE\s+UNIQUE\s+INDEX\s+"users_single_owner_key"\s+ON\s+"users"\s*\("is_owner"\)\s+WHERE\s+"is_owner"/i)
+    expect(code).not.toMatch(/GRANT|DROP|RENAME|DELETE\s+FROM|TRUNCATE/i)
+  })
+})
+
+describe("the content migration", () => {
+  const dir = readdirSync(MIGRATIONS_DIR).find((name) => name.endsWith("_content_entries"))
+  const code = (dir ? readFileSync(path.join(MIGRATIONS_DIR, dir, "migration.sql"), "utf8") : "").replace(/--[^\n]*/g, "")
+
+  it("exists, sorts after the account owner migration and is expand-only: it alters only its own three tables", () => {
+    expect(dir! > "20261009000000_account_owner").toBe(true)
+    const altered = new Set([...code.matchAll(/ALTER\s+TABLE\s+"?(\w+)"?/gi)].map((m) => m[1]))
+    expect([...altered].sort()).toEqual(["content_assets", "content_drafts", "content_entries"])
+    expect(code).not.toMatch(/\bDROP\b|RENAME|DELETE\s+FROM|TRUNCATE|REVOKE|PUBLIC;|auth_user/i)
   })
 })

@@ -1,6 +1,6 @@
 /**
  * Owner commands for accounts: `pnpm accounts:list`, `accounts:approve <username>`, `accounts:reject <username>`,
- * `accounts:reset-password <username>`. Connects with DIRECT_URL (the owner role, which bypasses row-level security),
+ * `accounts:reset-password <username>`, `accounts:make-owner <username> [--transfer]`. Connects with DIRECT_URL (the owner role, which bypasses row-level security),
  * taken from the environment only. Run by Node itself (type stripping), no extra tooling; the logic lives in
  * src/features/auth/owner/accounts.ts.
  */

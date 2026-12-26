@@ -11,8 +11,10 @@
  *  - the auth tables (Better Auth's, reached only by auth_user) have a narrow, named allowance: auth_user may insert
  *    the id and created_at Better Auth generates, and DELETE sessions, verifications and rate limits. Nothing on them
  *    is ever granted to app_user, their policies are (and stay, through ALTER POLICY) TO auth_user only, and `approval`
- *    is never granted for write;
- *  - auth_user gets nothing on the memory tables, and no role is ever made a member of another;
+ *    and `is_owner` are never granted for write;
+ *  - auth_user gets nothing on the memory and content tables, and no role is ever made a member of another;
+ *  - the content tables' policies are TO app_user only, and every policy that writes, and every one on the drafts, has
+ *    exactly the owner setting as its condition; app_user may update the status of an entry (publish, archive);
  *  - no grant covers every table at once (`ON ALL TABLES IN SCHEMA`, `ALTER DEFAULT PRIVILEGES`).
  * `_prisma_migrations` is created by Prisma itself and is exempt from the table rules.
  */
@@ -23,22 +25,30 @@ export const SNAKE_CASE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/
 const DB_FILLED_COLUMNS = ["id", "status", "created_at"]
 const FORBIDDEN_PRIVILEGES = /\b(DELETE|ALL|TRUNCATE|REFERENCES|TRIGGER)\b/i
 /** Columns that say which row it is or who owns it: a column-level UPDATE never covers them. */
-const IMMUTABLE_COLUMNS = ["id", "handle", "memory_id", "status", "created_at"]
+const IMMUTABLE_COLUMNS = ["id", "handle", "memory_id", "entry_id", "facet", "status", "created_at"]
+/** The one table whose status the app itself changes, behind an owner-only policy: publishing and archiving. */
+const STATUS_UPDATE_TABLES = ["content_entries"]
 /** Tables app_user can never update, not even one column. */
 const NEVER_UPDATED_TABLES = ["memories"]
 
 /** Better Auth's tables. Only auth_user reaches them. */
 const AUTH_TABLES = ["users", "sessions", "accounts", "verifications", "rate_limits"]
 const AUTH_ROLE = "auth_user"
-/** The memory tables. Only app_user reaches them. */
-const MEMORY_TABLES = ["memories", "memory_views"]
+/** What the owner writes. Drafts are the owner's alone, to read too. */
+const CONTENT_TABLES = ["content_entries", "content_drafts", "content_assets"]
+const DRAFTS_TABLE = "content_drafts"
+const APP_ROLE = "app_user"
+/** The only condition a content policy that writes, or that reads a draft, may have (compared without spaces). */
+const OWNER_CONDITION = "current_setting('app.owner',true)='on'"
+/** The memory and content tables. Only app_user reaches them. */
+const APP_TABLES = ["memories", "memory_views", ...CONTENT_TABLES]
 /** The allowance for the auth tables: Better Auth generates these itself, so auth_user inserts them. */
 const AUTH_GENERATED_COLUMNS = ["id", "created_at"]
 /** Auth tables whose rows Better Auth removes (sign-out, consumed tokens, pruned counters). */
 const AUTH_DELETE_TABLES = ["sessions", "verifications", "rate_limits"]
-/** Only the owner changes whether an account is let in. */
-const APPROVAL_COLUMN = "approval"
-const APPROVAL_TABLE = "users"
+/** Only the owner changes whether an account is let in, and which one is the owner's. */
+const OWNER_ONLY_COLUMNS = ["approval", "is_owner"]
+const OWNER_ONLY_TABLE = "users"
 
 /** `CREATE FUNCTION name(...) ... $tag$ body $tag$ ...;`: the name, what comes before the body, the tag, what follows it. */
 const FUNCTION =
@@ -109,6 +119,16 @@ function columnsOf(list: string): string[] {
   })
 }
 
+/** The conditions of a policy: the text inside the parentheses of each USING and WITH CHECK, without spaces. */
+function policyConditions(rest: string): string[] {
+  return [...rest.matchAll(/\b(?:USING|WITH\s+CHECK)\s*(?=\()/gi)].map((m) => {
+    let inside = tableBody(rest, m.index + m[0].length).replace(/\s+/g, "")
+    // One more pair of parentheses around the whole condition changes nothing.
+    while (inside.startsWith("(") && tableBody(inside, 0) === inside.slice(1, -1)) inside = inside.slice(1, -1)
+    return inside
+  })
+}
+
 /** Returns the list of rule violations in a migration; empty means compliant. */
 export function lintMigration(rawSql: string): string[] {
   const sql = stripComments(rawSql)
@@ -153,14 +173,25 @@ export function lintMigration(rawSql: string): string[] {
     const policy = POLICY.exec(statement)
     if (!policy) continue
     const table = tableName(policy[2])
-    if (!AUTH_TABLES.includes(table) || /^\s*RENAME\b/i.test(policy[3])) continue
+    const role = AUTH_TABLES.includes(table) ? AUTH_ROLE : CONTENT_TABLES.includes(table) ? APP_ROLE : null
+    if (role === null || /^\s*RENAME\b/i.test(policy[3])) continue
+    if (role === APP_ROLE) {
+      const command = /\bFOR\s+(\w+)/i.exec(policy[3].split(/\bUSING\b|\bWITH\s+CHECK\b/i)[0])?.[1].toUpperCase()
+      // ALTER POLICY does not say its command: only a policy named *_select counts as one that reads.
+      const reads = policy[1].toUpperCase() === "CREATE" ? command === "SELECT" : /\bPOLICY\s+"?\w+_select\b/i.test(statement)
+      const ownerOnly = table === DRAFTS_TABLE || !reads
+      const conditions = policyConditions(policy[3])
+      if (ownerOnly && !(conditions.length > 0 && conditions.every((c) => c === OWNER_CONDITION))) {
+        problems.push(`a policy that writes "${table}", or reads a draft, must have only current_setting('app.owner', true) = 'on' as its condition`)
+      }
+    }
     // The role list comes before the conditions; a TO inside a condition is not it.
     const roles = /\bTO\s+([\s\S]+)$/i.exec(policy[3].split(/\bUSING\b|\bWITH\s+CHECK\b/i)[0])?.[1]
     // ALTER POLICY without TO keeps the roles it had; CREATE POLICY without TO means PUBLIC.
     if (roles === undefined && policy[1].toUpperCase() === "ALTER") continue
     const list = roles === undefined ? [] : roleNames(roles)
-    if (list.length !== 1 || list[0] !== AUTH_ROLE) {
-      problems.push(`a policy on the auth table "${table}" must be TO ${AUTH_ROLE} only`)
+    if (list.length !== 1 || list[0] !== role) {
+      problems.push(`a policy on the ${role === AUTH_ROLE ? "auth" : "content"} table "${table}" must be TO ${role} only`)
     }
   }
 
@@ -216,7 +247,7 @@ export function lintMigration(rawSql: string): string[] {
       if (!onlyAuthRole) problems.push(`the auth table "${authTable}" is granted only to ${AUTH_ROLE}, never to app_user or PUBLIC`)
     }
     for (const table of tables) {
-      if (MEMORY_TABLES.includes(table) && roles.includes(AUTH_ROLE)) problems.push(`${AUTH_ROLE} must not get anything on "${table}"`)
+      if (APP_TABLES.includes(table) && roles.includes(AUTH_ROLE)) problems.push(`${AUTH_ROLE} must not get anything on "${table}"`)
     }
     const tableWide = privileges.replace(/\([^)]*\)/g, "")
     // The named allowance: auth_user may DELETE rows Better Auth removes, on those tables only.
@@ -227,8 +258,10 @@ export function lintMigration(rawSql: string): string[] {
     }
     for (const write of privileges.matchAll(/\b(INSERT|UPDATE|ALL)\b(?:\s*\(([^)]*)\))?/gi)) {
       const columns = write[2] === undefined ? undefined : columnsOf(write[2])
-      if (columns ? columns.includes(APPROVAL_COLUMN) : tables.includes(APPROVAL_TABLE)) {
-        problems.push(`${write[1].toUpperCase()} must never cover "${APPROVAL_COLUMN}": only the owner changes it`)
+      for (const column of OWNER_ONLY_COLUMNS) {
+        if (columns ? columns.includes(column) : tables.includes(OWNER_ONLY_TABLE)) {
+          problems.push(`${write[1].toUpperCase()} must never cover "${column}": only the owner changes it`)
+        }
       }
     }
     const generatedAllowed = onlyAuthRole && authTables.length > 0 && authTables.length === tables.length
@@ -241,6 +274,7 @@ export function lintMigration(rawSql: string): string[] {
         if (NEVER_UPDATED_TABLES.includes(table)) problems.push(`app_user must not get UPDATE on ${table}`)
       }
       for (const column of columnsOf(update[1])) {
+        if (column === "status" && tables.every((t) => STATUS_UPDATE_TABLES.includes(t))) continue
         if (IMMUTABLE_COLUMNS.includes(column)) problems.push(`UPDATE grant includes "${column}", which never changes`)
       }
     }

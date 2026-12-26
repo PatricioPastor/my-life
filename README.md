@@ -33,12 +33,25 @@ A visitor enters incognito or signs in with a username and a password; the memor
 | `pnpm accounts:approve <username>` | Unlock the memories for an account |
 | `pnpm accounts:reject <username>` | Lock an account and close its sessions |
 | `pnpm accounts:reset-password <username>` | Set a random password, print it once and close the sessions |
+| `pnpm accounts:make-owner <username>` | Make an approved account the owner, the only one that can write the site's content. There is one at a time: add `--transfer` to move it from another account |
 
 These commands use `DIRECT_URL`, so they act on whichever database that variable points to. No email is asked for, so there is no self-service password recovery. A username does not prove who is behind it: check with the person before approving.
 
 ## Memories
 
 Approved visitors can upload a photo or a voice recording. A new memory is also `pending`: only its author sees it until the owner changes its `status` to `approved` in the database.
+
+## Content
+
+The owner's stories, writings, projects and "now" live in three tables, and only the account set with `accounts:make-owner` can write them. The server checks it on every action and row-level security checks it again. There are no screens for this yet.
+
+| Table | What it holds |
+| --- | --- |
+| `content_entries` | Each entry with its published version, its status (`draft`, `published`, `archived`) and who can read it: `public`, or `approved` for approved accounts only, which is the default |
+| `content_drafts` | The working copy of each entry. Only the owner can read it, and nothing in it is live until it is published |
+| `content_assets` | Images, videos and audios on Cloudinary. A reader can see one only through a published entry they can read |
+
+Nothing is deleted from the site: archiving hides an entry. The body is a validated JSON document, not HTML; `src/features/content/document.ts` defines its format and limits.
 
 ## Add a project
 
@@ -84,7 +97,8 @@ Rules, enforced by tests:
 
 - Every table has row-level security, enabled and forced, and every name is snake_case.
 - The site never connects as the owner, because that role bypasses row-level security.
-- `app_user` cannot read the account tables, and `auth_user` cannot approve accounts.
+- `app_user` cannot read the account tables, and `auth_user` cannot approve accounts or make an owner.
+- Only a transaction opened for the verified owner can read a draft or write content.
 
 ## Scripts
 
@@ -119,6 +133,7 @@ src/
     facets/            the stars and their places
     orb/               the memory star
     memories/          upload, places, views, sharing and the constellation
+    content/           the owner's entries: document format, drafts, publishing and the public cache
     projects/          parses and loads the case studies
     work/              the /trabajo experience
     reader/            the story and case-study readers

@@ -32,7 +32,7 @@ export interface CreateAuthOptions {
 
 /**
  * Username and password accounts. Every account starts `pending` (the database default, which auth_user cannot
- * write) and only the owner approves it. Server-only: built lazily by `getAuth` (server.ts), or directly in tests.
+ * write) and only the owner approves it; which account is the owner's is not writable from here either. Server-only: built lazily by `getAuth` (server.ts), or directly in tests.
  */
 export function createAuth({ prisma, secret, baseURL }: CreateAuthOptions) {
   return betterAuth({
@@ -54,6 +54,7 @@ export function createAuth({ prisma, secret, baseURL }: CreateAuthOptions) {
         // Never returned: it is synthetic and says nothing the username does not.
         email: { type: "string", required: false, unique: true, returned: false, fieldName: "email" },
         approval: { type: ["pending", "approved", "rejected"], required: false, input: false },
+        isOwner: { type: "boolean", required: false, input: false },
       },
     },
     session: {
@@ -115,6 +116,7 @@ export function createAuth({ prisma, secret, baseURL }: CreateAuthOptions) {
                 emailVerified: false,
                 image: undefined,
                 approval: undefined,
+                isOwner: undefined,
               },
             }
           },
@@ -123,7 +125,15 @@ export function createAuth({ prisma, secret, baseURL }: CreateAuthOptions) {
           // The identity never changes from the app (the database has no UPDATE grant on users either).
           async before(data) {
             return {
-              data: { ...data, email: undefined, name: undefined, username: undefined, image: undefined, approval: undefined },
+              data: {
+                ...data,
+                email: undefined,
+                name: undefined,
+                username: undefined,
+                image: undefined,
+                approval: undefined,
+                isOwner: undefined,
+              },
             }
           },
         },

@@ -57,6 +57,31 @@ describe("useVisitor", () => {
   })
 })
 
+describe("the owner", () => {
+  const withOwner = (approval: string, isOwner: unknown) => json(200, { user: { username: "ana", approval, isOwner } })
+
+  it("is an approved visitor with isOwner, from the session or from signing in", async () => {
+    fetchMock.mockResolvedValueOnce(withOwner("approved", true)).mockResolvedValueOnce(withOwner("approved", true))
+    const { result } = renderHook(() => port.useVisitor())
+    await waitFor(() => expect(result.current.visitor).toStrictEqual({ status: "approved", username: "ana", isOwner: true }))
+    let signedIn
+    await act(async () => void (signedIn = await port.signIn({ username: "ana", password: "correct horse" })))
+    expect(signedIn).toStrictEqual({ ok: true, visitor: { status: "approved", username: "ana", isOwner: true } })
+  })
+
+  it.each([
+    ["approved", false],
+    ["approved", "true"],
+    ["approved", 1],
+    ["pending", true],
+    ["rejected", true],
+  ])("is not a visitor %s with isOwner %j: nothing says owner", async (approval, isOwner) => {
+    fetchMock.mockResolvedValueOnce(withOwner(approval, isOwner))
+    const { result } = renderHook(() => port.useVisitor())
+    await waitFor(() => expect(result.current.visitor).toStrictEqual({ status: approval, username: "ana" }))
+  })
+})
+
 describe("signIn, signUp and signOut", () => {
   it("signIn posts the username and password and updates every hook instance", async () => {
     fetchMock.mockResolvedValueOnce(json(200, null))

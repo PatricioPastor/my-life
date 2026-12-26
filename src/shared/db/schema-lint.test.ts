@@ -119,6 +119,21 @@ describe("prisma/schema.prisma (memory views)", () => {
   })
 })
 
+describe("lintPrismaSchema (is_owner)", () => {
+  const user = (line: string) => `model User {\n  id String @id\n  ${line}\n  @@map("users")\n}`
+
+  it("requires a DB-side default, so the engine never sends the flag", () => {
+    expect(lintPrismaSchema(user(`isOwner Boolean @default(dbgenerated("false")) @map("is_owner")`))).toEqual([])
+    for (const line of [
+      `isOwner Boolean @default(false) @map("is_owner")`,
+      `isOwner Boolean @map("is_owner")`,
+      `isOwner Boolean? @default(dbgenerated("false")) @map("is_owner")`,
+    ]) {
+      expect(lintPrismaSchema(user(line)).join("\n"), line).toContain("isOwner")
+    }
+  })
+})
+
 describe("prisma/schema.prisma (accounts)", () => {
   const source = readFileSync(path.join(process.cwd(), "prisma", "schema.prisma"), "utf8")
 
@@ -137,6 +152,7 @@ describe("prisma/schema.prisma (accounts)", () => {
   it("keeps a unique username and a pending-by-default approval", () => {
     expect(source).toMatch(/username\s+String\s+@unique\s+@db\.VarChar\(30\)/)
     expect(source).toMatch(/approval\s+AccountApproval\s+@default\(dbgenerated\("'pending'::account_approval"\)\)/)
+    expect(source).toMatch(/isOwner\s+Boolean\s+@default\(dbgenerated\("false"\)\)\s+@map\("is_owner"\)/)
   })
 })
 

@@ -152,6 +152,9 @@ model User {
   username      String          @unique @db.VarChar(30)
   /// DB-side default only (`dbgenerated`), so the Prisma engine never sends it and auth_user needs no grant to write it.
   approval      AccountApproval @default(dbgenerated("'pending'::account_approval"))
+  /// The one account that may write the site's content. Like `approval`, only the owner role sets it
+  /// (accounts:make-owner); a partial unique index in the migration keeps it to one account.
+  isOwner       Boolean         @default(dbgenerated("false")) @map("is_owner")
   createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   sessions      Session[]
@@ -217,4 +220,108 @@ model RateLimit {
   lastRequest BigInt @map("last_request")
 
   @@map("rate_limits")
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Content the owner writes from the site. app_user reaches these tables; what it can read and write is decided by the
+// row-level security in prisma/migrations/*_content_entries (`app.handle`, and `app.owner` for the owner).
+// ---------------------------------------------------------------------------------------------------------------------
+
+enum ContentFacet {
+  stories
+  writings
+  projects
+  now
+
+  @@map("content_facet")
+}
+
+enum ContentStatus {
+  draft
+  published
+  archived
+
+  @@map("content_status")
+}
+
+/// Who may read a published entry: anyone, or only approved accounts.
+enum ContentVisibility {
+  public
+  approved
+
+  @@map("content_visibility")
+}
+
+enum ContentAssetKind {
+  image
+  video
+  audio
+
+  @@map("content_asset_kind")
+}
+
+/// An entry and its PUBLISHED version (null until the first publish). The working copy is in `ContentDraft`, a table
+/// only the owner can read: nothing about an unpublished edit is on this row.
+model ContentEntry {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  facet             ContentFacet
+  slug              String            @db.VarChar(80)
+  status            ContentStatus     @default(dbgenerated("'draft'::content_status"))
+  visibility        ContentVisibility @default(dbgenerated("'approved'::content_visibility"))
+  /// Lowest first within the facet.
+  sortOrder         Int               @default(dbgenerated("0")) @map("sort_order")
+  title             String?           @db.VarChar(160)
+  dateLabel         String?           @map("date_label") @db.VarChar(60)
+  summary           String?           @db.VarChar(400)
+  project           Json?
+  body              Json?
+  /// The assets the published body uses: what makes them readable (see the content_assets policy).
+  assetIds          String[]          @default(dbgenerated("'{}'::uuid[]")) @map("asset_ids") @db.Uuid
+  /// The draft revision that was published, to tell whether there are changes not published yet.
+  publishedRevision Int?              @map("published_revision")
+  /// When the version readers see was published.
+  publishedAt       DateTime?         @map("published_at") @db.Timestamptz(3)
+  createdAt         DateTime          @default(dbgenerated("now()")) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime          @default(dbgenerated("now()")) @map("updated_at") @db.Timestamptz(3)
+  draft             ContentDraft?
+
+  @@unique([facet, slug], map: "content_entries_facet_slug_key")
+  @@index([facet, sortOrder], map: "content_entries_facet_sort_order_idx")
+  @@index([assetIds], type: Gin, map: "content_entries_asset_ids_idx")
+  @@map("content_entries")
+}
+
+/// The working copy of an entry. `revision` grows with every save: a save names the one it started from.
+model ContentDraft {
+  entryId   String       @id @map("entry_id") @db.Uuid
+  entry     ContentEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  /// Null leaves the address to be derived from the title on the first publish.
+  slug      String?      @db.VarChar(80)
+  title     String       @default(dbgenerated("''")) @db.VarChar(160)
+  dateLabel String       @default(dbgenerated("''")) @map("date_label") @db.VarChar(60)
+  summary   String       @default(dbgenerated("''")) @db.VarChar(400)
+  project   Json?
+  body      Json
+  revision  Int          @default(dbgenerated("1"))
+  updatedAt DateTime     @default(dbgenerated("now()")) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("content_drafts")
+}
+
+/// A file on Cloudinary, always `authenticated` (signed URLs), so it can follow an entry that turns restricted.
+model ContentAsset {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind         ContentAssetKind
+  publicId     String           @unique @map("public_id") @db.VarChar(255)
+  deliveryType String           @default(dbgenerated("'authenticated'")) @map("delivery_type") @db.VarChar(20)
+  format       String           @db.VarChar(10)
+  bytes        Int
+  width        Int?
+  height       Int?
+  durationMs   Int?             @map("duration_ms")
+  alt          String           @default(dbgenerated("''")) @db.VarChar(300)
+  caption      String           @default(dbgenerated("''")) @db.VarChar(300)
+  createdAt    DateTime         @default(dbgenerated("now()")) @map("created_at") @db.Timestamptz(3)
+
+  @@map("content_assets")
 }

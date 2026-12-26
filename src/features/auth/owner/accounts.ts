@@ -24,7 +24,7 @@ export interface AccountsCommandDeps {
   normalize: (raw: string) => string
 }
 
-const USAGE = "Usage: accounts <list | approve <username> | reject <username> | reset-password <username>>"
+const USAGE = "Usage: accounts <list | approve <username> | reject <username> | reset-password <username> | make-owner <username> [--transfer]>"
 
 /** 18 random bytes: a 24-character base64url password. */
 function generatePassword(): string {
@@ -62,19 +62,60 @@ async function resetPassword(db: OwnerDb, username: string): Promise<string | nu
   return done ? password : null
 }
 
+/**
+ * Makes an approved account the owner, the one that may write the site's content. There is one owner at a time (a partial
+ * unique index holds it too), and it only moves from one account to another with `--transfer`, in one transaction.
+ */
+async function makeOwner(deps: AccountsCommandDeps, username: string, transfer: boolean): Promise<number> {
+  const { current, refused, done } = await deps.db.transaction(async (tx) => {
+    // Both rows are locked, so a rejection or another transfer at the same time waits for this one.
+    const { rows } = await tx.query<{ username: string; approval: string; is_owner: boolean }>(
+      `SELECT username, approval::text AS approval, is_owner FROM users WHERE is_owner OR username = $1 FOR UPDATE`,
+      [username],
+    )
+    const account = rows.find((row) => row.username === username)
+    const current = rows.find((row) => row.is_owner)?.username
+    if (!account) return { current, refused: `No account "${username}".` }
+    if (account.approval !== "approved") {
+      return { current, refused: `${username} is ${account.approval}: only an approved account can be the owner.` }
+    }
+    if (current === username) return { current, done: `${username} is already the owner. Nothing changed.` }
+    if (current && !transfer) return { current, refused: "Ownership moves only with --transfer." }
+    if (current) await tx.query(`UPDATE users SET is_owner = false, updated_at = now() WHERE username = $1`, [current])
+    await tx.query(`UPDATE users SET is_owner = true, updated_at = now() WHERE username = $1`, [username])
+    return { current, done: `${username} is now the owner.${current ? ` ${current} no longer is.` : ""}` }
+  })
+  // Said only once the transaction is committed.
+  deps.out(`Current owner: ${current ?? "none"}.`)
+  if (refused !== undefined) {
+    deps.err(`${refused} Nothing changed.`)
+    return 1
+  }
+  deps.out(done)
+  return 0
+}
+
 /** Runs one command; returns the exit code. An unknown username exits 1 and changes nothing. */
 export async function runAccountsCommand(argv: readonly string[], deps: AccountsCommandDeps): Promise<number> {
   const [command, rawUsername, ...extra] = argv
   if (command === "list" && rawUsername === undefined) {
-    const { rows } = await deps.db.query<{ username: string; approval: string; created_at: Date | string }>(
-      `SELECT username, approval::text AS approval, created_at FROM users
+    const { rows } = await deps.db.query<{ username: string; approval: string; is_owner: boolean; created_at: Date | string }>(
+      `SELECT username, approval::text AS approval, is_owner, created_at FROM users
        ORDER BY (approval = 'pending') DESC, created_at ASC, username ASC`,
     )
     for (const row of rows) {
-      deps.out(`${row.username.padEnd(30)} ${row.approval.padEnd(8)} ${new Date(row.created_at).toISOString().slice(0, 10)}`)
+      deps.out(`${row.username.padEnd(30)} ${row.approval.padEnd(8)} ${new Date(row.created_at).toISOString().slice(0, 10)}${row.is_owner ? " owner" : ""}`)
     }
     if (rows.length === 0) deps.out("No accounts yet.")
     return 0
+  }
+
+  if (command === "make-owner") {
+    const args = argv.slice(1)
+    const names = args.filter((arg) => arg !== "--transfer")
+    if (names.length === 1 && !names[0].startsWith("-") && args.length - names.length <= 1) {
+      return makeOwner(deps, deps.normalize(names[0]), names.length < args.length)
+    }
   }
 
   const known = command === "approve" || command === "reject" || command === "reset-password"

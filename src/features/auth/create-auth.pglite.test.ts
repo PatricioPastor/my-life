@@ -185,6 +185,27 @@ describe("sign-up", () => {
     ).toEqual([{ name: "from_api", email: "from_api@users.invalid", image: null, approval: "pending" }])
   })
 
+  it.each([
+    ["as is_owner", `"is_owner":true`],
+    ["as isOwner", `"isOwner":true`],
+    ["nested in user", `"user":{"isOwner":true}`],
+    ["in a raw __proto__", `"__proto__":{"isOwner":true}`],
+    ["in a raw constructor.prototype", `"constructor":{"prototype":{"isOwner":true}}`],
+  ])("never makes an owner from a sign-up body that sends it %s", async (label, extra) => {
+    const username = `own_${label.replace(/[^a-z]/g, "").slice(0, 20)}`
+    const result = await call("/sign-up/email", { raw: `{"username":"${username}","password":"${PASSWORD}",${extra}}` })
+    expect(result.status).toBe(200)
+    expect(result.json.user.isOwner).toBe(false)
+    expect(await asOwner(`SELECT is_owner FROM users WHERE username = $1`, [username])).toEqual([{ is_owner: false }])
+  })
+
+  it("never makes an owner from server code either (auth.api and the internal adapter)", async () => {
+    await auth.api.signUpEmail({ body: { username: "own_api", password: PASSWORD, name: "x", email: "x@x.com", isOwner: true } as never })
+    const [{ id }] = await asOwner<{ id: string }>(`SELECT id FROM users WHERE username = 'own_api'`)
+    await (await auth.$context).internalAdapter.updateUser(id, { isOwner: true }).catch(() => null)
+    expect(await asOwner(`SELECT is_owner FROM users WHERE id = $1`, [id])).toEqual([{ is_owner: false }])
+  })
+
   it("refuses a password over 128 characters and stores nothing", async () => {
     const before = await counts()
     const result = await signUp({ username: "long_pw", password: "p".repeat(129) })
@@ -250,6 +271,17 @@ describe("sign-in, session and sign-out", () => {
 
     await asOwner(`UPDATE users SET approval = 'rejected' WHERE username = 'carla'`)
     expect((await call("/get-session", { cookie })).json.user.approval).toBe("rejected")
+  })
+
+  it("exposes isOwner in the session, read fresh from the database", async () => {
+    const { cookie } = await signUp({ username: "olga", password: PASSWORD })
+    expect((await call("/get-session", { cookie })).json.user.isOwner).toBe(false)
+    await asOwner(`UPDATE users SET is_owner = true, approval = 'approved' WHERE username = 'olga'`)
+    expect((await call("/get-session", { cookie })).json.user.isOwner).toBe(true)
+    const signedIn = await call("/sign-in/username", { body: { username: "olga", password: PASSWORD } })
+    expect(signedIn.json.user).toMatchObject({ username: "olga", approval: "approved", isOwner: true })
+    await asOwner(`UPDATE users SET is_owner = false WHERE username = 'olga'`)
+    expect((await call("/get-session", { cookie })).json.user.isOwner).toBe(false)
   })
 
   it("extends a session used after a day back to 30 days (auth_user may update expires_at)", async () => {

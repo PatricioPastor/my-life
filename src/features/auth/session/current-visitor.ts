@@ -19,6 +19,12 @@ export interface CurrentVisitorDeps {
  * rejected account, or an error all give null. The old `ml_visitor` cookie is not read at all.
  */
 export async function currentVisitorWith(deps: CurrentVisitorDeps): Promise<Visitor | null> {
+  const account = await approvedAccountWith(deps)
+  return account && { handle: account.username }
+}
+
+/** The approved account behind the request, read fresh, or null: what a visitor and the owner both start from. */
+export async function approvedAccountWith(deps: CurrentVisitorDeps): Promise<SessionAccount | null> {
   let account: SessionAccount | null
   try {
     account = await deps.readAccount()
@@ -28,14 +34,18 @@ export async function currentVisitorWith(deps: CurrentVisitorDeps): Promise<Visi
     return null
   }
   if (!account || account.approval !== "approved" || !isValidUsername(account.username)) return null
-  return { handle: account.username }
+  return account
 }
 
 /** Default wiring: the request headers and the Better Auth session (`null` when accounts are not configured). */
-export async function currentVisitor(): Promise<Visitor | null> {
+export async function requestDeps(): Promise<CurrentVisitorDeps> {
   const requestHeaders = await headers()
-  return currentVisitorWith({
+  return {
     readAccount: () => readSessionAccount(requestHeaders),
     log: (message) => console.warn(`[auth] ${message}`),
-  })
+  }
+}
+
+export async function currentVisitor(): Promise<Visitor | null> {
+  return currentVisitorWith(await requestDeps())
 }
