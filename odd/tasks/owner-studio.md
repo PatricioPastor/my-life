@@ -1,0 +1,37 @@
+# Owner studio: write from the site
+
+- **Locator:** `odd/tasks/owner-studio.md`, branch `feat/owner-studio`. Mirror: Engram `odd/owner-studio/tasks` (project `my-life`). Delivery: `ask-on-risk`; push and migrations need the user's approval.
+- **Design:** `design/editor-escritos/`. Chosen: `02-margen-vivo.html` on wide screens and `01-sobre-la-pagina.html` behaviour on narrow ones. `03-constelacion.html` is an alternative.
+
+## Specs
+
+- **S1 Own account.** "yo quiero poder autenticar con mi cuenta y poder comenzar a desarrollar mis: Historias, Escritos, Proyectos, Ahora". Only the owner's account can write. No visitor can become owner from the app.
+- **S2 Visibility.** "Elegís en cada entrada": each entry is public or only for approved accounts. Drafts are visible only to the owner. A restricted entry never leaks its title, text, media or existence to a visitor without access.
+- **S3 Content.** "Texto, Imagenes, Videos y Audios."
+- **S4 Marked phrases.** "si quisiera marcar una frase y agregar un audio contextual, imagenes o relacionarlo ocn otra historia, escrito o lo que sea, seria increible". A phrase can carry an audio, an image, a video or a link to any other entry.
+- **S5 Projects.** "Sí, todo desde el sitio": Voltaicco moves to the editor; `/trabajo` and `/trabajo/voltaicco` keep their URLs, look and SEO.
+- **S6 Reading.** Wide screens show what a phrase carries in the margin, level with it; narrow ones open it under the paragraph.
+- **S7 Database rule (standing).** RLS ENABLE and FORCE, snake_case, runtime never connects as owner.
+
+## Design notes
+
+- `users.is_owner` boolean, default false, never writable by `auth_user`; set with an owner command.
+- `content_entries`: facet (stories, writings, projects, now), slug unique per facet, status (draft, published, archived), visibility (public, approved), a working draft and a separate published version, so edits are not live until published. No DELETE grant: archiving hides.
+- The body is a validated, versioned JSON document (blocks, inline marks, annotations by id), not HTML. One pure module owns its type, validation and limits; unknown nodes are refused.
+- An annotation to an entry the reader cannot see renders as plain text.
+- `/` and `/trabajo` stay static: public entries come from a tagged cache revalidated on publish; restricted ones are asked for after sign-in. A build without a database still succeeds.
+- Media: Cloudinary, reusing the memories' signing, tickets and checks. Restricted entries' media use signed delivery.
+- The editor library loads only for the owner.
+
+## Tasks
+
+- [ ] **T1** (S1-S4, S7) Data and rules: owner flag and command, schema, migration, document format, repository, server actions, public cache. Route: worker.
+- [ ] **T2** (S3, S4) Editor in the site, with autosave, media upload and marked phrases.
+- [ ] **T3** (S2, S4, S6) Reader: margin and inline modes, links between entries, all four stars fed from the database.
+- [ ] **T4** (S5) Voltaicco import, `/trabajo` from the database.
+- [ ] **T5** Verify, review, deliver.
+
+## Log
+
+- **L1 (2026-12-26, user):** "Y yo quiero poder autenticar con mi cuenta y poder comenzar a desarrollar mis: Historias, Escritos, Proyectos, Ahora"
+- **L2 (2026-12-26, user choices):** visibility "Elegís en cada entrada"; content "Texto, Imagenes, Videos y Audios. Idealmente, por ejemplo, en los escrtos, si quisiera marcar una frase y agregar un audio contextual, imagenes o relacionarlo ocn otra historia, escrito o lo que sea, seria increible"; projects "Sí, todo desde el sitio"; design "Margen vivo, y sobre la página en celular".
