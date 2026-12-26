@@ -16,7 +16,8 @@
     "accounts:approve": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/accounts/cli.ts approve",
     "accounts:reject": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/accounts/cli.ts reject",
     "accounts:reset-password": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/accounts/cli.ts reset-password",
-    "accounts:make-owner": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/accounts/cli.ts make-owner"
+    "accounts:make-owner": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/accounts/cli.ts make-owner",
+    "content:import-projects": "node --experimental-transform-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/content/import-projects.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
@@ -24,7 +25,6 @@
     "@prisma/adapter-neon": "^7.10.0",
     "@prisma/client": "^7.10.0",
     "@tiptap/core": "^3.35.3",
-    "@tiptap/extension-blockquote": "^3.35.3",
     "@tiptap/extension-bold": "^3.35.3",
     "@tiptap/extension-document": "^3.35.3",
     "@tiptap/extension-heading": "^3.35.3",

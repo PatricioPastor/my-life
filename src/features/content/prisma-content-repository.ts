@@ -263,6 +263,24 @@ export class PrismaContentRepository implements ContentRepository, PublishedCont
     return toAsset(await withOwner(this.getDb(), owner, (tx) => tx.contentAsset.create({ data })))
   }
 
+  // The studio's own reads of files, beyond the port: getForEditing gives the ones a saved draft uses.
+
+  async findAssets(owner: VerifiedOwner, ids: string[]): Promise<ContentAsset[]> {
+    return withOwner(this.getDb(), owner, (tx) => findAssets(tx, ids))
+  }
+
+  /** The file recorded at this address on Cloudinary. */
+  async findAssetByPublicId(owner: VerifiedOwner, publicId: string): Promise<ContentAsset | null> {
+    const row = await withOwner(this.getDb(), owner, (tx) => tx.contentAsset.findUnique({ where: { publicId } }))
+    return row && toAsset(row)
+  }
+
+  /** What an image shows. It belongs to the file, not to a draft: every entry that uses it has it at once. */
+  async describeAsset(owner: VerifiedOwner, id: string, alt: string): Promise<boolean> {
+    const { count } = await withOwner(this.getDb(), owner, (tx) => tx.contentAsset.updateMany({ where: { id }, data: { alt } }))
+    return count === 1
+  }
+
   async listPublished(handle: string | null, facet: ContentFacet): Promise<PublishedSummary[]> {
     const rows = await withVisitor(this.getDb(), handle ?? "", (tx) =>
       tx.contentEntry.findMany({ where: { facet, ...readable(handle) }, orderBy: IN_ORDER }),

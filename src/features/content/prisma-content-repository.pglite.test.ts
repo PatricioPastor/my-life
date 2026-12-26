@@ -291,6 +291,26 @@ describe("who sees what", () => {
   })
 })
 
+describe("the owner's files", () => {
+  it("are found by id and by where they are, and only the ones that exist", async () => {
+    const image = await newImage()
+    expect(await repo.findAssets(owner, [image.id, UNKNOWN])).toEqual([image])
+    expect(await repo.findAssets(owner, [])).toEqual([])
+    expect(await repo.findAssetByPublicId(owner, image.publicId)).toEqual(image)
+    expect(await repo.findAssetByPublicId(owner, "content/otro")).toBeNull()
+  })
+
+  it("change their description, and nothing else, at once for the readers", async () => {
+    const image = await newImage()
+    const { slug } = await published("Con foto", { body: showing(image.id) })
+    expect(await repo.describeAsset(owner, image.id, "Otra cosa")).toBe(true)
+    expect((await repo.getPublished(null, "writings", slug))?.assets).toEqual([{ ...image, alt: "Otra cosa" }])
+    const before = await stored()
+    expect(await repo.describeAsset(owner, UNKNOWN, "x")).toBe(false)
+    expect(await stored()).toEqual(before)
+  })
+})
+
 describe("the order", () => {
   it("follows the owner's list, the entries left out after it, and changes nothing if one is not of the facet", async () => {
     const [a, b, c] = [await published("A"), await published("B"), await published("C")]
@@ -318,6 +338,9 @@ describe("the owner's proof", () => {
       () => repo.listForOwner(forged),
       () => repo.getForEditing(forged, id),
       () => repo.createAsset(forged, { kind: "image", publicId: "x", format: "jpg", bytes: 1, width: 1, height: 1, durationMs: null, alt: "", caption: "" }),
+      () => repo.findAssets(forged, [UNKNOWN]),
+      () => repo.findAssetByPublicId(forged, "x"),
+      () => repo.describeAsset(forged, UNKNOWN, "x"),
     ]
     for (const attempt of attempts) await expect(attempt()).rejects.toThrow(/currentOwner/)
     expect(await stored()).toEqual(before)

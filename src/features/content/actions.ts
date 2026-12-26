@@ -1,29 +1,40 @@
 "use server"
 
-import { updateTag } from "next/cache"
-import { currentOwner, currentVisitor } from "@/features/auth/session"
+import { randomUUID } from "node:crypto"
+import { currentOwner, currentVisitor, getSessionSecret } from "@/features/auth/session"
+import { readCloudinaryConfig } from "@/features/memories/cloudinary-admin-assets"
 import type { VerifiedOwner } from "@/shared/db/verified-owner"
 import type {
   ArchiveResult,
+  CompleteAssetUploadResult,
   CreateEntryResult,
+  DescribeAssetResult,
   GetForEditingResult,
   GetPublishedResult,
   ListForOwnerResult,
   ListPublishedResult,
+  LoadAssetsResult,
+  PrepareAssetUploadResult,
   PublishResult,
   ReorderResult,
   SaveDraftResult,
   SetVisibilityResult,
 } from "./action-results"
-import { isUuid } from "./document"
+import { DOCUMENT_LIMITS, isUuid } from "./document"
 import { isContentFacet, isContentVisibility, toReaderEntry, type ContentFacet, type ContentVisibility } from "./entry"
 import { isSlug, parseEntryDraft, type EntryDraft } from "./entry-draft"
+import { CloudinaryFiles } from "./media/upload/cloudinary-files"
+import { completeUploadWith, isAltText } from "./media/upload/complete-upload"
+import { prepareUploadWith } from "./media/upload/prepare-upload"
+import type { CompleteUploadInput, UploadRequest } from "./media/upload/upload-view"
 import { PrismaContentRepository } from "./prisma-content-repository"
-import { PUBLIC_CONTENT_TAG } from "./public-content"
+import { expirePublicContent } from "./public-content"
 
 // The arguments of a Server Action come from the browser: their types are a promise nobody has to keep.
 
 const MAX_REORDER = 1000
+/** Every block and every phrase of a document with a file. */
+const MAX_ASSETS = DOCUMENT_LIMITS.blocks + DOCUMENT_LIMITS.annotations
 const INVALID = { ok: false, error: "invalid" } as const
 const NOT_FOUND = { ok: false, error: "not_found" } as const
 const UNAVAILABLE = { ok: false, error: "unavailable" } as const
@@ -52,14 +63,14 @@ async function asOwner<T>(work: (owner: VerifiedOwner) => Promise<T>) {
 }
 
 /**
- * For what can change what the public sees. The tag is expired whatever happens: when the answer of the database is
+ * For what can change what the public sees. Its cache is purged whatever happens: when the answer of the database is
  * lost, the change may still have been saved, and an entry that is now restricted must not stay in the cache.
  */
 async function purging<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work()
   } finally {
-    updateTag(PUBLIC_CONTENT_TAG)
+    expirePublicContent()
   }
 }
 
@@ -136,6 +147,57 @@ export async function getForEditing(id: string): Promise<GetForEditingResult> {
     if (!isUuid(id)) return INVALID
     const entry = await new PrismaContentRepository().getForEditing(owner, id)
     return entry ? ({ ok: true, entry } as const) : NOT_FOUND
+  })
+}
+
+/** Step 1 of an upload: the signed fields for the browser to send one file straight to Cloudinary, and its ticket. */
+export async function prepareAssetUpload(input: UploadRequest): Promise<PrepareAssetUploadResult> {
+  return asOwner(async (owner) =>
+    prepareUploadWith(
+      { handle: owner.handle, cloudinary: readCloudinaryConfig(), ticketSecret: getSessionSecret(), now: Date.now, newId: randomUUID },
+      input,
+    ),
+  )
+}
+
+/** Step 2: checks on Cloudinary the file the ticket is for, and records it. Asking twice gives the same asset. */
+export async function completeAssetUpload(input: CompleteUploadInput): Promise<CompleteAssetUploadResult> {
+  return asOwner(async (owner) => {
+    const config = readCloudinaryConfig()
+    if (!config) return UNAVAILABLE
+    const files = new CloudinaryFiles(config)
+    const repository = new PrismaContentRepository()
+    return completeUploadWith(
+      {
+        handle: owner.handle,
+        ticketSecret: getSessionSecret(),
+        now: Date.now,
+        describe: (kind, publicId) => files.describe(kind, publicId),
+        destroy: (kind, publicId) => files.destroy(kind, publicId),
+        findByPublicId: (publicId) => repository.findAssetByPublicId(owner, publicId),
+        create: (asset) => repository.createAsset(owner, asset),
+      },
+      input,
+    )
+  })
+}
+
+/** The files with these ids, for the editor to show: a phrase pasted from another entry brings one it does not know. */
+export async function loadAssets(ids: string[]): Promise<LoadAssetsResult> {
+  return asOwner(async (owner) => {
+    if (!Array.isArray(ids) || ids.length > MAX_ASSETS || !ids.every(isUuid)) return INVALID
+    const found = await new PrismaContentRepository().findAssets(owner, [...new Set(ids)])
+    const assets = found.map(({ id, kind, width, height, durationMs, alt, caption }) => ({ id, kind, width, height, durationMs, alt, caption }))
+    return { ok: true, assets } as const
+  })
+}
+
+/** What an image shows, for who cannot see it. It is live at once in every entry that uses the image. */
+export async function describeAsset(id: string, alt: string): Promise<DescribeAssetResult> {
+  return asOwner(async (owner) => {
+    if (!isUuid(id) || !isAltText(alt)) return INVALID
+    const done = await purging(() => new PrismaContentRepository().describeAsset(owner, id, alt.trim()))
+    return done ? ({ ok: true } as const) : NOT_FOUND
   })
 }
 

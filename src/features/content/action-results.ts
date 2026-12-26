@@ -1,6 +1,7 @@
 import type { PublishOutcome, SaveDraftOutcome } from "./content-repository"
-import type { EntryForEditing, OwnerEntrySummary, PublishedSummary, ReaderEntry } from "./entry"
+import type { EntryForEditing, OwnerEntrySummary, PublishedSummary, ReaderAsset, ReaderEntry } from "./entry"
 import type { DraftProblem } from "./entry-draft"
+import type { CompleteUploadResult, PrepareUploadResult } from "./media/upload/upload-view"
 
 /** What the Server Actions answer (actions.ts). None of them throws for these. */
 
@@ -16,6 +17,10 @@ export type SetVisibilityResult = ArchiveResult
 export type ReorderResult = ArchiveResult
 export type ListForOwnerResult = { ok: true; entries: OwnerEntrySummary[] } | OwnerFailure
 export type GetForEditingResult = { ok: true; entry: EntryForEditing } | NotFound | OwnerFailure
+export type PrepareAssetUploadResult = PrepareUploadResult | OwnerFailure
+export type CompleteAssetUploadResult = CompleteUploadResult | OwnerFailure
+export type LoadAssetsResult = { ok: true; assets: ReaderAsset[] } | OwnerFailure
+export type DescribeAssetResult = ArchiveResult
 
 export type ListPublishedResult = { ok: true; entries: PublishedSummary[] } | { ok: false; error: "unavailable" }
 export type GetPublishedResult = { ok: true; entry: ReaderEntry | null } | { ok: false; error: "unavailable" }

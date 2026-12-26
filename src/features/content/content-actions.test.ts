@@ -7,11 +7,28 @@ const mocks = vi.hoisted(() => ({
   currentOwner: vi.fn(),
   currentVisitor: vi.fn(),
   updateTag: vi.fn(),
+  revalidateTag: vi.fn(),
+  after: vi.fn(),
+  describe: vi.fn(),
+  destroy: vi.fn(),
   repository: {} as Record<string, ReturnType<typeof import("vitest").vi.fn>>,
   built: 0,
 }))
-vi.mock("@/features/auth/session", () => ({ currentOwner: mocks.currentOwner, currentVisitor: mocks.currentVisitor }))
-vi.mock("next/cache", () => ({ updateTag: mocks.updateTag, unstable_cache: vi.fn() }))
+const SECRET = Buffer.alloc(32, 7).toString("base64url")
+vi.mock("@/features/auth/session", () => ({
+  currentOwner: mocks.currentOwner,
+  currentVisitor: mocks.currentVisitor,
+  getSessionSecret: () => SECRET,
+}))
+vi.mock("next/cache", () => ({ updateTag: mocks.updateTag, revalidateTag: mocks.revalidateTag, unstable_cache: vi.fn() }))
+vi.mock("next/server", () => ({ after: mocks.after }))
+vi.mock("@/features/memories/cloudinary-admin-assets", () => ({ readCloudinaryConfig: () => ({ cloudName: "nube", apiKey: "1", apiSecret: "shhh" }) }))
+vi.mock("./media/upload/cloudinary-files", () => ({
+  CloudinaryFiles: class {
+    describe = mocks.describe
+    destroy = mocks.destroy
+  },
+}))
 vi.mock("./prisma-content-repository", () => ({
   PrismaContentRepository: class {
     constructor() {
@@ -27,7 +44,7 @@ import { PUBLIC_CONTENT_TAG } from "./public-content"
 
 const ID = "00000000-0000-4000-8000-000000000001"
 const OWNER = { handle: "patricio" }
-const METHODS = ["createEntry", "saveDraft", "publish", "setStatus", "setVisibility", "reorder", "listForOwner", "getForEditing", "listPublished", "getPublished"]
+const METHODS = ["createEntry", "saveDraft", "publish", "setStatus", "setVisibility", "reorder", "listForOwner", "getForEditing", "listPublished", "getPublished", "findAssets", "findAssetByPublicId", "createAsset", "describeAsset"]
 
 /** Every owner action with arguments it would accept. */
 const OWNER_ACTIONS: [string, () => Promise<unknown>][] = [
@@ -40,9 +57,13 @@ const OWNER_ACTIONS: [string, () => Promise<unknown>][] = [
   ["reorder", () => actions.reorder("now", [ID])],
   ["listForOwner", () => actions.listForOwner()],
   ["getForEditing", () => actions.getForEditing(ID)],
+  ["prepareAssetUpload", () => actions.prepareAssetUpload({ kind: "image", format: "jpg", bytes: 10 })],
+  ["completeAssetUpload", () => actions.completeAssetUpload({ ticket: "x", alt: "Una foto" })],
+  ["loadAssets", () => actions.loadAssets([ID])],
+  ["describeAsset", () => actions.describeAsset(ID, "Una foto")],
 ]
 /** The ones that can change what the public cache holds. */
-const PURGING = ["publish", "unpublish", "archive", "setVisibility", "reorder"]
+const PURGING = ["publish", "unpublish", "archive", "setVisibility", "reorder", "describeAsset"]
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -82,6 +103,11 @@ describe("as the owner", () => {
     ["reorder twice", () => actions.reorder("now", [ID, ID])],
     ["reorder shape", () => actions.reorder("now", { length: 1 } as never)],
     ["getForEditing", () => actions.getForEditing(7 as never)],
+    ["loadAssets", () => actions.loadAssets(["x"])],
+    ["loadAssets shape", () => actions.loadAssets({ length: 1 } as never)],
+    ["describeAsset id", () => actions.describeAsset("x", "a")],
+    ["describeAsset text", () => actions.describeAsset(ID, "a".repeat(301))],
+    ["describeAsset shape", () => actions.describeAsset(ID, { length: 1 } as never)],
   ])("refuses malformed arguments before the database: %s", async (_label, run) => {
     expect(await run()).toMatchObject({ ok: false, error: "invalid" })
     for (const method of Object.values(mocks.repository)) expect(method).not.toHaveBeenCalled()
@@ -115,9 +141,9 @@ describe("as the owner", () => {
   })
 
   it("answers not_found for an entry or an order that does not exist", async () => {
-    for (const method of ["setStatus", "setVisibility", "reorder"]) mocks.repository[method].mockResolvedValue(false)
+    for (const method of ["setStatus", "setVisibility", "reorder", "describeAsset"]) mocks.repository[method].mockResolvedValue(false)
     mocks.repository.getForEditing.mockResolvedValue(null)
-    for (const run of [() => actions.archive(ID), () => actions.setVisibility(ID, "public"), () => actions.reorder("now", [ID]), () => actions.getForEditing(ID)]) {
+    for (const run of [() => actions.archive(ID), () => actions.setVisibility(ID, "public"), () => actions.reorder("now", [ID]), () => actions.getForEditing(ID), () => actions.describeAsset(ID, "a")]) {
       expect(await run()).toEqual({ ok: false, error: "not_found" })
     }
   })
@@ -126,6 +152,8 @@ describe("as the owner", () => {
     for (const method of Object.values(mocks.repository)) method.mockResolvedValue(true)
     await run()
     expect(mocks.updateTag.mock.calls).toEqual(PURGING.includes(name) ? [[PUBLIC_CONTENT_TAG]] : [])
+    // And again a moment later (expirePublicContent), for a read that was already on its way.
+    expect(mocks.after).toHaveBeenCalledTimes(PURGING.includes(name) ? 1 : 0)
   })
 
   it.each(OWNER_ACTIONS.filter(([name]) => PURGING.includes(name)))(
@@ -144,6 +172,43 @@ describe("as the owner", () => {
       expect(vi.mocked(console.warn).mock.calls.flat().join(" ")).not.toContain("hunter2")
     },
   )
+})
+
+describe("the owner's files", () => {
+  it("lets one file up, and records it once it is there, under the owner", async () => {
+    const prepared = await actions.prepareAssetUpload({ kind: "image", format: "jpg", bytes: 10 })
+    if (!prepared.ok) throw new Error(prepared.error)
+    const publicId = prepared.upload.fields.public_id
+    mocks.repository.findAssetByPublicId.mockResolvedValue(null)
+    mocks.describe.mockResolvedValue({ publicId, resourceType: "image", type: "authenticated", format: "jpg", bytes: 10, width: 4, height: 3, durationSeconds: null, isAudio: false })
+    mocks.repository.createAsset.mockImplementation(async (_owner, asset) => ({ id: ID, ...asset }))
+    const completed = await actions.completeAssetUpload({ ticket: prepared.upload.ticket, alt: "Una foto" })
+    expect(completed).toEqual({ ok: true, asset: { id: ID, kind: "image", width: 4, height: 3, durationMs: null, alt: "Una foto", caption: "" } })
+    expect(mocks.repository.createAsset).toHaveBeenCalledWith(OWNER, expect.objectContaining({ publicId }))
+    expect(JSON.stringify([prepared, completed])).not.toContain("shhh")
+
+    // The ticket is this owner's: another account that became the owner cannot use it.
+    mocks.currentOwner.mockResolvedValue({ handle: "otra" })
+    expect(await actions.completeAssetUpload({ ticket: prepared.upload.ticket, alt: "Una foto" })).toEqual({ ok: false, error: "ticket" })
+  })
+
+  it("says a file is unavailable, without a detail, when Cloudinary does not answer", async () => {
+    const prepared = await actions.prepareAssetUpload({ kind: "audio", format: "mp3", bytes: 10 })
+    if (!prepared.ok) throw new Error(prepared.error)
+    mocks.repository.findAssetByPublicId.mockResolvedValue(null)
+    mocks.describe.mockRejectedValue(new Error("hunter2"))
+    expect(await actions.completeAssetUpload({ ticket: prepared.upload.ticket, alt: "" })).toEqual({ ok: false, error: "unavailable" })
+    expect(vi.mocked(console.warn).mock.calls.flat().join(" ")).not.toContain("hunter2")
+  })
+
+  it("reads files for the editor without saying where they are kept, and trims a description", async () => {
+    mocks.repository.findAssets.mockResolvedValue([{ id: ID, kind: "audio", publicId: "content/secreto", format: "mp3", bytes: 9, width: null, height: null, durationMs: 9, alt: "", caption: "" }])
+    expect(await actions.loadAssets([ID, ID])).toEqual({ ok: true, assets: [{ id: ID, kind: "audio", width: null, height: null, durationMs: 9, alt: "", caption: "" }] })
+    expect(mocks.repository.findAssets).toHaveBeenCalledWith(OWNER, [ID])
+    mocks.repository.describeAsset.mockResolvedValue(true)
+    expect(await actions.describeAsset(ID, " Una foto ")).toEqual({ ok: true })
+    expect(mocks.repository.describeAsset).toHaveBeenCalledWith(OWNER, ID, "Una foto")
+  })
 })
 
 describe("reading, as a visitor", () => {
