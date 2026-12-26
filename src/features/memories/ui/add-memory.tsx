@@ -267,7 +267,8 @@ function MemoryForm({
       setAnnouncement(stepAnnouncement(next))
       // A failed save is about the last step; it does not follow the visitor back.
       setErrors((e) => ({ ...e, form: undefined }))
-      if (scroller.current) scroller.current.scrollTop = 0
+      // A new step starts at its top, not on the way there.
+      scroller.current?.scrollTo?.({ top: 0, behavior: "instant" })
     }
     setFocusAsk({ to: focus })
   }

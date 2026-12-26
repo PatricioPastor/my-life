@@ -1,0 +1,97 @@
+# Design
+
+How this site looks, moves and speaks. Read it before changing anything a visitor sees.
+
+- **Exact values:** [`design/system.md`](design/system.md)
+- **What inspires it:** [`design/references/`](design/references/README.md)
+- **Explorations:** `design/<name>/`, one folder per design
+
+## The idea
+
+The site is a night sky made of characters and dots. You arrive through a portal, land among stars, and each star opens a part of my life. It should feel like exploring a place, not browsing a website.
+
+Three things follow from that:
+
+1. **The place comes first.** No header, menu or footer over the sky. Navigation is contextual and quiet.
+2. **Everything is text or dots.** Glyphs and halftone cells carry the image. Photos and videos belong to the content, not to the decoration.
+3. **Nothing is in the way.** Entering takes one click. An effect that delays an action is wrong, however good it looks.
+
+## Color
+
+- Black void, light ink, and embers from the portal's rings.
+- `--signal` yellow marks what matters: the primary action, focus, a marked phrase. It is a border or a line, never a fill or a long text.
+- One accent per scene. The memories are the exception: a cool sky, because they are another place.
+- Never tell a state with color alone. A locked star also has a padlock and a dashed ring.
+
+## Type
+
+| Family | For | Not for |
+| --- | --- | --- |
+| Silkscreen | Short labels and buttons, 12 px | Sentences to read |
+| Doto | Titles of places and entries | Anything under 28 px |
+| Spectral | Reading: stories, writings, explanations | Controls |
+| Gambarino | The intro's phrases | Anything else |
+| Switzer | Case studies | Anything else |
+
+- Reading columns are 640 px wide at most, 18 to 21 px, with generous line height.
+- Gambarino and Switzer load only from the Fontshare API. Their files are never committed: the license forbids it.
+
+## Shape and space
+
+- Square corners, one-pixel lines, no shadows and no cards. Alignment and space make the groups.
+- Use the spacing tokens. Touch targets are at least 44 px, and buttons 48 px.
+- Toolbars are one line. In the editor the bar slides away while writing.
+
+## Glyphs
+
+- Characters follow the form they draw: around a ring, along a branch.
+- Each material or place may have its own alphabet.
+- Density makes the light. Shadow is empty black, not gray characters.
+- Never use glyph art for something that has to be read or pressed.
+
+## Motion
+
+- Motion explains where you are going or what changed. Otherwise it does not exist.
+- Controls take 160 to 360 ms with `cubic-bezier(0.23, 1, 0.32, 1)`. Crossing the portal takes 1.5 s at most.
+- Actions work while an animation plays.
+- With `prefers-reduced-motion`, content appears in place, without travel.
+
+## Scrolling
+
+**Everything that scrolls has the site's scrollbar and scrolls smoothly.** Both come from the base styles in `src/app/globals.css`, so a new scrollable area gets them with no extra code.
+
+- Never hide or restyle a scrollbar in a component.
+- Smooth scrolling turns off with `prefers-reduced-motion`.
+- To move a scroll from code, use `scrollTo` with its behavior. Never assign `scrollTop`. Use `"instant"` only when gliding would confuse, such as opening the next step of a form at its top.
+- An area inside a panel contains its own scroll (`overscroll-contain`).
+
+`src/shared/ui/scrollbars.test.ts` enforces these rules.
+
+## Panels and pointer
+
+- A panel is the void color with a faint border. What is behind it stays faintly visible.
+- It opens where it was asked for, traps focus, closes with Escape, and gives focus back.
+- The reticle is always drawn above every panel. `src/features/cursor/cursor-layer.test.ts` enforces it.
+
+## Words
+
+- Interface copy is in neutral Spanish, with "tú". It is short and says what will happen: "Entrar de incógnito", not "Comenzar".
+- They are "recuerdos", never "memorias".
+- An error says what happened and what to do next.
+
+## Performance
+
+The reference machine is a ThinkPad T470s with integrated graphics.
+
+- Aim for 60 fps there, and never drop below 30.
+- When a device cannot keep up, it loses resolution or frame rate by itself.
+- What is out of sight does not draw.
+- Measure before and after touching the sky or the portal.
+
+## Before finishing
+
+- [ ] Works at 360, 390 and 1440 px wide, with nothing cut or overlapping
+- [ ] Works with touch, with a keyboard, and with less motion
+- [ ] Text contrast is at least 4.5:1
+- [ ] Loading, empty, error and no-access states exist
+- [ ] Every scroll follows the rule above

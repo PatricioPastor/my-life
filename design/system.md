@@ -1,4 +1,6 @@
-# my-life design system
+# my-life design tokens
+
+The rules for using them are in [`DESIGN.md`](../DESIGN.md).
 
 Read from the project on 2026-12-26. Artboards cannot load the site's web fonts, so they use the fallback each family declares.
 
@@ -48,6 +50,11 @@ No elevation shadows. Text over the sky uses `0 1px 10px rgba(0,0,0,.9)` (`src/f
 
 - Standard easing: `cubic-bezier(0.23, 1, 0.32, 1)`, 160 to 360 ms for controls and page turns (`src/app/globals.css`).
 - Under `prefers-reduced-motion` content appears without travel.
+
+## Scrolling
+
+- Scrollbar: 6px (`--scrollbar-size`), square thumb in `--ink-faint` at 60%, full on hover, no track (`src/app/globals.css`).
+- `scroll-behavior: smooth` everywhere, off with reduced motion (`src/app/globals.css`).
 
 ## Components
 

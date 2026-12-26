@@ -299,6 +299,16 @@
   }
 }
 
+/* Smooth scrolling: everything that scrolls, unless the visitor asked for less motion. A jump that must be instant says so
+ * itself: scrollTo({ behavior: "instant" }). DESIGN.md, "Scrolling". */
+@layer base {
+  @media (prefers-reduced-motion: no-preference) {
+    * {
+      scroll-behavior: smooth;
+    }
+  }
+}
+
 /* Landing motion, ported from the design canvas. Curves and durations are exact. */
 @layer components {
   .ui button {

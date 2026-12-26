@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 
@@ -56,5 +56,26 @@ describe("scrollbars", () => {
     expect(standard).toContain(`scrollbar-color: ${AT_REST} transparent;`)
     // Outside that guard, setting them would switch Chromium's pseudo-elements off.
     expect(bars.replace(standard, "")).not.toMatch(/scrollbar-(width|color):/)
+  })
+})
+
+describe("scrolling", () => {
+  const files = readdirSync(join(process.cwd(), "src"), { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(tsx?|css)$/.test(file) && !file.includes(".test.") && !file.startsWith("generated"))
+    .map((file) => ({ file, source: readFileSync(join(process.cwd(), "src", file), "utf8") }))
+
+  it("is smooth in everything that scrolls, unless the visitor asked for less motion", () => {
+    const smooth = blockAt("@media (prefers-reduced-motion: no-preference)", css.indexOf("Smooth scrolling"))
+    expect(rule(smooth, "*")).toMatch(/scroll-behavior: smooth;/)
+    expect(css.match(/scroll-behavior: smooth/g)).toHaveLength(1)
+    expect(files.filter(({ source }) => /scroll-(auto|smooth)\b/.test(source)).map(({ file }) => file)).toEqual([])
+  })
+
+  it("never hides or restyles a scrollbar in a component", () => {
+    expect(files.filter(({ file, source }) => file.endsWith(".tsx") && /scrollbar-(width|color|none|hide)/.test(source)).map(({ file }) => file)).toEqual([])
+  })
+
+  it("jumps only on purpose: a scroll position is never assigned, it goes through scrollTo with its behavior", () => {
+    expect(files.filter(({ source }) => /\.scroll(Top|Left)\s*=[^=]/.test(source)).map(({ file }) => file)).toEqual([])
   })
 })

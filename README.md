@@ -105,6 +105,7 @@ The layout says what the app does, not which framework it uses.
 
 ```
 content/               Markdown: the intro story and the projects
+DESIGN.md              the design rules; tokens and references are in design/
 odd/tasks/             one document per feature: request, decisions, evidence
 prisma/                schema and migrations
 scripts/accounts/      owner commands
