@@ -21,7 +21,9 @@ The galaxy, the projects and `/trabajo` work without any environment variable. A
 | --- | --- | --- |
 | `/` | The portal, then the galaxy | Everyone. Memories need an approved account |
 | `/trabajo`, `/trabajo/<slug>` | Only my projects, for direct links | Everyone, and the only section search engines index |
+| `/leer/<star>/<slug>` | One published entry: `historias`, `escritos` or `ahora` | Everyone, or approved accounts only, as each entry says |
 | `/m/<token>` | One approved memory, shared by link | Anyone with the link |
+| `/estudio`, `/estudio/<id>` | Where the owner writes | Only the owner. It is a 404 for anyone else |
 
 ## Accounts
 
@@ -43,7 +45,17 @@ Approved visitors can upload a photo or a voice recording. A new memory is also 
 
 ## Content
 
-The owner's stories, writings, projects and "now" live in three tables, and only the account set with `accounts:make-owner` can write them. The server checks it on every action and row-level security checks it again. There are no screens for this yet.
+The owner's stories, writings, projects and "now" live in three tables, and only the account set with `accounts:make-owner` can write them. The server checks it on every action and row-level security checks it again.
+
+They are written at `/estudio`. The text saves itself while you type, and stays on the device until the server has it. Nothing is live until you press "Publicar", and a published entry can be edited without changing what readers see. Selecting words offers to attach an audio, an image, a video or another entry to them.
+
+| File | Formats | Limit |
+| --- | --- | --- |
+| Image | JPG, PNG, WebP, HEIC | 10 MB |
+| Video | MP4, MOV, WebM | 100 MB and 10 minutes |
+| Audio, or a recording | MP3, M4A, AAC, OGG, WAV, WebM | 100 MB and 60 minutes |
+
+Files go from the browser straight to Cloudinary, and the server checks each one there before using it. The limits are in `src/features/content/media/upload/limits.ts`.
 
 | Table | What it holds |
 | --- | --- |
@@ -61,6 +73,15 @@ Create `content/projects/<slug>.md`, using `content/projects/voltaicco.md` as th
 - Logos go in `public/projects/<slug>/` as SVG files.
 - Run `pnpm vitest run src/shared/content src/features/projects` to check it before pushing.
 
+To edit those projects at `/estudio`, bring them into the database once, with the same address, order and text:
+
+```bash
+pnpm content:import-projects            # says what it would create, and writes nothing
+pnpm content:import-projects --apply    # creates them, published and public
+```
+
+It uses `DIRECT_URL` and writes everything in one transaction. An address that is already in the database is skipped, so running it again is safe. The intro in `content/intro` stays in Markdown.
+
 ## Environment variables
 
 Set them in `.env.local` for development and in the Vercel project for production. Env files are git-ignored: never commit a real value.
@@ -69,10 +90,10 @@ Set them in `.env.local` for development and in the Vercel project for productio
 | --- | --- | --- |
 | `DATABASE_URL` | Memories | Pooled Neon URL of the restricted `app_user` role |
 | `AUTH_DATABASE_URL` | Accounts | Pooled Neon URL of the restricted `auth_user` role |
-| `DIRECT_URL` | Migrations, account commands | Unpooled Neon URL of the owner role. The site never connects with it |
+| `DIRECT_URL` | Migrations, account and content commands | Unpooled Neon URL of the owner role. The site never connects with it |
 | `BETTER_AUTH_SECRET` | Accounts | Signs sessions. At least 32 random bytes |
-| `SESSION_SECRET` | Memories | Signs share links and upload tickets. At least 32 random bytes. Changing it breaks existing share links |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Memories | Photo and audio storage |
+| `SESSION_SECRET` | Memories, content files | Signs share links and upload tickets. At least 32 random bytes. Changing it breaks existing share links |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Memories, content files | Image, video and audio storage |
 | `NEXT_PUBLIC_SITE_URL` | Optional | Canonical URL. Falls back to Vercel's production domain, then to localhost |
 | `NEXT_PUBLIC_GA_ID` | Optional | Google Analytics |
 
@@ -122,7 +143,7 @@ content/               Markdown: the intro story and the projects
 DESIGN.md              the design rules; tokens and references are in design/
 odd/tasks/             one document per feature: request, decisions, evidence
 prisma/                schema and migrations
-scripts/accounts/      owner commands
+scripts/               owner commands: accounts and the projects import
 src/
   app/                 routes only, kept thin
   features/
@@ -134,7 +155,8 @@ src/
     facets/            the stars and their places
     orb/               the memory star
     memories/          upload, places, views, sharing and the constellation
-    content/           the owner's entries: document format, drafts, publishing and the public cache
+    content/           the owner's entries: document format, drafts, publishing, files, the reader and the public cache
+    studio/            where the owner writes: the list, the editor, autosave and uploads
     projects/          parses and loads the case studies
     work/              the /trabajo experience
     reader/            the story and case-study readers
