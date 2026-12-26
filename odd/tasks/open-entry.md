@@ -13,6 +13,7 @@
 - **S6 No question.** The "¿qué te trae por acá?" fork is removed. `/trabajo` stays as a direct link and Proyectos stays a star.
 - **S7 Friction.** "siento que hay mucha friccion para entrar a la pagina web". CTAs are usable while the portal is still building. A visitor with a session goes through without clicking or typing. Incognito needs one click and no typing.
 - **S8 Database rule (standing).** RLS (ENABLE and FORCE) on every table, snake_case mapping, runtime never connects as owner.
+- **S9 Portal sequence.** "animación de como que se concentra y se genera el portal pero antes, evaluar si esta activo o la aceleración por hardware y luego realizar la animación". First check hardware acceleration, then animate: energy concentrates into a point and the portal is generated from it. Without acceleration, a light version plays with a discreet notice; the CTAs work the same.
 
 ## Design
 
@@ -28,7 +29,7 @@
 ## Tasks
 
 - [ ] **T1** (S1-S3, S8) Accounts: schema, migration, lint rules for auth tables, better-auth server, route, client port, `currentVisitor` on approved accounts, owner commands (list, approve, reject, reset password). Route: worker.
-- [ ] **T2** (S5, S7) Portal entry: self-building portal component with two CTAs. Route: worker.
+- [ ] **T2** (S5, S7, S9) Portal entry: self-building portal component with two CTAs. Route: worker.
 - [ ] **T3** (S1, S4-S7) Integration: `/` uses the portal, journey without gate, sign-in panel, memory star CTA, pending state; remove Instagram gate, greeting and fork. Route: after T1 and T2.
 - [ ] **T4** README, including every environment variable. The env example file is off limits to the agent (safety policy); the user updates it. Route: inline.
 - [ ] **T5** Deliver: user applies the migration, sets `auth_user` and env vars, approves push.
@@ -40,3 +41,5 @@ Forecast: about 2,500 authored lines including tests and removals. Slices: T1, T
 - **L1 (2026-12-26, user):** "Si, en realidad, lo que vamos a hacer, es, mejorar el inicio. Primero, habria que agregar better-auth y perY mitir lo siguiente: La idea es que inicien con usuario y contraseña. Pero por ahora, que se pueda ingresar como incognito. Eso para que, puedan explorar la pagina igual y las memorias, van a estar bloqueadas. Que haya un CTA sobre las memorais que si no autenticaste, te permita autneticar desde esa estrella. Y lo otro, es que, siento que hay mucha friccion para entrar a la pagina web"
 - **L2 (2026-12-26, user choices):** registration: "Registro abierto, vos aprobás". Email: "No, sólo usuario y contraseña". Entry: "Saca el buenonia y buenanoche y haria una buena animacion de construccion del portal y tenes dos CTA". Fork: "Sacarla".
 - **L3 (evidence):** better-auth 1.7.32 supports Prisma 7, Next 16 and Vitest 5; its username plugin still requires an email internally. Today a first visit takes about 8 s, 3 clicks and typing; a returning one about 7.7 s, 2 clicks and typing, because the cookie is never read.
+- **L4 (2026-12-26, user):** "O sea, podrias hacer animación de como que se concentra y se genera el portal pero antes, evaluar si esta activo o la aceleración por hardware y luego realizar la animación". Added S9.
+- **L5 (baseline):** 3657 tests pass (210 files, 38 s); typecheck and lint clean at `7d6eba7`.
