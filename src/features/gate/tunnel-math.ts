@@ -19,6 +19,19 @@ export function nextRingIndex(phase: number, birthRadius: number = BIRTH_RADIUS)
   return Math.floor(ringDepth(birthRadius, phase)) + 1
 }
 
+/** Width (short-side fraction) of the soft edge where a building tunnel fades out past its revealed radius. */
+const REVEAL_EDGE = 0.08
+
+/**
+ * How much of the tunnel shows at radius `r` while it is revealed out to `reveal` (both short-side fractions):
+ * 1 well inside, 0 well outside, a smoothstep across the edge, and nothing at all before any reveal.
+ */
+export function revealMask(r: number, reveal: number): number {
+  if (!(reveal > 0)) return 0
+  const x = Math.min(Math.max((reveal - r) / REVEAL_EDGE + 0.5, 0), 1)
+  return x * x * (3 - 2 * x)
+}
+
 /** `fg` laid over `bg` at `share` (0..1), as an uppercase hex. */
 export function mixHex(fg: string, bg: string, share: number): string {
   const a = hexToRgb(fg)

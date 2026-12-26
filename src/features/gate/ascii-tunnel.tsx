@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { createTunnelRenderer, type TunnelPalette, type TunnelRenderer } from "./create-tunnel-renderer"
+import { createTunnelRenderer, type TunnelBuild, type TunnelPalette, type TunnelRenderer } from "./create-tunnel-renderer"
 import type { GateStatus } from "./gate-machine"
 
 interface AsciiTunnelProps {
@@ -10,20 +10,26 @@ interface AsciiTunnelProps {
   seed?: number
   /** Tints the tunnel; left out, it is the warm portal. Keep it referentially stable (a constant). */
   palette?: TunnelPalette
+  /** Grows the portal before it lives; read once, when the canvas starts. Left out, the tunnel is there at once. */
+  build?: TunnelBuild
+  /** Caps the frame rate (the light version); left out, every frame is drawn. */
+  maxFps?: number
+  /** Called when the canvas cannot start (no 2D context), so the caller can show something else. */
+  onUnavailable?: () => void
 }
 
-export function AsciiTunnel({ gate, seed, palette }: AsciiTunnelProps) {
+export function AsciiTunnel({ gate, seed, palette, build, maxFps, onUnavailable }: AsciiTunnelProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const bloomRef = useRef<HTMLCanvasElement>(null)
   const rendererRef = useRef<TunnelRenderer | null>(null)
 
   // The loop reads the gate through a getter, so a state change never restarts the canvas.
-  const live = useRef({ gate })
+  const live = useRef({ gate, build, onUnavailable })
   useEffect(() => {
-    live.current = { gate }
+    live.current = { gate, build, onUnavailable }
     // A static (reduced motion) frame has no loop to notice the change, so repaint it.
     rendererRef.current?.refresh()
-  }, [gate])
+  }, [gate, build, onUnavailable])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -34,13 +40,16 @@ export function AsciiTunnel({ gate, seed, palette }: AsciiTunnelProps) {
       seed,
       bloom: bloomRef.current,
       palette,
+      build: live.current.build,
+      maxFps,
     })
+    if (!renderer) live.current.onUnavailable?.()
     rendererRef.current = renderer
     return () => {
       renderer?.stop()
       rendererRef.current = null
     }
-  }, [seed, palette])
+  }, [seed, palette, maxFps])
 
   return (
     <>

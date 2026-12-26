@@ -5,13 +5,40 @@ import { createHeartbeat } from "./heartbeat"
 import { PORTAL } from "./portal-palette"
 import { TANGENT_GLYPHS, gridFor, tangentIndex, type Grid } from "./glyphs"
 import { createRingColorSequence } from "./ring-colors"
-import { DIM_SHARE, mixHex, ringDepth } from "./tunnel-math"
+import { DIM_SHARE, mixHex, revealMask, ringDepth } from "./tunnel-math"
 
 /** What the tunnel is painted with: the ring colors it cycles through, and the near-black it fades into. */
 export interface TunnelPalette {
   rings: readonly string[]
   deep: string
 }
+
+/** One ASCII particle of a building portal: offset from the vanishing point (short-side units), brightness 0..1, ring color index. */
+export interface TunnelBuildParticle {
+  x: number
+  y: number
+  b: number
+  c: number
+}
+
+/** What a portal still building looks like at one instant; every field is a plain value so the timeline stays pure. */
+export interface TunnelBuildFrame {
+  particles: readonly TunnelBuildParticle[]
+  /** Brightness 0..1 of the dense point at the vanishing point, and its radius (short-side fraction). */
+  core: number
+  coreSize: number
+  /** Radius (short-side fraction) out to which the tunnel already shows. */
+  reveal: number
+  /** 0..1: how much of the tunnel's own brightness and glow is there yet. */
+  tunnel: number
+  /** Opening rings: a bright band at `center` (short-side fraction) with brightness `gain`. */
+  waves: readonly { center: number; gain: number }[]
+  /** Extra speed while the rings open, so they race out and then settle. */
+  rush: number
+}
+
+/** Advances a build by `dt` seconds and returns its frame; null once the portal is built (and from then on). */
+export type TunnelBuild = (dt: number) => TunnelBuildFrame | null
 
 export interface TunnelOptions {
   /** Read every frame, so a state change never restarts the loop. */
@@ -22,6 +49,10 @@ export interface TunnelOptions {
   bloom?: HTMLCanvasElement | null
   /** Defaults to the warm portal; a trip to another place can tint the same tunnel instead of forking it. */
   palette?: TunnelPalette
+  /** Grows the portal from nothing before it lives; left out (or under reduced motion) the tunnel is there at once. */
+  build?: TunnelBuild
+  /** Caps the frame rate (a light version for a browser without acceleration); left out, every frame is drawn. */
+  maxFps?: number
 }
 
 export interface TunnelRenderer {
@@ -34,12 +65,16 @@ const RAMP = " .:-=+*#%@"
 // Ring spines use the direction glyphs; everything else keeps the brightness ramp.
 const CHARS = [...RAMP, ...TANGENT_GLYPHS]
 const SPINE_FROM = 0.55
+/** An opening ring (a building portal's band) is drawn as a line from a lower brightness, so it reads crisp. */
+const BAND_SPINE_FROM = 0.3
 const BLEND_STEPS = 6
 const FULL_FROM = 0.36
 /** Radius (short-side fraction) where a wave starts and where it leaves the screen. */
 const WAVE_FROM = 0.03
 const WAVE_TO = 0.9
 const BIRTH_RADIUS = 0.03
+/** A portal the visitor leaves while it is still building finishes this many times faster. */
+const LEAVE_BUILD_RATE = 4
 
 function hash(a: number, b: number): number {
   let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0
@@ -93,6 +128,10 @@ export function createTunnelRenderer(
   let raf = 0
   let visible = true
   let alive = true
+  // Reduced motion never builds: the finished portal is the only frame it draws.
+  let built = !options.build || reduced
+  let lastDraw = last
+  const minFrameMs = options.maxFps && options.maxFps > 0 ? 1000 / options.maxFps : 0
 
   const palette: TunnelPalette = options.palette ?? PORTAL
   const seed = options.seed ?? Math.floor(Math.random() * 0x100000000)
@@ -113,13 +152,18 @@ export function createTunnelRenderer(
   function draw(dt: number) {
     if (!alive || !ctx) return
     const gate = options.getGate()
-    // A static tunnel neither beats nor surges.
-    const pulse = reduced ? null : beat
+    let build: TunnelBuildFrame | null = null
+    if (!built && options.build) {
+      build = options.build(dt * (gate === "granted" ? LEAVE_BUILD_RATE : 1))
+      built = !build
+    }
+    // A static tunnel neither beats nor surges; a building one beats for the first time once it is built.
+    const pulse = reduced || build ? null : beat
     if (pulse) pulse.advance(dt, gate)
     const sample = pulse ? pulse.sample() : null
     const surge = sample ? sample.surge : 0
 
-    speed += (targetSpeed(gate) - speed) * (1 - Math.exp(-dt * (gate === "granted" ? 1.4 : 3)))
+    speed += (targetSpeed(gate) + (build ? build.rush : 0) - speed) * (1 - Math.exp(-dt * (gate === "granted" ? 1.4 : 3)))
     phase += (speed + surge * surgeSpeed(gate)) * dt
     twist += speed * dt * 0.012
     const follow = 1 - Math.exp(-dt * 2.2)
@@ -128,7 +172,13 @@ export function createTunnelRenderer(
     const gain = gate === "granted" ? 1 + Math.min(speed / 7, 1) * 0.7 : gate === "denied" ? 0.55 : 1
 
     bands.length = 0
-    if (sample) {
+    if (build) {
+      for (const wave of build.waves) {
+        if (wave.gain < 0.01) continue
+        // An opening ring is a thin line, not a heartbeat's wide wave.
+        bands.push({ center: wave.center, invWidth: 1 / (0.012 + 0.03 * wave.center), gain: wave.gain })
+      }
+    } else if (sample) {
       for (let w = 0; w < sample.waveCount; w++) {
         const wave = sample.waves[w]
         if (wave.fade < 0.01) continue
@@ -168,21 +218,44 @@ export function createTunnelRenderer(
         // Far (near the vanishing point) fades into the dark, so the tunnel reads as deep.
         const fog = Math.min(1, Math.max(0, (r - 0.025) / 0.34))
         const depth = 0.14 + 0.86 * Math.pow(fog, 1.4)
-        let v = ring * gap * depth * gain
-        if (hash(i * 31 + ringIdx * 7, j) > 0.955) v = Math.max(v, 0.14 * depth * gain)
+        // A building portal shows its tunnel only inside the revealed radius, and only as bright as it has grown.
+        const shown = build ? revealMask(r, build.reveal) * build.tunnel : 1
+        const spine = ring * gap * shown
+        let v = spine * depth * gain
+        if (hash(i * 31 + ringIdx * 7, j) > 0.955) v = Math.max(v, 0.14 * depth * gain * shown)
+        if (build && build.core > 0 && r < build.coreSize) {
+          const k = 1 - r / build.coreSize
+          v += build.core * (0.35 + 0.9 * k * k)
+        }
+        let band = 0
         for (const b of bands) {
           const d = (r - b.center) * b.invWidth
-          if (d < 2.4 && d > -2.4) v += b.gain * Math.exp(-d * d) * (0.25 + 0.75 * depth) * 0.85
+          if (d < 2.4 && d > -2.4) band += b.gain * Math.exp(-d * d) * (0.25 + 0.75 * depth) * 0.85
         }
+        v += band
         if (v < 0.07) continue
         // The bright spine of a ring follows its direction; its fading tail and the dots keep the brightness ramp.
         const ci =
-          ring * gap >= SPINE_FROM && depth > 0.3
+          (spine >= SPINE_FROM || (build !== null && band >= BAND_SPINE_FROM)) && depth > 0.3
             ? RAMP.length + tangentIndex(dx, dy)
             : Math.min(RAMP.length - 1, Math.max(1, Math.round(v * (RAMP.length - 1))))
         // Brightness picks the glyph and the level; the ring pair and its phase pick a smoothly blended color.
         const key = cache.key(rings.indexAt(ringIdx), rings.indexAt(ringIdx + 1), blendStep(ph, BLEND_STEPS), v >= FULL_FROM ? 0 : 1)
         groups[key].push(x, y, ci)
+      }
+    }
+
+    // Particles snap to the same grid and glyph ramp as the tunnel, so the build speaks its language.
+    if (build) {
+      const k = palette.rings.length
+      for (const p of build.particles) {
+        if (p.b < 0.07) continue
+        const i = Math.floor((cx + p.x * minSide) / cw)
+        const j = Math.floor((cy + p.y * minSide) / ch)
+        if (i < 0 || j < 0 || i >= cols || j >= rows) continue
+        const ci = Math.min(RAMP.length - 1, Math.max(1, Math.round(p.b * (RAMP.length - 1))))
+        const c = ((p.c % k) + k) % k
+        groups[cache.key(c, c, 0, p.b >= FULL_FROM ? 0 : 1)].push(i * cw + cw / 2, j * ch + ch / 2, ci)
       }
     }
 
@@ -210,9 +283,14 @@ export function createTunnelRenderer(
     const k0 = Math.floor(u0)
     const glow = mixHex(rings.colorAt(k0 + 1), rings.colorAt(k0), smooth(u0 - k0))
     ctx.globalCompositeOperation = "lighter"
-    const glowR = minSide * (0.16 + 0.1 * Math.min(speed / 7, 1) + 0.05 * surge)
+    let glowR = minSide * (0.16 + 0.1 * Math.min(speed / 7, 1) + 0.05 * surge)
+    let strength = (0.42 + 0.4 * surge) * gain
+    if (build) {
+      // While building, the glow is the gathering point's; it hands over to the tunnel's own as the tunnel grows.
+      glowR += (minSide * build.coreSize * 3.2 - glowR) * (1 - build.tunnel)
+      strength += (0.08 + 0.82 * build.core - strength) * (1 - build.tunnel)
+    }
     const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR)
-    const strength = (0.42 + 0.4 * surge) * gain
     grad.addColorStop(0, rgba(glow, Math.min(strength, 0.95)))
     grad.addColorStop(0.35, rgba(glow, strength * 0.4))
     grad.addColorStop(1, rgba(glow, 0))
@@ -223,7 +301,7 @@ export function createTunnelRenderer(
     // Bloom: one half-resolution copy; CSS blurs it and screen-blends it back over the tunnel.
     if (bloom && bloomCtx) {
       bloomCtx.drawImage(canvas, 0, 0, bloom.width, bloom.height)
-      bloom.style.opacity = String(0.35 + 0.5 * surge)
+      bloom.style.opacity = String(0.35 + 0.5 * (build ? build.core * (1 - build.tunnel) : surge))
     }
   }
 
@@ -262,8 +340,14 @@ export function createTunnelRenderer(
 
   function frame(now: number) {
     raf = 0
+    // A capped loop skips frames that come too soon; the skipped time is still counted on the next one it draws.
+    if (minFrameMs && now - lastDraw < minFrameMs - 2) {
+      if (alive && visible && !document.hidden) raf = requestAnimationFrame(frame)
+      return
+    }
     const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1)
     last = now
+    lastDraw = now
     draw(dt)
     if (alive && visible && !document.hidden) raf = requestAnimationFrame(frame)
   }
@@ -271,6 +355,7 @@ export function createTunnelRenderer(
   function wake() {
     if (alive && !reduced && !raf && visible && !document.hidden) {
       last = performance.now()
+      lastDraw = last - minFrameMs
       raf = requestAnimationFrame(frame)
     }
   }

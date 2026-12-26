@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { PORTAL } from "./portal-palette"
-import { dimTint, mixHex, nextRingIndex, ringDepth } from "./tunnel-math"
+import { dimTint, mixHex, nextRingIndex, revealMask, ringDepth } from "./tunnel-math"
 
 describe("mixHex", () => {
   it("returns the background at 0 and the foreground at 1", () => {
@@ -29,6 +29,26 @@ describe("ringDepth", () => {
   it("grows toward the vanishing point and advances with the phase", () => {
     expect(ringDepth(0.1, 0)).toBeGreaterThan(ringDepth(0.5, 0))
     expect(ringDepth(0.5, 2)).toBeCloseTo(ringDepth(0.5, 0) + 2, 10)
+  })
+})
+
+describe("revealMask", () => {
+  it("shows the tunnel inside the revealed radius and hides it outside, with a soft edge", () => {
+    expect(revealMask(0.1, 0.5)).toBe(1)
+    expect(revealMask(0.9, 0.5)).toBe(0)
+    const edge = revealMask(0.5, 0.5)
+    expect(edge).toBeGreaterThan(0)
+    expect(edge).toBeLessThan(1)
+  })
+
+  it("hides everything at a zero reveal and fades monotonically outward", () => {
+    expect(revealMask(0.001, 0)).toBe(0)
+    let prev = 1
+    for (let r = 0; r < 1; r += 0.01) {
+      const m = revealMask(r, 0.5)
+      expect(m).toBeLessThanOrEqual(prev)
+      prev = m
+    }
   })
 })
 
