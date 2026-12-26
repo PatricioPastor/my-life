@@ -42,7 +42,8 @@ const FORMATS: Record<AssetKind, Readonly<Record<string, FileFormat>>> = {
   },
   audio: {
     mp3: { types: ["audio/mpeg", "audio/mp3"], extensions: ["mp3"], stored: ["mp3"] },
-    m4a: { types: ["audio/mp4", "audio/x-m4a", "audio/m4a"], extensions: ["m4a", "mp4"], stored: ["m4a", "mp4"] },
+    // An .mp4 with only sound is a video for most systems. What it really holds is checked once it is up.
+    m4a: { types: ["audio/mp4", "audio/x-m4a", "audio/m4a", "video/mp4"], extensions: ["m4a", "mp4"], stored: ["m4a", "mp4"] },
     aac: { types: ["audio/aac"], extensions: ["aac"], stored: ["aac"] },
     ogg: { types: ["audio/ogg", "audio/opus", "video/ogg"], extensions: ["ogg", "oga", "opus"], stored: ["ogg", "opus"] },
     wav: { types: ["audio/wav", "audio/x-wav", "audio/wave"], extensions: ["wav"], stored: ["wav"] },

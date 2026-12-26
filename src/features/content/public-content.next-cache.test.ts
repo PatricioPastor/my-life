@@ -18,7 +18,7 @@ import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external"
 import { IncrementalCache } from "next/dist/server/lib/incremental-cache"
 import { executeRevalidates } from "next/dist/server/revalidation-utils"
-import { expirePublicContent, loadPublicEntries, loadPublicEntry, PUBLIC_COPY_MS } from "./public-content"
+import { expirePublicContent, LAST_COPY_MS, loadPublicEntries, loadPublicEntry, PUBLIC_COPY_MS, readPublicEntries } from "./public-content"
 
 const missing = async () => {
   throw new Error("ENOENT")
@@ -48,6 +48,7 @@ const entry = (links: Record<string, unknown> = {}) => ({ ...secret, title: "Tí
 const text = async () => JSON.stringify(await request("render", () => loadPublicEntry("stories", "secreto")))
 
 beforeEach(async () => {
+  vi.stubEnv("DATABASE_URL", "postgresql://app_user@db.invalid/x")
   vi.useFakeTimers({ toFake: ["Date", "performance"] })
   listPublished.mockReset().mockResolvedValue([secret])
   getPublished.mockReset().mockResolvedValue(entry())
@@ -118,5 +119,50 @@ describe.each([
     await race(listPublished, [secret], () => void listPublished.mockRejectedValue(new Error("down")), slugs)
     vi.advanceTimersByTime(later)
     expect(await slugs()).toEqual([])
+  })
+})
+
+describe("while the database does not answer", () => {
+  const read = () => request("render", () => readPublicEntries("stories"))
+  const down = () => {
+    for (const mock of [listPublished, getPublished]) mock.mockRejectedValue(new Error("connect app_user:hunter2@db"))
+  }
+  let said: () => string
+  beforeEach(() => {
+    const spies = [vi.spyOn(console, "warn"), vi.spyOn(console, "error")].map((spy) => spy.mockReset().mockImplementation(() => {}))
+    said = () => spies.flatMap((spy) => spy.mock.calls.flat()).map((part) => (part instanceof Error ? `${part.message} ${part.stack}` : String(part))).join(" ")
+  })
+
+  it.each([
+    ["a minute", PUBLIC_COPY_MS + 1],
+    ["most of a day", LAST_COPY_MS - 1000],
+  ])("goes on with the last list and the last text it had, %s old, and asks again", async (_label, later) => {
+    await slugs()
+    await text()
+    down()
+    vi.advanceTimersByTime(later)
+    expect(await slugs()).toEqual(["secreto"])
+    expect(await text()).toContain("Texto secreto")
+    expect(said()).not.toContain("hunter2")
+    listPublished.mockResolvedValue([secret, { slug: "nueva", visibility: "public" }])
+    expect(await slugs()).toEqual(["secreto", "nueva"])
+  })
+
+  it("lets go of it after a day: not known, which is not the same as empty", async () => {
+    await slugs()
+    down()
+    vi.advanceTimersByTime(LAST_COPY_MS + 1)
+    expect(await read()).toBeNull()
+  })
+
+  it("never goes back to what there was before a purge: that may be restricted now", async () => {
+    await slugs()
+    await text()
+    vi.advanceTimersByTime(5)
+    await purge()
+    down()
+    vi.advanceTimersByTime(5)
+    expect(await read()).toBeNull()
+    expect(await text()).toBe("null")
   })
 })

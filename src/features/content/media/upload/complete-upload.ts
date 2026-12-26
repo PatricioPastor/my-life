@@ -28,6 +28,8 @@ export interface CompleteUploadDeps {
   destroy: (kind: AssetKind, publicId: string) => Promise<void>
   findByPublicId: (publicId: string) => Promise<ContentAsset | null>
   create: (asset: NewContentAsset) => Promise<ContentAsset>
+  /** One short line, never with an address or what the provider said. */
+  log: (message: string) => void
 }
 
 export const isAltText = (alt: unknown): alt is string =>
@@ -63,22 +65,28 @@ const toReader = ({ id, kind, width, height, durationMs, alt, caption }: Content
 /**
  * Records a file the owner's browser has sent to Cloudinary. Nothing the browser says about it counts: the ticket says
  * which file it is, and Cloudinary what it turned out to be. One that does not match is deleted there. Asked twice, it
- * gives the same asset. Throws when Cloudinary or the database cannot answer, leaving the file to be tried again.
+ * gives the same asset, even once the ticket's time has passed: the first answer may have been lost. Throws when
+ * Cloudinary or the database cannot answer, leaving the file to be tried again.
  */
 export async function completeUploadWith(deps: CompleteUploadDeps, input: CompleteUploadInput): Promise<CompleteUploadResult> {
   if (!deps.ticketSecret) return { ok: false, error: "unavailable" }
-  const ticket = verifyContentTicket(input?.ticket, deps.ticketSecret, deps.now() / 1000)
+  const ticket = verifyContentTicket(input?.ticket, deps.ticketSecret)
   if (!ticket || ticket.h !== deps.handle) return { ok: false, error: "ticket" }
-  const alt = input.alt
-  if (!isAltText(alt) || (ticket.k === "image" && alt.trim() === "")) return { ok: false, error: "alt" }
-
   const known = await deps.findByPublicId(ticket.pid)
   if (known) return { ok: true, asset: toReader(known) }
+  if (ticket.exp <= deps.now() / 1000) return { ok: false, error: "ticket" }
+
+  const alt = input.alt
+  if (!isAltText(alt) || (ticket.k === "image" && alt.trim() === "")) return { ok: false, error: "alt" }
 
   const verified = verifyUpload(await deps.describe(ticket.k, ticket.pid), ticket)
   if (!verified.ok) {
     // Best effort: what is reported matters more than a clean-up that also failed.
-    if (verified.error !== "missing") await deps.destroy(ticket.k, ticket.pid).catch(() => {})
+    if (verified.error !== "missing") {
+      await deps.destroy(ticket.k, ticket.pid).catch((error: unknown) => {
+        deps.log(`a refused ${ticket.k} could not be deleted from Cloudinary (${error instanceof Error ? error.name : "unknown error"})`)
+      })
+    }
     return verified
   }
   try {

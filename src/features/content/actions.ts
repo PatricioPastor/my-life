@@ -52,9 +52,9 @@ function warn(error: unknown) {
  * anyone else gets the same `not_owner` whatever they ask.
  */
 async function asOwner<T>(work: (owner: VerifiedOwner) => Promise<T>) {
-  const owner = await currentOwner()
-  if (!owner) return { ok: false, error: "not_owner" } as const
   try {
+    const owner = await currentOwner()
+    if (!owner) return { ok: false, error: "not_owner" } as const
     return await work(owner)
   } catch (error) {
     warn(error)
@@ -176,6 +176,7 @@ export async function completeAssetUpload(input: CompleteUploadInput): Promise<C
         destroy: (kind, publicId) => files.destroy(kind, publicId),
         findByPublicId: (publicId) => repository.findAssetByPublicId(owner, publicId),
         create: (asset) => repository.createAsset(owner, asset),
+        log: (message) => console.warn(`[content] ${message}`),
       },
       input,
     )
@@ -192,11 +193,14 @@ export async function loadAssets(ids: string[]): Promise<LoadAssetsResult> {
   })
 }
 
-/** What an image shows, for who cannot see it. It is live at once in every entry that uses the image. */
+/** What an image shows, for who cannot see it: never blank. It is live at once in every entry that uses the image. */
 export async function describeAsset(id: string, alt: string): Promise<DescribeAssetResult> {
   return asOwner(async (owner) => {
     if (!isUuid(id) || !isAltText(alt)) return INVALID
-    const done = await purging(() => new PrismaContentRepository().describeAsset(owner, id, alt.trim()))
+    const repository = new PrismaContentRepository()
+    const text = alt.trim()
+    if (text === "" && (await repository.findAssets(owner, [id])).some((asset) => asset.kind === "image")) return INVALID
+    const done = await purging(() => repository.describeAsset(owner, id, text))
     return done ? ({ ok: true } as const) : NOT_FOUND
   })
 }
@@ -204,8 +208,8 @@ export async function describeAsset(id: string, alt: string): Promise<DescribeAs
 /** The published entries of a facet the current visitor may see: public ones, and the restricted ones once approved. */
 export async function listPublished(facet: ContentFacet): Promise<ListPublishedResult> {
   if (!isContentFacet(facet)) return { ok: true, entries: [] }
-  const visitor = await currentVisitor()
   try {
+    const visitor = await currentVisitor()
     return { ok: true, entries: await new PrismaContentRepository().listPublished(visitor?.handle ?? null, facet) }
   } catch (error) {
     warn(error)
@@ -216,8 +220,8 @@ export async function listPublished(facet: ContentFacet): Promise<ListPublishedR
 /** One published entry for the current visitor. `entry: null` for a missing one and for one they may not see, alike. */
 export async function getPublished(facet: ContentFacet, slug: string): Promise<GetPublishedResult> {
   if (!isContentFacet(facet) || !isSlug(slug)) return { ok: true, entry: null }
-  const visitor = await currentVisitor()
   try {
+    const visitor = await currentVisitor()
     const entry = await new PrismaContentRepository().getPublished(visitor?.handle ?? null, facet, slug)
     return { ok: true, entry: entry && toReaderEntry(entry) }
   } catch (error) {

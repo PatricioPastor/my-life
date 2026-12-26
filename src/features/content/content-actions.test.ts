@@ -211,6 +211,51 @@ describe("the owner's files", () => {
   })
 })
 
+describe("a file that is not right", () => {
+  it.each(["", "   "])("an image is never left without its description (%j)", async (alt) => {
+    mocks.repository.findAssets.mockResolvedValue([{ id: ID, kind: "image" }])
+    expect(await actions.describeAsset(ID, alt)).toEqual({ ok: false, error: "invalid" })
+    expect(mocks.repository.describeAsset).not.toHaveBeenCalled()
+    expect(mocks.updateTag).not.toHaveBeenCalled()
+  })
+
+  it("a video or an audio can be", async () => {
+    mocks.repository.findAssets.mockResolvedValue([{ id: ID, kind: "audio" }])
+    mocks.repository.describeAsset.mockResolvedValue(true)
+    expect(await actions.describeAsset(ID, "")).toEqual({ ok: true })
+  })
+
+  it("is logged when it was refused and could not be deleted, by its kind and nothing else", async () => {
+    const prepared = await actions.prepareAssetUpload({ kind: "image", format: "jpg", bytes: 10 })
+    if (!prepared.ok) throw new Error(prepared.error)
+    const publicId = prepared.upload.fields.public_id
+    mocks.repository.findAssetByPublicId.mockResolvedValue(null)
+    mocks.describe.mockResolvedValue({ publicId, resourceType: "image", type: "authenticated", format: "png", bytes: 10, width: 4, height: 3, durationSeconds: null, isAudio: false })
+    mocks.destroy.mockRejectedValue(new Error(`Cloudinary destroy failed for ${publicId} at https://api.cloudinary.com`))
+    expect(await actions.completeAssetUpload({ ticket: prepared.upload.ticket, alt: "Una foto" })).toEqual({ ok: false, error: "type" })
+    expect(vi.mocked(console.warn).mock.calls).toEqual([["[content] a refused image could not be deleted from Cloudinary (Error)"]])
+  })
+})
+
+describe("when the session cannot be looked up", () => {
+  const lost = () => Promise.reject(new Error("connect auth_user:hunter2@db"))
+
+  it.each(OWNER_ACTIONS)("%s answers unavailable, without a detail, and touches nothing", async (_name, run) => {
+    mocks.currentOwner.mockImplementation(lost)
+    expect(await run()).toEqual({ ok: false, error: "unavailable" })
+    expect(mocks.built).toBe(0)
+    expect(mocks.updateTag).not.toHaveBeenCalled()
+    expect(vi.mocked(console.warn).mock.calls.flat().join(" ")).not.toContain("hunter2")
+  })
+
+  it("so do the reads of a visitor, who is never taken for a guest", async () => {
+    mocks.currentVisitor.mockImplementation(lost)
+    expect(await actions.listPublished("now")).toEqual({ ok: false, error: "unavailable" })
+    expect(await actions.getPublished("now", "un-slug")).toEqual({ ok: false, error: "unavailable" })
+    expect(mocks.built).toBe(0)
+  })
+})
+
 describe("reading, as a visitor", () => {
   it("asks with the approved visitor's handle, or as a guest", async () => {
     mocks.repository.listPublished.mockResolvedValue([])

@@ -7,9 +7,9 @@ import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { verifyPassword } from "better-auth/crypto"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { normalizeUsername } from "../username"
-import { runAccountsCommand } from "./accounts"
+import { runAccountsCommand, type OwnerDb } from "./accounts"
 
 const MIGRATIONS_DIR = path.join(process.cwd(), "prisma", "migrations")
 const OLD_HASH = "old-salt:old-hash"
@@ -187,6 +187,37 @@ describe("accounts:make-owner", () => {
       expect((await run("make-owner", "newer_pending", "--transfer")).code).toBe(1)
       expect((await run("make-owner", "nobody", "--transfer")).code).toBe(1)
       expect(await owners()).toEqual(["old.approved"])
+    })
+
+    it("refuses, clearly, when another transfer finished while this one waited, and changes nothing", async () => {
+      await db.exec(`UPDATE users SET approval = 'approved' WHERE username = 'newer_pending'`)
+      const err: string[] = []
+      const out: string[] = []
+      // What the loser finds once the lock is its own: the owner it waited for no longer is, and somebody else already is.
+      const late: OwnerDb = {
+        query: (sql, params) => db.query(sql, params) as never,
+        transaction: (fn) =>
+          db.transaction((tx) =>
+            fn({
+              async query<T>(sql: string, params?: unknown[]) {
+                if (!sql.includes("FOR UPDATE")) return tx.query<T>(sql, params)
+                await tx.exec(`UPDATE users SET is_owner = false WHERE is_owner; `)
+                const seen = await tx.query<T>(sql, params)
+                await tx.exec(`UPDATE users SET is_owner = true WHERE username = 'newer_pending'`)
+                return seen
+              },
+            }),
+          ) as never,
+      }
+      const code = await runAccountsCommand(["make-owner", "older_pending", "--transfer"], { db: late, out: (l) => out.push(l), err: (l) => err.push(l), normalize: normalizeUsername })
+      expect({ code, out, err }).toEqual({ code: 1, out: [], err: ["The owner changed while this was running. Nothing changed here: check with accounts:list, and try again if you still want to."] })
+      // Undone with the rest of the transaction, the other one's included in this stand-in.
+      expect(await owners()).toEqual(["old.approved"])
+    })
+
+    it("does not take any other failure for that", async () => {
+      const broken: OwnerDb = { query: vi.fn(), transaction: () => Promise.reject(Object.assign(new Error("lost"), { code: "08006" })) }
+      await expect(runAccountsCommand(["make-owner", "older_pending"], { db: broken, out: vi.fn(), err: vi.fn(), normalize: normalizeUsername })).rejects.toThrow("lost")
     })
 
     it("is marked in accounts:list", async () => {

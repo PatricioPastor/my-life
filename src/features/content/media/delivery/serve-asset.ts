@@ -32,6 +32,9 @@ export interface ServeAssetDeps {
  */
 export const MAX_CHUNK_BYTES = 4 * 1024 * 1024
 
+/** The most Cloudinary may take to start answering. It includes making a size of a picture nobody had asked for yet. */
+export const HEADERS_TIMEOUT_MS = 15_000
+
 /** Seconds to wait before asking again while Cloudinary is still making a file. */
 const RETRY_AFTER_SECONDS = 10
 
@@ -140,21 +143,37 @@ export async function serveAssetWith(deps: ServeAssetDeps, input: { id: string; 
     headers.set("Accept-Ranges", "bytes")
   }
 
-  let upstream: Response
+  const kind = NAMES[found.asset.kind]
+  const late = new AbortController()
+  const timer = setTimeout(() => late.abort(), HEADERS_TIMEOUT_MS)
   try {
     const url = signedUrl(variant.resource, deps.cloudinary.cloudName, found.asset.publicId, variant.transform, deps.cloudinary.apiSecret)
-    upstream = await deps.fetch(url, { headers: range ? { Range: upstreamRange(range) } : {}, signal: request.signal, cache: "no-store" })
+    const signal = AbortSignal.any([request.signal, late.signal])
+    const upstream = await deps.fetch(url, { headers: range ? { Range: upstreamRange(range) } : {}, signal, cache: "no-store" })
+    // Only for the headers: a long film may take as long as it needs.
+    clearTimeout(timer)
+    return await answer(deps, kind, upstream, headers, range, whole)
   } catch (error) {
+    // The browser left: nobody is there to answer, and nothing went wrong.
+    if (request.signal.aborted) return fail(499)
+    if (late.signal.aborted) {
+      deps.log(`Cloudinary did not answer in time for ${kind}.`)
+      return fail(504)
+    }
     // The name only: the message could carry the signed address.
     deps.log(`Fetching an asset from Cloudinary failed (${nameOf(error)}).`)
     return fail(502)
+  } finally {
+    clearTimeout(timer)
   }
-  return answer(deps, upstream, headers, range, whole)
 }
 
-function answer(deps: ServeAssetDeps, upstream: Response, headers: Headers, range: ByteRange | null, whole: boolean): Response {
+const NAMES = { image: "an image", video: "a video", audio: "an audio" } as const
+
+async function answer(deps: ServeAssetDeps, kind: string, upstream: Response, headers: Headers, range: ByteRange | null, whole: boolean): Promise<Response> {
   if (upstream.status === 423 || /pending|too large to process|processing/i.test(upstream.headers.get("x-cld-error") ?? "")) {
     discard(upstream)
+    deps.log(`Cloudinary is still making ${kind} (${upstream.status}).`)
     return fail(503, { "Retry-After": String(RETRY_AFTER_SECONDS), "X-Asset-State": "processing" })
   }
   if (upstream.status === 416) {
@@ -192,6 +211,30 @@ function answer(deps: ServeAssetDeps, upstream: Response, headers: Headers, rang
     headers.set("Content-Length", String(size))
     return new Response(sliceStream(upstream.body, part.start, size), { status: headers.has("Content-Range") ? 206 : 200, headers })
   }
+  if (range && upstream.body) return answerUnmeasured(deps, upstream.body, headers, range, whole)
   if (length) headers.set("Content-Length", length)
   return new Response(upstream.body, { status: 200, headers })
+}
+
+/**
+ * Cloudinary sent everything, although a range was asked for, and did not say how much that is. One chunk is read before
+ * answering, since a range has to say where it ends; the rest is not read.
+ */
+async function answerUnmeasured(deps: ServeAssetDeps, body: ReadableStream<Uint8Array>, headers: Headers, range: ByteRange, whole: boolean): Promise<Response> {
+  if ("suffix" in range) {
+    // The end of it is only known after reading it all.
+    void body.cancel().catch(() => undefined)
+    deps.log("Cloudinary sent an asset without its size, and its end was asked for.")
+    return fail(502)
+  }
+  const { start } = range
+  const most = range.end! - start + 1
+  const part = new Uint8Array(await new Response(sliceStream(body, start, most)).arrayBuffer())
+  // Fewer than there was room for: it ends there, or before.
+  const ended = part.length < most
+  if (part.length === 0) return fail(416)
+  headers.set("Content-Length", String(part.length))
+  if (whole && ended) return new Response(part, { status: 200, headers })
+  headers.set("Content-Range", `bytes ${start}-${start + part.length - 1}/${ended ? start + part.length : "*"}`)
+  return new Response(part, { status: 206, headers })
 }

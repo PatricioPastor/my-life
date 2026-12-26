@@ -16,8 +16,11 @@ export interface PrepareUploadDeps {
   newId: () => string
 }
 
-/** As long as Cloudinary honours the signature that goes with it. */
-const TTL_SECONDS = 60 * 60
+/**
+ * How long the ticket can record the file. Cloudinary honours the signature that goes with it for an hour, and a file
+ * that started within it can take longer to arrive, or wait for a connection to be recorded.
+ */
+export const COMPLETION_SECONDS = 24 * 60 * 60
 
 /**
  * Lets the owner's browser send one file straight to Cloudinary. The server picks the public id and signs it with
@@ -52,7 +55,7 @@ export function prepareUploadWith(deps: PrepareUploadDeps, input: UploadRequest)
       cloudName,
       resource: kind === "image" ? "image" : "video",
       fields: { ...signed, api_key: apiKey, signature: signCloudinaryParams(signed, apiSecret) },
-      ticket: signContentTicket({ h: deps.handle, k: kind, f: format, b: bytes!, pid: publicId, exp: timestamp + TTL_SECONDS }, deps.ticketSecret),
+      ticket: signContentTicket({ h: deps.handle, k: kind, f: format, b: bytes!, pid: publicId, exp: timestamp + COMPLETION_SECONDS }, deps.ticketSecret),
     },
   }
 }

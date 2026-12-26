@@ -51,10 +51,10 @@ async function entryWith(assetId: string) {
   await save(id, 1, assetId)
   return id
 }
-const save = (id: string, revision: number, assetId: string | null) =>
+const save = (id: string, revision: number, assetId: string | null, title = "Una historia") =>
   repo.saveDraft(owner, id, revision, {
     ...emptyDraft("stories"),
-    title: "Una historia",
+    title,
     body: { version: 1, blocks: assetId ? [{ type: "image", assetId }] : [{ type: "paragraph", content: [{ text: "Nada." }] }], annotations: {} },
   })
 const who = async (id: string) => ({
@@ -99,6 +99,22 @@ describe("PrismaAssetFinder", () => {
     expect(other.ok).toBe(true)
     await save(closed, 2, asset.id)
     expect((await who(asset.id)).guest).toBe(true)
+  })
+
+  it("follows two published entries that share it: closing the public one takes it from guests only", async () => {
+    const asset = await newAsset()
+    const [open, closed] = [await entryWith(asset.id), await entryWith(asset.id)]
+    await save(closed, 2, asset.id, "Otra historia")
+    await repo.setVisibility(owner, open, "public")
+    for (const id of [open, closed]) expect((await repo.publish(owner, id)).ok).toBe(true)
+    expect(await who(asset.id)).toEqual({ guest: true, approved: true, owner: true })
+    await repo.setVisibility(owner, open, "approved")
+    expect(await who(asset.id)).toEqual({ guest: false, approved: true, owner: true })
+    // And taking that one away altogether leaves it with the other's readers.
+    await repo.setStatus(owner, open, "archived")
+    expect(await who(asset.id)).toEqual({ guest: false, approved: true, owner: true })
+    await repo.setStatus(owner, closed, "archived")
+    expect(await who(asset.id)).toEqual(NOBODY_ELSE)
   })
 
   it("gives the whole asset for the server to sign, and null for an id there is not", async () => {

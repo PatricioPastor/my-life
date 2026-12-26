@@ -1,12 +1,12 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("server-only", () => ({}))
 
 import { signedUrl } from "@/features/memories/cloudinary-url"
 import { verifyOwner } from "@/shared/db/verified-owner"
 import type { ContentAsset } from "../../entry"
-import { MAX_CHUNK_BYTES, serveAssetWith, type ServeAssetDeps } from "./serve-asset"
+import { HEADERS_TIMEOUT_MS, MAX_CHUNK_BYTES, serveAssetWith, type ServeAssetDeps } from "./serve-asset"
 import { AUDIO_TRANSFORM, imageTransform, POSTER_TRANSFORM, VIDEO_TRANSFORM } from "./transforms"
 
 const ID = "11111111-1111-4111-8111-111111111111"
@@ -245,6 +245,51 @@ describe("byte ranges", () => {
     expect(await read(response)).toEqual(bytes(10, 10))
   })
 
+  describe("when Cloudinary sends everything and does not say how much", () => {
+    const sending = (size: number) => {
+      let sent = 0
+      upstream = () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (sent >= size) return controller.close()
+              const next = bytes(Math.min(1024 * 1024, size - sent), sent)
+              sent += next.length
+              controller.enqueue(next)
+            },
+          }),
+        )
+      return () => sent
+    }
+    const answered = (response: Response) => [response.status, response.headers.get("content-range"), response.headers.get("content-length")]
+
+    it("sends one chunk at most, and does not read the rest", async () => {
+      const sent = sending(TOTAL)
+      const response = await serve("")
+      expect(answered(response)).toEqual([206, `bytes 0-${MAX_CHUNK_BYTES - 1}/*`, String(MAX_CHUNK_BYTES)])
+      expect((await read(response)).length).toBe(MAX_CHUNK_BYTES)
+      expect(sent()).toBeLessThan(TOTAL)
+    })
+
+    it("sends what was asked for, and the size once it is known", async () => {
+      sending(1000)
+      const middle = await serve("", { range: "bytes=10-19" })
+      expect(answered(middle)).toEqual([206, "bytes 10-19/*", "10"])
+      expect(await read(middle)).toEqual(bytes(10, 10))
+      sending(1000)
+      expect(answered(await serve("", { range: "bytes=990-" }))).toEqual([206, "bytes 990-999/1000", "10"])
+      sending(1000)
+      expect(answered(await serve(""))).toEqual([200, null, "1000"])
+    })
+
+    it("cannot send from the end, nor from past it", async () => {
+      sending(1000)
+      expect((await serve("", { range: "bytes=-10" })).status).toBe(502)
+      sending(1000)
+      expect((await serve("", { range: "bytes=1000-" })).status).toBe(416)
+    })
+  })
+
   it("starts over when the browser resumes a file that is no longer the same", async () => {
     const etag = (await serve("", { range: "bytes=0-1" })).headers.get("etag")!
     vi.mocked(deps.fetch).mockClear()
@@ -285,5 +330,43 @@ describe("failures: no bytes, nothing kept, nothing said in the log but what kin
     upstream = () => new Response(null, { status, headers: headers as Record<string, string> })
     const response = await serve("")
     expect([response.status, response.headers.get("retry-after"), response.headers.get("x-asset-state")]).toEqual([503, "10", "processing"])
+    // One that never ends has to be noticed: the kind and what Cloudinary said, never which file.
+    expect(vi.mocked(deps.log).mock.calls).toEqual([[`Cloudinary is still making a video (${status}).`]])
+  })
+})
+
+describe("a Cloudinary that does not answer, and a browser that leaves", () => {
+  beforeEach(() => {
+    readable.guest = true
+    vi.useFakeTimers()
+    // As fetch does: it ends only when its signal says so.
+    deps.fetch = vi.fn((_url, init) => new Promise((_resolve, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)))) as unknown as typeof fetch
+  })
+  afterEach(() => void vi.useRealTimers())
+
+  it("is given up on after a while, and said", async () => {
+    const response = serve()
+    await vi.advanceTimersByTimeAsync(HEADERS_TIMEOUT_MS)
+    expect((await response).status).toBe(504)
+    expect(vi.mocked(deps.log).mock.calls).toEqual([["Cloudinary did not answer in time for an image."]])
+  })
+
+  it("only has a limit for its headers: a slow film is not cut", async () => {
+    let signal!: AbortSignal
+    deps.fetch = vi.fn(async (_url, init) => ((signal = init!.signal!), new Response(bytes(3)))) as unknown as typeof fetch
+    const response = await serve()
+    await vi.advanceTimersByTimeAsync(HEADERS_TIMEOUT_MS * 10)
+    expect(signal.aborted).toBe(false)
+    expect(await read(response)).toEqual(bytes(3))
+  })
+
+  it("is not a failure of Cloudinary's when it was the browser: nothing is logged, and the request to it ends", async () => {
+    const browser = new AbortController()
+    const response = serveAssetWith(deps, { id: ID, request: new Request(`https://site.test/x?w=640`, { signal: browser.signal }) })
+    await vi.advanceTimersByTimeAsync(5)
+    browser.abort()
+    await vi.advanceTimersByTimeAsync(5)
+    expect((await response).status).toBe(499)
+    expect(deps.log).not.toHaveBeenCalled()
   })
 })

@@ -32,5 +32,5 @@ export interface CompleteUploadInput {
 
 export type CompleteUploadResult =
   | { ok: true; asset: ReaderAsset }
-  /** `missing`: the file is not there. `ticket`: it expired (an hour) or is not one of ours. */
+  /** `missing`: the file is not there. `ticket`: it expired (a day) or is not one of ours. */
   | { ok: false; error: "ticket" | "alt" | "missing" | "type" | "too_large" | "too_long" | "unavailable" }

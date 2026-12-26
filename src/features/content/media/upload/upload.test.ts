@@ -8,7 +8,7 @@ import type { ContentAsset } from "../../entry"
 import { EAGER_TRANSFORMS } from "../delivery/transforms"
 import { completeUploadWith, type CompleteUploadDeps, type StoredUpload } from "./complete-upload"
 import { checkFile, UPLOAD_LIMITS } from "./limits"
-import { prepareUploadWith } from "./prepare-upload"
+import { COMPLETION_SECONDS, prepareUploadWith } from "./prepare-upload"
 import { signContentTicket, verifyContentTicket } from "./ticket"
 import type { UploadRequest } from "./upload-view"
 
@@ -47,8 +47,10 @@ describe("preparing an upload", () => {
     })
     expect(api_key).toBe("123")
     expect(signature).toBe(signCloudinaryParams(signed, "shhh"))
-    expect(verifyContentTicket(ticket, SECRET, NOW)).toEqual({ h: OWNER, k: input.kind, f: input.format, b: 5000, pid: PID, exp: NOW + 3600 })
+    expect(verifyContentTicket(ticket, SECRET)).toEqual({ h: OWNER, k: input.kind, f: input.format, b: 5000, pid: PID, exp: NOW + COMPLETION_SECONDS })
     expect(JSON.stringify(result)).not.toContain("shhh")
+    // Cloudinary honours the signature for an hour: a file that took all of it can still be recorded.
+    expect(COMPLETION_SECONDS).toBeGreaterThan(2 * 3600)
   })
 
   it.each([
@@ -72,24 +74,23 @@ describe("preparing an upload", () => {
 describe("the ticket", () => {
   const ticket = { h: OWNER, k: "audio", f: "webm", b: 5000, pid: PID, exp: NOW + 10 } as const
 
-  it("is worth nothing changed, expired, with another secret or signed for something else", async () => {
+  it("is worth nothing changed, with another secret or signed for something else", async () => {
     const token = signContentTicket(ticket, SECRET)
-    expect(verifyContentTicket(token, SECRET, NOW)).toEqual(ticket)
-    expect(verifyContentTicket(token, SECRET, NOW + 10)).toBeNull()
-    expect(verifyContentTicket(token, Buffer.alloc(32, 8).toString("base64url"), NOW)).toBeNull()
+    expect(verifyContentTicket(token, SECRET)).toEqual(ticket)
+    expect(verifyContentTicket(token, Buffer.alloc(32, 8).toString("base64url"))).toBeNull()
     const [, signature] = token.split(".")
     for (const change of [{ h: "eva" }, { k: "image" }, { f: "mp3" }, { b: 9e9 }, { pid: `${PID}b` }]) {
-      expect(verifyContentTicket(`${Buffer.from(JSON.stringify({ ...ticket, ...change })).toString("base64url")}.${signature}`, SECRET, NOW)).toBeNull()
+      expect(verifyContentTicket(`${Buffer.from(JSON.stringify({ ...ticket, ...change })).toString("base64url")}.${signature}`, SECRET)).toBeNull()
     }
     // A memory's ticket is signed with the same secret, and the other way round.
     const { signUploadTicket, verifyUploadTicket } = await import("@/features/memories/upload-ticket")
-    expect(verifyContentTicket(signUploadTicket({ h: OWNER, pid: "my-life/memories/a", exp: NOW + 10 }, SECRET), SECRET, NOW)).toBeNull()
+    expect(verifyContentTicket(signUploadTicket({ h: OWNER, pid: "my-life/memories/a", exp: NOW + 10 }, SECRET), SECRET)).toBeNull()
     expect(verifyUploadTicket(token, SECRET, NOW)).toBeNull()
-    for (const nonsense of ["", "a", "a.b", "a.b.c", undefined]) expect(verifyContentTicket(nonsense as string, SECRET, NOW)).toBeNull()
+    for (const nonsense of ["", "a", "a.b", "a.b.c", undefined]) expect(verifyContentTicket(nonsense as string, SECRET)).toBeNull()
   })
 
   it("covers only a file in the content folder", () => {
-    expect(verifyContentTicket(signContentTicket({ ...ticket, pid: "my-life/memories/a" }, SECRET), SECRET, NOW)).toBeNull()
+    expect(verifyContentTicket(signContentTicket({ ...ticket, pid: "my-life/memories/a" }, SECRET), SECRET)).toBeNull()
   })
 })
 
@@ -111,6 +112,7 @@ describe("completing an upload", () => {
       describe: vi.fn(async () => stored),
       destroy: vi.fn(async () => {}),
       findByPublicId: vi.fn(async () => null),
+      log: vi.fn(),
       create: created.mockImplementation(async (asset) => ({ id: "id", ...asset }) as ContentAsset),
     }
   })
@@ -178,6 +180,23 @@ describe("completing an upload", () => {
     expect(await complete(ticketFor("image", "jpg"))).toMatchObject({ ok: true, asset: { id: "ya" } })
   })
 
+  it("gives the recorded asset even past the ticket's time, and takes no new file by then", async () => {
+    const late = signContentTicket({ h: OWNER, k: "image", f: "jpg", b: 5000, pid: PID, exp: NOW }, SECRET)
+    expect(await complete(late)).toEqual({ ok: false, error: "ticket" })
+    expect(deps.describe).not.toHaveBeenCalled()
+    vi.mocked(deps.findByPublicId).mockResolvedValue({ id: "ya", kind: "image", publicId: PID } as ContentAsset)
+    expect(await complete(late)).toMatchObject({ ok: true, asset: { id: "ya" } })
+    // Of its owner's, still.
+    expect(await complete(signContentTicket({ h: "eva", k: "image", f: "jpg", b: 5000, pid: PID, exp: NOW }, SECRET))).toEqual({ ok: false, error: "ticket" })
+  })
+
+  it("logs a refused file it could not delete, without saying which, and refuses it all the same", async () => {
+    stored = { ...image, format: "png" }
+    vi.mocked(deps.destroy).mockRejectedValue(new TypeError(`fetch https://api.cloudinary.com/${PID}`))
+    expect(await complete(ticketFor("image", "jpg"))).toEqual({ ok: false, error: "type" })
+    expect(vi.mocked(deps.log).mock.calls).toEqual([["a refused image could not be deleted from Cloudinary (TypeError)"]])
+  })
+
   it("keeps the file when Cloudinary cannot answer, so it can be tried again", async () => {
     vi.mocked(deps.describe).mockRejectedValue(new Error("503"))
     await expect(complete(ticketFor("image", "jpg"))).rejects.toThrow()
@@ -195,6 +214,8 @@ describe("a picked file", () => {
     ["audio", file("recuerdo.webm", "audio/webm;codecs=opus"), { ok: true, format: "webm" }],
     ["audio", file("a.m4a", "audio/x-m4a"), { ok: true, format: "m4a" }],
     ["audio", file("a.opus", "application/octet-stream"), { ok: true, format: "ogg" }],
+    // Systems call an .mp4 a video whatever it holds: the server looks inside.
+    ["audio", file("voz.mp4", "video/mp4"), { ok: true, format: "m4a" }],
     ["image", file("a.gif", "image/gif"), { ok: false, error: "type" }],
     ["image", file("a.jpg", "text/html"), { ok: false, error: "type" }],
     ["image", file("vacío.jpg", "image/jpeg", 0), { ok: false, error: "type" }],

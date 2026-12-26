@@ -62,6 +62,8 @@ beforeEach(() => {
   next.lifetimes.length = 0
   next.after.length = 0
   next.afterFails = false
+  vi.unstubAllEnvs()
+  vi.stubEnv("DATABASE_URL", "postgresql://app_user@db.invalid/x")
   repository.failure = null
   repository.listPublished.mockReset().mockResolvedValue([summary("uno")])
   repository.getPublished.mockReset().mockImplementation(async (_handle, _facet, slug) => entry(slug))
@@ -107,7 +109,33 @@ describe("loadPublicEntries", () => {
 
   it("is read again after a minute, should every purge be lost", async () => {
     await loadPublicEntries("writings")
+    // The name of the time since the last purge does not age; what is read does.
+    expect(next.lifetimes).toEqual([false, 60])
+  })
+
+  it("needs no database: with none configured it says so without asking, at build too", async () => {
+    vi.stubEnv("DATABASE_URL", "")
+    for (const phase of ["", "phase-production-build"]) {
+      vi.stubEnv("NEXT_PHASE", phase)
+      expect(await readPublicEntries("writings")).toBeNull()
+      expect(await loadPublicEntry("writings", "uno")).toBeNull()
+    }
+    expect(repository.listPublished).not.toHaveBeenCalled()
+  })
+
+  it("leaves a page made without a database to be made again, by a purge or in a minute: the site may run with one", async () => {
+    vi.stubEnv("DATABASE_URL", "")
+    await readPublicEntries("writings")
     expect(next.lifetimes).toEqual([60])
+    expect([...next.store.values()].map((cached) => cached.tags)).toEqual([[PUBLIC_CONTENT_TAG]])
+  })
+
+  it("fails a build whose database does not answer, so the site there was stays, and gives no detail", async () => {
+    vi.stubEnv("NEXT_PHASE", "phase-production-build")
+    repository.listPublished.mockRejectedValue(new Error("connect postgresql://app_user:hunter2@db"))
+    const failure = await readPublicEntries("writings").catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(Error)
+    expect(`${(failure as Error).message} ${String((failure as Error).cause)}`).not.toContain("hunter2")
   })
 
   it("tells an empty star from one it could not read", async () => {

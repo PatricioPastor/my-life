@@ -67,7 +67,28 @@ async function resetPassword(db: OwnerDb, username: string): Promise<string | nu
  * unique index holds it too), and it only moves from one account to another with `--transfer`, in one transaction.
  */
 async function makeOwner(deps: AccountsCommandDeps, username: string, transfer: boolean): Promise<number> {
-  const { current, refused, done } = await deps.db.transaction(async (tx) => {
+  const change = await moveOwnership(deps.db, username, transfer).catch((error: unknown) => {
+    // 23505, the unique index: somebody else became the owner while this one waited for the rows it had seen.
+    if ((error as { code?: unknown } | null)?.code === "23505") return null
+    throw error
+  })
+  if (!change) {
+    deps.err("The owner changed while this was running. Nothing changed here: check with accounts:list, and try again if you still want to.")
+    return 1
+  }
+  const { current, refused, done } = change
+  // Said only once the transaction is committed.
+  deps.out(`Current owner: ${current ?? "none"}.`)
+  if (refused !== undefined) {
+    deps.err(`${refused} Nothing changed.`)
+    return 1
+  }
+  deps.out(done!)
+  return 0
+}
+
+function moveOwnership(db: OwnerDb, username: string, transfer: boolean): Promise<{ current?: string; refused?: string; done?: string }> {
+  return db.transaction(async (tx) => {
     // Both rows are locked, so a rejection or another transfer at the same time waits for this one.
     const { rows } = await tx.query<{ username: string; approval: string; is_owner: boolean }>(
       `SELECT username, approval::text AS approval, is_owner FROM users WHERE is_owner OR username = $1 FOR UPDATE`,
@@ -85,14 +106,6 @@ async function makeOwner(deps: AccountsCommandDeps, username: string, transfer: 
     await tx.query(`UPDATE users SET is_owner = true, updated_at = now() WHERE username = $1`, [username])
     return { current, done: `${username} is now the owner.${current ? ` ${current} no longer is.` : ""}` }
   })
-  // Said only once the transaction is committed.
-  deps.out(`Current owner: ${current ?? "none"}.`)
-  if (refused !== undefined) {
-    deps.err(`${refused} Nothing changed.`)
-    return 1
-  }
-  deps.out(done)
-  return 0
 }
 
 /** Runs one command; returns the exit code. An unknown username exits 1 and changes nothing. */

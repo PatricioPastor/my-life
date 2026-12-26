@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Keyb
 import type { Annotation } from "@/features/content"
 import { toLink } from "../document/links"
 import { phraseAt, selectedPhrase } from "../document/phrases"
+import { bubbleLeft } from "./bubble-place"
 import { ROOMY, TOUCH, useMedia } from "./use-media"
 import { useTool } from "./use-tool"
 
@@ -26,8 +27,7 @@ interface TextBubbleProps {
   onAttach: (kind: Kind, range: { from: number; to: number }) => void
 }
 
-/** Room left on each side of the screen, and between the bubble and the words. */
-const EDGE = 12
+/** Between the bubble and the words. */
 const GAP = 10
 /** The handles a phone draws under a selection. */
 const HANDLES = 28
@@ -83,7 +83,7 @@ export function TextBubble({ editor, room, onAttach }: TextBubbleProps) {
       const above = start.top - height - GAP
       // Over the words, unless the bar or the top of the screen is there.
       const top = touch || above < 56 ? end.bottom + (touch ? HANDLES : GAP) : above
-      const left = Math.min(Math.max(EDGE, start.left), document.documentElement.clientWidth - width - EDGE)
+      const left = bubbleLeft({ words: start.left, width, column: origin, screen: document.documentElement.clientWidth, roomy })
       bubble.style.left = `${Math.round(left - origin.left)}px`
       bubble.style.top = `${Math.round(top - origin.top)}px`
     }

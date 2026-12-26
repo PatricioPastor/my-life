@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto"
 import type { AssetKind } from "../../document"
 import { CONTENT_FOLDER, signedFormats } from "./limits"
 
-/** One upload the server allowed: whose it is, the kind, the format and the most bytes of the file, and when it expires. */
+/** One upload the server allowed: whose it is, the kind, the format and the most bytes of the file, and until when. */
 export interface ContentTicket {
   h: string
   k: AssetKind
@@ -37,8 +37,8 @@ function isTicket(value: unknown): value is ContentTicket {
   )
 }
 
-/** The ticket of a genuine token that has not expired, or null. `now` is unix seconds. */
-export function verifyContentTicket(token: string, secret: string, now: number): ContentTicket | null {
+/** The ticket of a genuine token, or null. Whether its time has passed is for who uses it to say (`exp`). */
+export function verifyContentTicket(token: string, secret: string): ContentTicket | null {
   if (typeof token !== "string") return null
   const [encoded, signature, ...rest] = token.split(".")
   if (rest.length > 0 || !BASE64URL.test(encoded) || !BASE64URL.test(signature ?? "")) return null
@@ -47,7 +47,7 @@ export function verifyContentTicket(token: string, secret: string, now: number):
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null
   try {
     const ticket: unknown = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"))
-    return isTicket(ticket) && ticket.exp > now ? ticket : null
+    return isTicket(ticket) ? ticket : null
   } catch {
     return null
   }
