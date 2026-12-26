@@ -21,10 +21,13 @@ export interface Grid {
   font: number
 }
 
-/** A finer grid on desktop and a coarser one on a phone, grown only as far as needed to stay under MAX_CELLS. */
-export function gridFor(width: number, height: number): Grid {
+/**
+ * A finer grid on desktop and a coarser one on a phone, grown only as far as needed to stay under MAX_CELLS. A
+ * device that cannot keep up asks for a `share` of those cells, and gets larger ones.
+ */
+export function gridFor(width: number, height: number, share = 1): Grid {
   const base = width < 640 ? { cw: 10, ch: 16, font: 15 } : { cw: 9, ch: 14, font: 13 }
   const cells = (Math.max(width, 1) / base.cw) * (Math.max(height, 1) / base.ch)
-  const k = Math.max(1, Math.sqrt(cells / MAX_CELLS))
+  const k = Math.max(1, Math.sqrt(cells / MAX_CELLS)) / Math.sqrt(share)
   return { cw: base.cw * k, ch: base.ch * k, font: Math.round(base.font * k * 2) / 2 }
 }
