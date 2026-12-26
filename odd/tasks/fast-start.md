@@ -1,0 +1,20 @@
+# Fast start on integrated graphics
+
+- **Locator:** `odd/tasks/fast-start.md`, branch `feat/fast-start` from `main` @ `b02140f`. Delivery: `single-pr`, push with the user's approval.
+
+## Specs
+
+- **S1.** "En mi thinkpad t470s anda muuuuy lento, realmente, el inicio mas que nada. Podriamos optimizar el inicio?" The portal, the crossing and the sky must run smoothly on an Intel HD 520/620 with a dual-core U CPU. Its browser reports WebGL and Canvas as hardware accelerated, so the software-only light mode does not help.
+- **S2.** The look stays the same on machines that already run well.
+- **S3.** A device that still cannot keep up loses resolution or frame rate by itself, from measured frame time, without flicker or a visible jump.
+
+## Tasks
+
+- [ ] **T1** (S1-S3) Sky: gas field once per cell in a small texture, skip sparkles out of reach, non-blocking shader compile, adaptive resolution. Route: worker.
+- [ ] **T2** (S1-S3) Portal: glyphs drawn on the GPU in one call, adaptive frame cap, 2D fallback. Route: worker, in parallel.
+- [ ] **T3** Measure before and after with the same harness, visual comparison, deliver.
+
+## Log
+
+- **L1 (2026-12-26, user):** "En mi thinkpad t470s anda muuuuy lento, realmente, el inicio mas que nada. Podriamos optimizar el inicio?" Then, about WebGL and Canvas in chrome://gpu: "Si, ambas dicen eso."
+- **L2 (diagnosis, RX 6500 XT and i7-9700, 1080p):** sky GPU 3.05 ms per frame today, 0.99 ms with the field per cell plus the sparkle cutoff (at most 1/255 of difference). HD 520/620 estimate: about 40 ms today at 1080p, 70 ms at 1440p (plus or minus 50%). Portal idle main thread 18.5 ms at 2x throttling and 2 cores, most of it about 2,250 `fillText` per frame; crossing 32 fps. A 2D `drawImage` glyph atlas was slower than today. The sky behind the portal is already paused; bundle, probe and cursor are minor.
