@@ -22,6 +22,7 @@ vi.mock("@/features/auth/client/visitor-store", () => ({
 
 import type { AuthResult, Visitor } from "@/features/auth"
 import { PROJECT } from "@/features/projects/project-fixture"
+import { fakeGl } from "@/features/sky/fake-gl"
 import { Journey } from "./journey"
 import { ORB_EXIT_MS, ORB_RETURN_EXIT_MS, ORB_RETURN_MS, ORB_RETURN_REDUCED_MS, ORB_WARP_MS } from "./portal-timing"
 
@@ -61,9 +62,22 @@ describe("Journey behind the portal", () => {
     expect(screen.getByRole("button", { name: "Historias" })).toBeTruthy()
   })
 
-  it("tells the page once it is mounted, so the portal knows the sky is there", () => {
+  it("tells the page once its sky has something to show, here the fallback, so the portal knows the sky is there", () => {
     const onReady = vi.fn()
     render(<Journey projects={PROJECTS} crossed={false} onReady={onReady} />)
+    expect(onReady).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not call itself ready while the sky is still compiling, so the crossing never opens on nothing", async () => {
+    const fake = fakeGl()
+    fake.outcome.linked = false
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(fake.gl as never)
+    const onReady = vi.fn()
+    render(<Journey projects={PROJECTS} crossed={false} onReady={onReady} />)
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(onReady).not.toHaveBeenCalled()
+    fake.outcome.linked = true
+    await act(() => vi.advanceTimersByTimeAsync(50))
     expect(onReady).toHaveBeenCalledTimes(1)
   })
 

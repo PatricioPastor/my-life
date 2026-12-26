@@ -24,12 +24,10 @@ void main(){
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`
 
-export function buildSkyFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS): string {
-  const decl = slots
-    .map(([key, kind]) => `uniform ${kind === "c" ? "vec3" : "float"} ${uniformName(key)};`)
-    .join("\n")
-  return `#version 300 es
+/** The uniforms every pass declares; the renderer feeds them by name and a program ignores the ones it does not use. */
+const declarations = (slots: readonly SkyUniformSlot[]) => `#version 300 es
 precision highp float;
+precision highp int;
 uniform vec2 uRes;
 uniform float uDpr;
 uniform float uTime;
@@ -53,15 +51,44 @@ uniform vec4 uOrb;
 uniform vec3 uOrbColor;
 uniform float uOrbFringe;
 uniform vec4 uOrbLens;
-${decl}
-out vec4 frag;
+${slots.map(([key, kind]) => `uniform ${kind === "c" ? "vec3" : "float"} ${uniformName(key)};`).join("\n")}
 
 float hash12(vec2 p){
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
-float vnoise(vec2 p){
+float bayer4(vec2 c){
+  vec2 m = mod(c, 4.0);
+  int i = int(m.x) + int(m.y) * 4;
+  int b[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+  return (float(b[i]) + 0.5) / 16.0;
+}
+// Sparkle color by exact index into the preset's four tints, never blended.
+vec3 starTint(float idx){
+  return uStarTints[int(clamp(floor(idx + 0.5), 0.0, 3.0))];
+}
+vec2 shift(float depth){
+  return floor(uLook * uParallax * depth * 28.0);
+}
+
+`
+
+const CELL_STRUCT = `// Everything that is the same across one cell of the grid: the gas (or the planet over it) as a background and a dot.
+struct CellLook {
+  vec3 bg;
+  vec3 dots;
+  // The dot's size, as a whole step of uLevels.
+  float level;
+  // How much of the small stars shows over it; zero over the planet, and only there.
+  float starKeep;
+  // One bit per sparkle that reaches this cell.
+  uint sparks;
+};
+`
+
+// The gas and the planet: some twenty octaves of noise, and the same result for every pixel of a cell.
+const CELL_LOOK = `float vnoise(vec2 p){
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   float a = hash12(i), b = hash12(i + vec2(1.0, 0.0));
@@ -75,26 +102,12 @@ float fbm(vec2 p){
   return s / 0.96875;
 }
 const int MAX_RIPPLES = 4;
-float bayer4(vec2 c){
-  vec2 m = mod(c, 4.0);
-  int i = int(m.x) + int(m.y) * 4;
-  int b[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
-  return (float(b[i]) + 0.5) / 16.0;
-}
 vec3 ramp(float d, vec3 haze){
   vec3 c = mix(uVoidColor, haze, smoothstep(0.0, 0.22, d));
   c = mix(c, uWineColor, smoothstep(0.18, 0.44, d));
   c = mix(c, uCrimsonColor, smoothstep(0.42, 0.72, d));
   return mix(c, uHotColor, smoothstep(0.7, 0.96, d));
 }
-// Sparkle color by exact index into the preset's four tints, never blended.
-vec3 starTint(float idx){
-  return uStarTints[int(clamp(floor(idx + 0.5), 0.0, 3.0))];
-}
-vec2 shift(float depth){
-  return floor(uLook * uParallax * depth * 28.0);
-}
-
 vec3 field(vec2 pos, vec2 resCss){
   float minSide = min(resCss.x, resCss.y);
   vec2 uv = (pos - 0.5 * resCss) / minSide;
@@ -144,10 +157,13 @@ vec3 field(vec2 pos, vec2 resCss){
     if (i >= uSparkCount) break;
     vec4 s = uSpark[i];
     vec4 b = uSparkB[i];
-    float grow = smoothstep(0.0, 0.6, uTime - s.w);
     float dist = length(pos - s.xy - shift(1.2));
     // A smooth clearing, not a glow: the gas thins around each star so it reads against it.
     float halo = max(b.w * 3.2 + s.z * 0.16, 10.0) * (1.0 + b.z * 0.6);
+    // Past 4 halos it takes under 2e-7. The cut is that far out, not at 1/255, because the gas is quantized
+    // into levels after this and a small step here could flip a whole dot.
+    if (dist > 4.0 * halo) continue;
+    float grow = smoothstep(0.0, 0.6, uTime - s.w);
     d -= exp(-(dist * dist) / (halo * halo)) * 0.95 * grow;
   }
 
@@ -156,6 +172,87 @@ vec3 field(vec2 pos, vec2 resCss){
   return vec3(clamp(d, 0.0, 1.0), hz, tone);
 }
 
+// Which sparkles can change a pixel of this cell. Two reaches count: the thin rays, as long as they are, and around the
+// star the glow, until it is under half of 1/255 (exp(-5.75) * 0.6). Both take the star at its largest (the pop at birth
+// overshoots by 5%) and leave room for the cell's own size. The focused star swells, stretches its rays and scatters
+// motes, so it is never left out.
+uint sparksNear(vec2 cellC, float px){
+  uint near = 0u;
+  vec2 sh = shift(1.2);
+  float room = px * 0.5 + uSpikeWidth * 0.5 + 0.5;
+  for (int i = 0; i < 16; i++) {
+    if (i >= uSparkCount) break;
+    vec4 s = uSpark[i];
+    vec4 b = uSparkB[i];
+    vec2 d = abs(cellC - s.xy - sh);
+    float grown = 1.06 * (1.0 + b.z * 0.6);
+    float core = b.w * grown * (i < uAnchorCount ? 1.3 : 1.0);
+    float rays = max(s.z * grown, 1.0) + room;
+    float glow = max(max(core * 1.4, 1.0) * 5.75, s.z * grown * 0.25) + room * 1.5;
+    bool onRay = min(d.x, d.y) < room && max(d.x, d.y) < rays;
+    if (i == uFocusIndex || onRay || dot(d, d) < glow * glow) near |= 1u << uint(i);
+  }
+  return near;
+}
+
+CellLook cellLook(vec2 cell, vec2 resCss){
+  float px = max(uPixel, 1.0);
+  vec2 cellC = (cell + 0.5) * px;
+  float L = max(uLevels, 2.0);
+  float dith = bayer4(cell);
+
+  vec3 g = field(cellC, resCss);
+  vec3 hazeCol = mix(uHazeColor, uDuskColor, smoothstep(0.38, 0.62, g.z));
+  CellLook look;
+  look.level = floor(g.x * L + dith);
+  look.sparks = sparksNear(cellC, px);
+  float dq = clamp(look.level / L, 0.0, 1.0);
+  float hq = floor(g.y * 3.0 + dith) / 3.0;
+  look.bg = mix(uVoidColor, hazeCol, hq * 0.7);
+  look.bg = mix(look.bg, ramp(dq * 0.7, hazeCol) * 0.42, smoothstep(0.0, 0.3, dq));
+  look.dots = dq < 0.01 ? mix(uVoidColor, hazeCol, 0.35 + hq * 0.5) : ramp(min(dq + 0.1, 1.0), hazeCol);
+  look.starKeep = 1.0 - g.x * 0.55;
+
+  if (uPlanet.w > 0.5) {
+    vec2 pc = uPlanet.xy + shift(0.8);
+    float R = uPlanet.z;
+    vec2 dc = cellC - pc;
+    if (length(dc) < R) {
+      vec2 n2 = dc / R;
+      float z = sqrt(max(1.0 - dot(n2, n2), 0.0));
+      float lit = clamp(dot(vec3(n2, z), normalize(vec3(-0.45, 0.55, 0.7))), 0.0, 1.0);
+      float surf = fbm(vec2(n2.x * 1.4 + uTime * 0.015, n2.y * 4.2) * 1.6 + 9.0);
+      float pd = clamp(lit * 1.05 - smoothstep(0.55, 0.75, surf) * 0.45 * (1.0 - lit * 0.5) + 0.05, 0.0, 1.0);
+      look.level = floor(pd * L + dith);
+      float pq = look.level / L;
+      look.bg = mix(mix(uVoidColor, uWineColor, 0.35), uWineColor, pq);
+      look.dots = ramp(min(pq * 0.85 + 0.25, 1.0), hazeCol);
+      look.starKeep = 0.0;
+    }
+  }
+  return look;
+}
+`
+
+// One texel per cell, in an integer format, which WebGL2 can always draw to (float formats need an extension). The two
+// colors go as half floats: eleven bits, eight times finer than the screen shows, and every quantization is already behind
+// them. The last word is whole numbers: the dot's level, how much of the stars shows and the sparkles that reach the cell.
+const WRITE_CELL = `uvec4 writeCell(CellLook look){
+  return uvec4(
+    packHalf2x16(look.bg.rg), packHalf2x16(vec2(look.bg.b, look.dots.r)), packHalf2x16(look.dots.gb),
+    (uint(look.level) << 26) | (uint(look.starKeep * 1023.0 + 0.5) << 16) | look.sparks);
+}
+`
+const READ_CELL = `uniform highp usampler2D uCells;
+CellLook readCell(ivec2 cell){
+  uvec4 t = texelFetch(uCells, cell, 0);
+  vec2 a = unpackHalf2x16(t.x), b = unpackHalf2x16(t.y), c = unpackHalf2x16(t.z);
+  return CellLook(
+    vec3(a, b.x), vec3(b.y, c), float(t.w >> 26), float((t.w >> 16) & 1023u) / 1023.0, t.w & 65535u);
+}
+`
+
+const screenMain = (source: "cells" | "field") => `
 // Erratic pixel motes around the focused star: they scatter, then converge and settle by about 1.2 s.
 float focusParticles(vec2 css, vec2 c, float T, float px){
   float conv = smoothstep(0.1, 1.2, T);
@@ -184,21 +281,14 @@ void main(){
   vec2 css = gl_FragCoord.xy / uDpr;
   float px = max(uPixel, 1.0);
   vec2 cell = floor(css / px);
-  vec2 cellC = (cell + 0.5) * px;
   vec2 f = fract(css / px) - 0.5;
   float L = max(uLevels, 2.0);
   float dith = bayer4(cell);
 
-  vec3 g = field(cellC, resCss);
-  vec3 hazeCol = mix(uHazeColor, uDuskColor, smoothstep(0.38, 0.62, g.z));
-  float dq = clamp(floor(g.x * L + dith) / L, 0.0, 1.0);
-  float hq = floor(g.y * 3.0 + dith) / 3.0;
-  vec3 bg = mix(uVoidColor, hazeCol, hq * 0.7);
-  bg = mix(bg, ramp(dq * 0.7, hazeCol) * 0.42, smoothstep(0.0, 0.3, dq));
-  float r = mix(uDotMin, uDotMax, sqrt(dq));
-  float dotMask = step(length(f), r);
-  vec3 dotCol = dq < 0.01 ? mix(uVoidColor, hazeCol, 0.35 + hq * 0.5) : ramp(min(dq + 0.1, 1.0), hazeCol);
-  vec3 col = mix(bg, dotCol, dotMask);
+  CellLook look = ${source === "cells" ? "readCell(ivec2(cell))" : "cellLook(cell, resCss)"};
+  float size = sqrt(min(look.level / L, 1.0));
+  float radius = look.starKeep > 0.0 ? mix(uDotMin, uDotMax, size) : mix(0.2, 0.62, size);
+  vec3 col = mix(look.bg, look.dots, step(length(f), radius));
 
   vec3 starAcc = vec3(0.0);
   float starA = 0.0;
@@ -222,29 +312,12 @@ void main(){
       starA = max(starA, m * tw);
     }
   }
-  col = mix(col, starAcc / max(starA, 1e-3), starA * (1.0 - g.x * 0.55));
-
-  if (uPlanet.w > 0.5) {
-    vec2 pc = uPlanet.xy + shift(0.8);
-    float R = uPlanet.z;
-    vec2 dc = cellC - pc;
-    if (length(dc) < R) {
-      vec2 n2 = dc / R;
-      float z = sqrt(max(1.0 - dot(n2, n2), 0.0));
-      float lit = clamp(dot(vec3(n2, z), normalize(vec3(-0.45, 0.55, 0.7))), 0.0, 1.0);
-      float surf = fbm(vec2(n2.x * 1.4 + uTime * 0.015, n2.y * 4.2) * 1.6 + 9.0);
-      float pd = clamp(lit * 1.05 - smoothstep(0.55, 0.75, surf) * 0.45 * (1.0 - lit * 0.5) + 0.05, 0.0, 1.0);
-      float pq = floor(pd * L + dith) / L;
-      vec3 pbg = mix(mix(uVoidColor, uWineColor, 0.35), uWineColor, pq);
-      float pr = mix(0.2, 0.62, sqrt(pq));
-      vec3 pdot = ramp(min(pq * 0.85 + 0.25, 1.0), hazeCol);
-      col = mix(pbg, pdot, step(length(f), pr));
-    }
-  }
+  col = mix(col, starAcc / max(starA, 1e-3), starA * look.starKeep);
 
   vec2 sh = shift(1.2);
-  for (int i = 0; i < 16; i++) {
-    if (i >= uSparkCount) break;
+  // Most cells have no sparkle near, and skip the loop altogether.
+  if (look.sparks != 0u) for (int i = 0; i < 16; i++) {
+    if ((look.sparks & (1u << uint(i))) == 0u) continue;
     vec4 s = uSpark[i];
     vec4 b = uSparkB[i];
     float age = uTime - s.w;
@@ -378,4 +451,24 @@ void main(){
   col += (hash12(floor(css) + fract(uTime) * 91.0) - 0.5) * uGrain;
   frag = vec4(max(col, vec3(0.0)), 1.0);
 }`
+
+/** The whole sky in one pass, with the gas worked out again for every pixel: for a GPU that cannot do the two passes. */
+export function buildSkyFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS): string {
+  return `${declarations(slots)}out vec4 frag;
+${CELL_STRUCT}${CELL_LOOK}${screenMain("field")}`
+}
+
+/** First pass: the gas and the planet, one texel per cell of the grid. */
+export function buildCellFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS): string {
+  return `${declarations(slots)}out uvec4 frag;
+${CELL_STRUCT}${CELL_LOOK}${WRITE_CELL}
+void main(){
+  frag = writeCell(cellLook(floor(gl_FragCoord.xy), uRes / uDpr));
+}`
+}
+
+/** Second pass: every screen pixel, reading its cell from the first and drawing the stars, sparkles and orb over it. */
+export function buildScreenFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS): string {
+  return `${declarations(slots)}out vec4 frag;
+${CELL_STRUCT}${READ_CELL}${screenMain("cells")}`
 }
