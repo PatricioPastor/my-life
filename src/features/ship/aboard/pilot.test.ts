@@ -225,6 +225,60 @@ describe("the ship at rest", () => {
     expect("afloat" in host.dataset).toBe(false)
   })
 
+  describe("where the menu was written before it came", () => {
+    const START = { x: 1100, y: 700 }
+    const waits = () => "arriving" in mover.dataset
+
+    it("goes there, and the button waits in that place until it is", async () => {
+      start({ start: START })
+      expect(at()).toEqual(START)
+      for (let i = 0; i < 200 && waits(); i++) {
+        expect(at()).toEqual(START)
+        expect("covered" in mover.dataset).toBe(false)
+        await run(0.05)
+      }
+      expect(shown()).toBe(true)
+      expect(waits()).toBe(false)
+      // The word leaves before the ship is on it; the button is still there.
+      expect(at()).toEqual(START)
+      for (let i = 0; i < 120; i++) {
+        await run(0.05)
+        expect(Math.hypot(at().x - START.x, at().y - START.y)).toBeLessThanOrEqual(11)
+      }
+      expect(Math.hypot(at().x - START.x, at().y - START.y)).toBeLessThan(11)
+    })
+
+    it("opens the ring there, with the ship in it, before it had come in or on its way", async () => {
+      const ring = ringSize(size.width, arrange(["a", "b", "c", "d", "e"]))
+      start({ start: START })
+      expect(pilot!.ring(ring)).toEqual(START)
+      expect(at()).toEqual(START)
+      expect(shown()).toBe(true)
+      pilot!.dispose()
+      start({ start: START })
+      await run(0.2)
+      expect(waits()).toBe(true)
+      expect(pilot!.ring(ring)).toEqual(START)
+      expect(at()).toEqual(START)
+      await run(5)
+      expect(Math.hypot(at().x - START.x, at().y - START.y)).toBeLessThan(11)
+      expect(waits()).toBe(false)
+    })
+
+    it("can be taken there at once, and looks for another place if that one is taken", async () => {
+      start({ start: START })
+      await run(0.2)
+      expect(pilot!.take()).toBe(true)
+      expect(at()).toEqual(START)
+      expect(waits()).toBe(false)
+      pilot!.dispose()
+      start({ start: { x: 562, y: 639 } })
+      await run(8)
+      expect(clearance(at(), boxes())).toBeGreaterThan(RADIUS)
+      expect(waits()).toBe(false)
+    })
+  })
+
   it("goes where the whole ring fits, and stays there while it is open", async () => {
     start()
     await run(8)
@@ -349,6 +403,25 @@ describe("the ship in flight", () => {
     pilot!.release()
     await run(6)
     expect(pan.offset().x).toBe(-252)
+  })
+
+  it("takes the sky along with a key held although the mouse leaves the window", async () => {
+    await board()
+    key("ArrowRight")
+    await until(() => pan.offset().x < -20)
+    document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))
+    await run(5)
+    expect(pan.offset().x).toBe(-252)
+    key("ArrowRight", "keyup")
+  })
+
+  it("says whether it could be taken: not while something covers it", async () => {
+    start({ view: { ...SKY, covered: true } })
+    await run(1)
+    expect(pilot!.take()).toBe(false)
+    expect(stage.dataset.piloting).toBeUndefined()
+    pilot!.setView(SKY)
+    expect(pilot!.take()).toBe(true)
   })
 
   it("waits under a dialog, and goes on when it closes", async () => {

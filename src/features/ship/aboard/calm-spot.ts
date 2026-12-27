@@ -48,6 +48,9 @@ export function clearance(p: Point, boxes: readonly Box[]): number {
   return least
 }
 
+/** The share of its air a parked ship keeps before it moves away. */
+export const KEPT = 0.4
+
 const inside = (p: Point, { width, height }: Space, room: number) =>
   p.x >= room && p.y >= room && p.x <= width - room && p.y <= height - room
 

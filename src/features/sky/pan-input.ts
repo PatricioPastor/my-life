@@ -149,6 +149,8 @@ export function attachPan({ stage, sky, pan, onExplore }: PanInput): () => void 
   const onWheel = (e: WheelEvent) => {
     // A pinch arrives as a wheel with ctrl held, and on a page zoomed that way two fingers already move the page.
     if (!pan.enabled() || e.defaultPrevented || e.ctrlKey || (window.visualViewport?.scale ?? 1) > 1.01) return
+    // A dialog is in the stage too: its wheel is its own, and what is behind it holds still.
+    if (shortcutsBlocked(document)) return
     e.preventDefault()
     const unit = e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? stage.clientHeight : 1
     const sideways = e.shiftKey && e.deltaX === 0

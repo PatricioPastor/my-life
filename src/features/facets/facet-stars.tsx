@@ -5,7 +5,6 @@ import type { HalftoneSkyHandle, Offset, Size } from "@/features/sky"
 import { focusedByKeyboard } from "@/shared/lib/focus-visible"
 import { STAR_HEX } from "@/shared/lib/palette"
 import type { Facet } from "./content"
-import type { KeepOutRect } from "./facet-keep-out"
 import { estimateLabelWidth, labelSide } from "./label-side"
 import { labelBox, labelShown, labelTurned, otherSide } from "./star-label"
 
@@ -37,7 +36,6 @@ export interface StarLayer {
 /** `left-11` and `right-11`, how far a name's near end is from the far end of its star's target. */
 const LABEL_AT = "2.75rem"
 const TURN_MS = 200
-const NO_COVERS = () => []
 
 interface FacetStarsProps {
   facets: readonly Facet[]
@@ -47,13 +45,11 @@ interface FacetStarsProps {
   onOpen: (facet: Facet) => void
   /** The label layer; the sky moves it, so labels ride with the sparkles they name. */
   layerRef?: Ref<StarLayer>
-  /** What stays on the screen when the sky moves: a name never shows over it. */
-  covers?: (width: number, height: number) => readonly KeepOutRect[]
   /** The keyboard reached this star: it may be out of the view. */
   onReach?: (facet: Facet) => void
 }
 
-export function FacetStars({ facets, hovered, sky, onHover, onOpen, layerRef, covers = NO_COVERS, onReach }: FacetStarsProps) {
+export function FacetStars({ facets, hovered, sky, onHover, onOpen, layerRef, onReach }: FacetStarsProps) {
   const width = useSyncExternalStore(subscribeResize, viewportWidth, () => SERVER_WIDTH)
   const layer = useRef<HTMLDivElement>(null)
   const labels = useRef(new Map<string, HTMLSpanElement>())
@@ -72,7 +68,6 @@ export function FacetStars({ facets, hovered, sky, onHover, onOpen, layerRef, co
         // At rest every name is as its class has it, so once they are back there is nothing to work out.
         if (!moved && atRest.current) return
         atRest.current = !moved
-        const boxes = moved ? covers(size.width, size.height) : []
         for (const f of facets) {
           const label = labels.current.get(f.id)
           if (!label) continue
@@ -89,14 +84,14 @@ export function FacetStars({ facets, hovered, sky, onHover, onOpen, layerRef, co
           const [left, right] = !turns ? ["", ""] : side === "right" ? [LABEL_AT, "auto"] : ["auto", LABEL_AT]
           if (label.style.left !== left) label.style.left = left
           if (label.style.right !== right) label.style.right = right
-          const shown = moved ? labelShown(labelBox(f, side, shift, size), size, boxes) : 1
+          const shown = moved ? labelShown(labelBox(f, side, shift, size), size) : 1
           const opacity = shown === 1 ? "" : shown.toFixed(2)
           if (label.style.opacity !== opacity) label.style.opacity = opacity
         }
       },
       turned: (id) => turned.current.has(id),
     }),
-    [facets, covers],
+    [facets],
   )
 
   return (

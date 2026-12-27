@@ -36,8 +36,8 @@ export function HangarPanel({ open, container, onClose, onChoose, onClosed }: Ha
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal container={container ?? undefined}>
-        <Dialog.Overlay className="ship-scrim fixed inset-0 z-[60]" />
-        <div className="ui pointer-events-none fixed inset-0 z-[61] overflow-y-auto overscroll-contain">
+        {/* The panel is inside what scrolls, and that is the overlay itself: it is the only thing the dialog lets the wheel move. */}
+        <Dialog.Overlay className="ship-scrim ui fixed inset-0 z-[60] overflow-y-auto overscroll-contain">
           <div className="flex min-h-full items-center justify-center px-4 py-[max(1.5rem,env(safe-area-inset-top))]">
             <Dialog.Content
               aria-describedby={undefined}
@@ -45,7 +45,12 @@ export function HangarPanel({ open, container, onClose, onChoose, onClosed }: Ha
                 event.preventDefault()
                 onClosed()
               }}
-              className="ship-panel pointer-events-auto relative w-full max-w-[44rem] border border-ink-faint px-6 pt-5 pb-8 font-sans text-ink outline-none sm:px-8"
+              onPointerDownOutside={(event) => {
+                // On the scrollbar, it is scrolling and not leaving.
+                const { target, clientX } = event.detail.originalEvent
+                if (target instanceof HTMLElement && clientX > target.clientWidth) event.preventDefault()
+              }}
+              className="ship-panel relative w-full max-w-[44rem] border border-ink-faint px-6 pt-5 pb-8 font-sans text-ink outline-none sm:px-8"
             >
               <Dialog.Title className="m-0 flex h-8 items-center text-xs font-normal tracking-[0.08em] text-ink">Cambiar nave</Dialog.Title>
               <div className="mt-6 min-h-52">
@@ -62,7 +67,7 @@ export function HangarPanel({ open, container, onClose, onChoose, onClosed }: Ha
               </Dialog.Close>
             </Dialog.Content>
           </div>
-        </div>
+        </Dialog.Overlay>
       </Dialog.Portal>
     </Dialog.Root>
   )

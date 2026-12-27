@@ -62,7 +62,7 @@ const NOW: PublishedSummary = {
 }
 
 /** What the ship offers, from its ring. */
-const openShip = () => fireEvent.click(screen.getByRole("button", { name: "Nave" }))
+const openShip = () => fireEvent.click(screen.getByRole("button", { name: /nave/i }))
 const offered = (name: string) => screen.queryByRole("menuitem", { name })
 /** Under a tunnel or the intro it is out of everyone's reach. */
 const shipOff = () => document.querySelector("[data-ship-ui]")!.hasAttribute("inert")

@@ -2194,17 +2194,18 @@
   .ship-host[data-afloat] > [data-part="ship"] {
     animation: ship-float 4.2s steps(4, jump-none) 600ms infinite alternate;
   }
-  /* Its button rides on it. Until the ship is here, or if it never comes, its place is the corner. */
+  [data-ship-ui] {
+    /* For the script to know what a notch takes from the ring (insetsOf in ring-layout.ts); nothing scrolls here. */
+    scroll-padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+  [data-engine="ready"] > .ship-host {
+    animation: fade 360ms ease-out both;
+  }
+  /* Its button rides on it. Until the ship is here, or if it never comes, it is a word where the ship would be. */
   .ship-mover {
     position: absolute;
     left: 0;
     top: 0;
-  }
-  [data-engine]:not([data-engine="ready"]) > .ship-mover {
-    left: auto;
-    top: auto;
-    right: 76px;
-    bottom: 76px;
   }
   .ui .ship-button {
     position: absolute;
@@ -2227,9 +2228,17 @@
     outline: 1px solid var(--signal);
     outline-offset: calc(var(--ship-hit, 56px) / 2);
   }
-  [data-engine="waiting"] .ship-button,
   .ship-mover[data-covered] .ship-button {
     pointer-events: none;
+  }
+  .ship-word {
+    opacity: 0;
+    transition: opacity 240ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  [data-engine]:not([data-engine="ready"], [inert]) > .ship-mover:not([data-away]) .ship-word,
+  [data-engine]:not([data-engine="ready"]) .ship-button:focus-visible .ship-word,
+  [data-engine]:not([inert]) > .ship-mover[data-arriving] .ship-word {
+    opacity: 1;
   }
   .ship-hint {
     --off: calc(var(--ship-hit, 56px) / 2 + 28px);

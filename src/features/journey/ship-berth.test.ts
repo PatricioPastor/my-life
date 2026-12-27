@@ -6,9 +6,9 @@ import { labelBox } from "@/features/facets/star-label"
 import { ORB_SEED } from "@/features/orb/orb"
 import { createOrbMotion } from "@/features/orb/orb-motion"
 import { orbReach, orbTagLayout, tagCopies, type OrbTagLayout } from "@/features/orb/orb-tag"
-import { berthsFor, calmSpot, isClear, type Box } from "@/features/ship/aboard/calm-spot"
+import { explained } from "@/features/ship/aboard/boxes"
+import { berthsFor, calmSpot, isClear, KEPT, type Box } from "@/features/ship/aboard/calm-spot"
 import measured from "@/features/ship/aboard/measured-views.json"
-import { explained } from "@/features/ship/aboard/pilot"
 import { resolveSkyParams } from "@/features/sky"
 import { hintBox } from "./explore-hint"
 import { planetBox, skyKeepOut, tagKeepOut } from "./sky-keep-out"
@@ -47,7 +47,7 @@ describe.each(VIEWS)("the ship's place at %i x %i", (width, height) => {
         ...(t < 30 ? [hintBox(width, height)] : []),
         ...(width >= 1024 ? [explained(view)] : []),
       ]
-      if (isClear(at, boxes, full, view, 0.4)) continue
+      if (isClear(at, boxes, full, view, KEPT)) continue
       const spot = calmSpot(view, boxes, full, at)
       if (!spot) throw new Error(`no place at ${t} s, memory star at ${orb.x.toFixed(0)},${orb.y.toFixed(0)}`)
       at = spot

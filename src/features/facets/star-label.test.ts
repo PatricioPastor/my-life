@@ -6,12 +6,6 @@ import { labelBox, labelShown, labelTurned } from "./star-label"
 
 const VIEWPORTS = [[360, 640], [390, 844], [1024, 768], [1440, 900]] as const
 const PARALLAX = [{ x: 0, y: 0 }, { x: 34, y: 34 }, { x: -34, y: -34 }]
-// The name mark and the controls, near enough: sky-keep-out.ts has the real ones.
-const covers = (w: number, h: number) => [
-  { left: 0, top: 0, right: 210, bottom: 64 },
-  { left: 0, top: h - 84, right: 170, bottom: h },
-  { left: w - 180, top: h - 84, right: w, bottom: h },
-]
 type Box = ReturnType<typeof labelBox>
 const touch = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 
@@ -43,16 +37,15 @@ const sideOf = (f: (typeof FACETS)[number], width: number, turned: boolean) => {
 describe.each(VIEWPORTS)("star names all over the sky at %i x %i", (width, height) => {
   const size = { width, height }
 
-  it("are never cut by the edge, on top of each other or on a control while they show", () => {
+  it("are never cut by the edge or on top of each other while they show", () => {
     everywhere(width, height, ({ pan, labels }) => {
       for (const lean of PARALLAX) {
         const shift = { x: pan.x + lean.x, y: pan.y + lean.y }
         const shown = labels
           .map(({ f, turned }) => ({ f, box: labelBox(f, sideOf(f, width, turned), shift, size) }))
-          .filter(({ box }) => labelShown(box, size, covers(width, height)) > 0)
+          .filter(({ box }) => labelShown(box, size) > 0)
         for (const [i, { f, box }] of shown.entries()) {
           if (box.left < 0 || box.right > width || box.top < 0 || box.bottom > height) throw new Error(`${f.id} cut at ${pan.x},${pan.y}`)
-          if (covers(width, height).some((c) => touch(box, c))) throw new Error(`${f.id} on a control at ${pan.x},${pan.y}`)
           if (shown.slice(i + 1).some((o) => touch(box, o.box))) throw new Error(`${f.id} on another name at ${pan.x},${pan.y}`)
         }
       }
@@ -63,7 +56,7 @@ describe.each(VIEWPORTS)("star names all over the sky at %i x %i", (width, heigh
     everywhere(width, height, ({ pan, labels }) => {
       for (const { f, turned } of labels) {
         const star = { x: f.x * width + pan.x, y: (1 - f.y) * height + pan.y }
-        const shown = labelShown(labelBox(f, sideOf(f, width, turned), pan, size), size, covers(width, height))
+        const shown = labelShown(labelBox(f, sideOf(f, width, turned), pan, size), size)
         const outside = star.x < -20 || star.x > width + 20 || star.y < -12 || star.y > height + 12
         if (outside && shown > 0) throw new Error(`${f.id} stayed behind at ${pan.x},${pan.y}`)
         const inside = star.x > 30 && star.x < width - 30 && star.y > 100 && star.y < height - 120
@@ -78,7 +71,7 @@ describe.each(VIEWPORTS)("star names all over the sky at %i x %i", (width, heigh
         expect(labelTurned({ restX: f.x * width, panX: 0, labelWidth: estimateLabelWidth(f.name), width, turned })).toBe(false)
       }
       for (const lean of PARALLAX) {
-        expect(labelShown(labelBox(f, home(f, width), lean, size), size, covers(width, height)), f.id).toBe(1)
+        expect(labelShown(labelBox(f, home(f, width), lean, size), size), f.id).toBe(1)
       }
     }
   })

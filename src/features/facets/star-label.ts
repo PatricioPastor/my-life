@@ -9,7 +9,7 @@ export const LABEL_HALF_HEIGHT_PX = 12
 
 /** Once on the other side, a name needs this much more room to have lost it: a trembling hand never flips it back and forth. */
 const HOLD_PX = 12
-/** Over how many px a name fades as the edge, or a control, comes up to it. */
+/** Over how many px a name fades as the edge comes up to it. */
 const FADE_PX = 12
 
 export const otherSide = (side: LabelSide): LabelSide => (side === "left" ? "right" : "left")
@@ -52,15 +52,8 @@ export function labelBox(facet: Pick<Facet, "x" | "y" | "name">, side: LabelSide
   }
 }
 
-const gap = (a: KeepOutRect, b: KeepOutRect) =>
-  Math.hypot(Math.max(b.left - a.right, 0, a.left - b.right), Math.max(b.top - a.bottom, 0, a.top - b.bottom))
-
-/**
- * How much of a name shows, 0 to 1. It goes with its star: gone by the time the edge of the screen would cut it, or a
- * control that stays there (`covers`) would be under it.
- */
-export function labelShown(box: KeepOutRect, { width, height }: Size, covers: readonly KeepOutRect[]): number {
-  let room = Math.min(box.left, box.top, width - box.right, height - box.bottom)
-  for (const cover of covers) room = Math.min(room, gap(box, cover))
+/** How much of a name shows, 0 to 1. It goes with its star: gone by the time the edge of the screen would cut it. */
+export function labelShown(box: KeepOutRect, { width, height }: Size): number {
+  const room = Math.min(box.left, box.top, width - box.right, height - box.bottom)
   return Math.min(Math.max(room / FADE_PX, 0), 1)
 }

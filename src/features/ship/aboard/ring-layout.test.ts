@@ -43,6 +43,26 @@ describe("the ring around the ship", () => {
     }
   })
 
+  it.each([
+    { view: { width: 390, height: 844 }, insets: { top: 59, right: 0, bottom: 34, left: 0 } },
+    { view: { width: 844, height: 390 }, insets: { top: 0, right: 59, bottom: 21, left: 59 } },
+    { view: { width: 360, height: 640 }, insets: { top: 24, right: 0, bottom: 48, left: 0 } },
+  ])("keeps clear of the notch and the home indicator at $view.width", ({ view, insets }) => {
+    for (const count of [4, 5, 6]) {
+      const size = ringSize(view.width, arrange(ids(count)), insets)
+      for (let x = 0; x <= view.width; x += view.width / 8) {
+        for (let y = 0; y <= view.height; y += view.height / 8) {
+          const ship = ringPlace({ x, y }, size, view)
+          const [left, top] = [ship.x - size.width / 2, ship.y - size.centre]
+          expect(left).toBeGreaterThanOrEqual(insets.left)
+          expect(top).toBeGreaterThanOrEqual(insets.top)
+          expect(left + size.width).toBeLessThanOrEqual(view.width - insets.right)
+          expect(top + size.height).toBeLessThanOrEqual(view.height - insets.bottom)
+        }
+      }
+    }
+  })
+
   it("does not move the ship when there is room around it", () => {
     const view = { width: 1440, height: 900 }
     expect(ringPlace({ x: 700, y: 450 }, ringSize(1440, arrange(ids(5))), view)).toEqual({ x: 700, y: 450 })

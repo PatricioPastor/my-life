@@ -8,7 +8,7 @@ beforeEach(() => {
   stage = document.createElement("main")
   stage.innerHTML = `<button id="star">Historias</button><div data-ship-ui><button id="ship">Nave</button></div><p id="sky"></p>`
   document.body.append(stage)
-  calls = { steer: vi.fn(), letGo: vi.fn(), enter: vi.fn(() => false), touched: vi.fn() }
+  calls = { steer: vi.fn(), letGo: vi.fn(), enter: vi.fn(() => false), entering: vi.fn(() => false), touched: vi.fn() }
   detach = attachHand({ stage, ...calls } as unknown as HandOptions)
 })
 afterEach(() => {
@@ -169,6 +169,79 @@ describe("the pointer of the ship", () => {
     star.click()
     expect(clicked).toHaveBeenCalledTimes(1)
     clock.mockRestore()
+  })
+
+  describe("the click the browser makes of a lifted finger, which comes in a later task", () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] }))
+    afterEach(() => void vi.useRealTimers())
+    const touch = (type: string, id: number, on: Element) => pointer(type, 10, 10, { pointerType: "touch", pointerId: id }, on)
+    const hold = (on: Element, ms = 600) => {
+      touch("pointerdown", 2, on)
+      vi.advanceTimersByTime(ms)
+      touch("pointerup", 2, on)
+    }
+    const listen = (id: string) => {
+      const clicked = vi.fn()
+      const el = stage.querySelector<HTMLElement>(id)!
+      el.addEventListener("click", clicked)
+      return { el, clicked }
+    }
+
+    it.each([0, 10, 50])("chooses nothing %i ms later, neither a star nor the ship that came under it", (ms) => {
+      for (const { el, clicked } of [listen("#star"), listen("#ship")]) {
+        hold(el.id === "ship" ? stage.querySelector("#sky")! : el)
+        vi.advanceTimersByTime(ms)
+        el.click()
+        expect(clicked, el.id).not.toHaveBeenCalled()
+      }
+    })
+
+    it("is only that one: a tap right after it is a tap", () => {
+      const { el, clicked } = listen("#star")
+      hold(el)
+      vi.advanceTimersByTime(10)
+      el.click()
+      el.click()
+      expect(clicked).toHaveBeenCalledTimes(1)
+      // Nor when the browser made none of the finger that led.
+      hold(el)
+      vi.advanceTimersByTime(80)
+      touch("pointerdown", 3, el)
+      vi.advanceTimersByTime(60)
+      touch("pointerup", 3, el)
+      vi.advanceTimersByTime(10)
+      el.click()
+      expect(clicked).toHaveBeenCalledTimes(2)
+      // On the ship too, whose presses are not the hand's.
+      const ship = listen("#ship")
+      hold(stage.querySelector("#sky")!)
+      vi.advanceTimersByTime(80)
+      touch("pointerdown", 4, ship.el)
+      touch("pointerup", 4, ship.el)
+      ship.el.click()
+      expect(ship.clicked).toHaveBeenCalledTimes(1)
+    })
+
+    it("is not waited for much longer", () => {
+      const { el, clicked } = listen("#star")
+      hold(el)
+      vi.advanceTimersByTime(400)
+      el.click()
+      expect(clicked).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it("is not the ship going in by itself meanwhile", () => {
+      const { el, clicked } = listen("#star")
+      hold(el)
+      vi.advanceTimersByTime(20)
+      calls.entering.mockReturnValue(true)
+      el.click()
+      expect(clicked).toHaveBeenCalledTimes(1)
+      calls.entering.mockReturnValue(false)
+      el.click()
+      expect(clicked).toHaveBeenCalledTimes(1)
+    })
   })
 
   it("leaves the ship's own button to itself", () => {

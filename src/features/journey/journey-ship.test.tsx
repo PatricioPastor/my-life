@@ -10,6 +10,8 @@ vi.mock("@/features/content/reader/ask", () => ({
   askForEntries: async () => ({ ok: true, entries: [] }),
   askForEntry: async () => ({ ok: true, entry: null }),
 }))
+const signOut = vi.fn<() => Promise<boolean>>()
+vi.mock("@/features/auth/client/visitor-store", () => ({ signIn: vi.fn(), signUp: vi.fn(), signOut: () => signOut() }))
 // Who flies the ship is tested on its own (src/features/ship/aboard): here it is a stand-in that says what it was told.
 const flight = vi.hoisted(() => ({
   fails: false,
@@ -47,6 +49,7 @@ beforeEach(() => {
   for (const spy of Object.values(flight.pilot)) spy.mockReset()
   flight.pilot.ring.mockImplementation((size) => (size ? { x: 500, y: 400 } : null))
   flight.pilot.labelSide.mockReturnValue("above")
+  flight.pilot.take.mockReturnValue(true)
   vi.stubGlobal("innerWidth", W)
   vi.stubGlobal("innerHeight", H)
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(W)
@@ -59,6 +62,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   track.mockReset()
+  signOut.mockReset()
 })
 
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
@@ -138,6 +142,37 @@ describe("the ring", () => {
     expect(flight.pilot.ring).toHaveBeenLastCalledWith(null)
   })
 
+  it.each<[string, Visitor]>([["a visitor", APPROVED], ["the owner, who had one more", OWNER]])("keeps the keyboard where it was when signing out turns into signing in, for %s", async (_who, visitor) => {
+    signOut.mockResolvedValue(true)
+    const { update } = await toSky({ visitor })
+    fireEvent.click(ship())
+    item("Cerrar sesión").focus()
+    fireEvent.click(item("Cerrar sesión"))
+    await update({ visitor: ANON })
+    expect(document.activeElement).toBe(item("Iniciar sesión"))
+    press("ArrowUp")
+    expect(document.activeElement).toBe(item("Sonido: sí"))
+    press("ArrowDown")
+    press("Escape")
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(document.activeElement).toBe(ship())
+  })
+
+  it("keeps clear of a notch, by the insets the page gives it", async () => {
+    const real = window.getComputedStyle
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      if (el !== root()) return real(el, pseudo)
+      return { scrollPaddingTop: "59px", scrollPaddingRight: "0px", scrollPaddingBottom: "34px", scrollPaddingLeft: "70px" } as CSSStyleDeclaration
+    })
+    flight.fails = true
+    await toSky()
+    fireEvent.click(ship())
+    const ring = document.querySelector<HTMLElement>(".ship-ring")!.style
+    expect(parseFloat(ring.left)).toBeGreaterThanOrEqual(70)
+    expect(parseFloat(ring.top)).toBeGreaterThanOrEqual(59)
+    expect(parseFloat(ring.top) + parseFloat(ring.height)).toBeLessThanOrEqual(H - 34)
+  })
+
   it("closes with a press outside, with Tab, and when another screen opens", async () => {
     await toSky()
     fireEvent.click(ship())
@@ -207,6 +242,60 @@ describe("taking the controls", () => {
     fireEvent.doubleClick(ship())
     await advance(0)
     expect(flight.pilot.take).toHaveBeenCalledTimes(2)
+  })
+
+  it("a double click that lets go does not take them again", async () => {
+    await toSky()
+    await board()
+    // As a browser tells it.
+    fireEvent.click(ship(), { detail: 1 })
+    fireEvent.click(ship(), { detail: 2 })
+    fireEvent.doubleClick(ship(), { detail: 2 })
+    await advance(0)
+    expect(flight.pilot.release).toHaveBeenCalledTimes(1)
+    expect(flight.pilot.take).toHaveBeenCalledTimes(1)
+    expect(ship().getAttribute("aria-label")).toBe("Nave")
+    expect(screen.queryByRole("menu")).toBeNull()
+    // The next one is another.
+    fireEvent.click(ship(), { detail: 1 })
+    expect(items()).toContain("Pilotar")
+    fireEvent.click(ship(), { detail: 2 })
+    fireEvent.doubleClick(ship(), { detail: 2 })
+    await advance(0)
+    expect(flight.pilot.take).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not say they are taken when the ship could not be", async () => {
+    await toSky()
+    flight.pilot.take.mockReturnValue(false)
+    await board()
+    expect(flight.pilot.take).toHaveBeenCalledTimes(1)
+    expect(ship().getAttribute("aria-label")).toBe("Nave")
+    expect(document.querySelector<HTMLElement>(".sky")!.dataset.explorable).toBe("true")
+    expect(track.mock.calls.filter(([name]) => name === "ship_boarded")).toEqual([])
+  })
+
+  it("a sign-out that fails in flight says so there, once", async () => {
+    let answer!: (done: boolean) => void
+    signOut.mockReturnValue(new Promise((r) => (answer = r)))
+    await toSky()
+    fireEvent.click(ship())
+    fireEvent.click(item("Cerrar sesión"))
+    fireEvent.click(item("Pilotar"))
+    await advance(0)
+    expect(screen.queryByRole("alert")).toBeNull()
+    await act(async () => answer(false))
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(screen.getByRole("alert").textContent).toBe("No se cerró la sesión. Suelta la nave y vuelve a probar.")
+    await advance(10_000)
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.click(ship())
+    fireEvent.click(ship())
+    expect(screen.getByRole("alert").textContent).toBe("No se cerró la sesión.")
+    expect(item("Reintentar")).toBeTruthy()
+    // Said already: it does not follow them out of the ring.
+    press("Escape")
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 
   it("turns the drag and the arrows of the sky off, and letting go gives them back", async () => {
@@ -348,6 +437,93 @@ describe("where the ship is", () => {
     cleanup()
     expect(flight.pilot.dispose).toHaveBeenCalledTimes(1)
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe("while the ship is on its way", () => {
+  /** On the sky, before the browser has had time to bring the engine. */
+  const early = async (props: Props = {}) => {
+    render(journey(props))
+    await advance(0)
+    expect(root().dataset.engine).toBe("waiting")
+  }
+
+  it("the menu is a word, and everything in it that is not flying works", async () => {
+    const onReplayIntro = vi.fn()
+    await early({ visitor: ANON, onReplayIntro })
+    expect(ship().textContent).toBe("Menú")
+    expect(ship().getAttribute("aria-label")).toContain("Menú")
+    fireEvent.click(ship())
+    expect(items()).toEqual(["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Iniciar sesión"])
+    fireEvent.click(item("Ver intro"))
+    expect(onReplayIntro).toHaveBeenCalledTimes(1)
+    fireEvent.click(ship())
+    fireEvent.click(item("Iniciar sesión"))
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    expect(flight.options).toBeNull()
+  })
+
+  it("the ship is told where the word was, and comes into the ring if it is open", async () => {
+    await early()
+    const [, x, y] = /translate3d\((\d+)px, (\d+)px/.exec(document.querySelector<HTMLElement>(".ship-mover")!.style.transform)!
+    fireEvent.click(ship())
+    const { left, top, width } = document.querySelector<HTMLElement>(".ship-ring")!.style
+    await advance(600)
+    expect(root().dataset.engine).toBe("ready")
+    const start = (flight.options as unknown as { start: { x: number; y: number } }).start
+    expect(start.x).toBeCloseTo(parseFloat(left) + parseFloat(width) / 2)
+    expect(flight.pilot.ring).toHaveBeenCalledTimes(1)
+    expect(flight.pilot.ring.mock.lastCall![0]).toMatchObject({ width: parseFloat(width) })
+    expect(document.querySelector<HTMLElement>(".ship-ring")!.style.top).toBe(top)
+    cleanup()
+    flight.pilot.ring.mockClear()
+    await toSky()
+    const alone = (flight.options as unknown as { start: { x: number; y: number } }).start
+    expect([Math.round(alone.x), Math.round(alone.y)]).toEqual([Number(x), Number(y)])
+    expect(flight.pilot.ring).not.toHaveBeenCalled()
+  })
+
+  it("Pilotar waits for it, and says so", async () => {
+    await early()
+    fireEvent.click(ship())
+    fireEvent.click(item("Pilotar"))
+    expect(screen.getByText("Preparando la nave…")).toBeTruthy()
+    expect(flight.pilot.take).not.toHaveBeenCalled()
+    await advance(0)
+    expect(flight.pilot.take).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(ship().getAttribute("aria-label")).toBe("Soltar la nave")
+  })
+
+  it.each<[string, () => void]>([
+    ["the ring closes", () => press("Escape")],
+    ["a place opens", () => fireEvent.click(screen.getByRole("button", { name: "Ahora" }))],
+    ["a tunnel covers the screen", () => fireEvent.click(screen.getByRole("button", { name: "Agregar recuerdo" }))],
+  ])("and is forgotten if %s meanwhile", async (_what, leave) => {
+    await early()
+    fireEvent.click(ship())
+    fireEvent.click(item("Pilotar"))
+    leave()
+    await advance(0)
+    await advance(1000)
+    expect(flight.options).not.toBeNull()
+    expect(flight.pilot.take).not.toHaveBeenCalled()
+    expect(document.querySelector("[aria-label='Soltar la nave']")).toBeNull()
+  })
+})
+
+describe("the wheel", () => {
+  it("does not move the sky under the hangar", async () => {
+    await toSky()
+    fireEvent.click(ship())
+    fireEvent.click(item("Cambiar nave"))
+    await vi.waitFor(() => expect(screen.getAllByRole("radio")).toHaveLength(4))
+    const panned = () => document.querySelector<HTMLElement>("[data-stars]")!.style.transform
+    const rest = panned()
+    const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 60 })
+    document.querySelector(".sky")!.dispatchEvent(wheel)
+    await advance(600)
+    expect(panned()).toBe(rest)
   })
 })
 

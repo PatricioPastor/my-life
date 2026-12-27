@@ -8,6 +8,8 @@ export interface HandOptions {
   letGo(): void
   /** Goes into what the ship is near; false when it is near nothing. */
   enter(): boolean
+  /** The ship is going into something right now: that press is its own, not a finger's. */
+  entering(): boolean
   /** The visitor did something with the ship: whatever it is on now was chosen. */
   touched(by: "keys" | "pointer"): void
 }
@@ -18,17 +20,23 @@ const WAYS: Record<string, readonly [number, number]> = {
 const OWN = "[data-ship-ui]"
 /** A finger down longer than this was leading the ship, not choosing what it touched. */
 const TAP_MS = 260
+/** The browser's click comes some ms after the finger lifts, in a task of its own. Past this it is not coming. */
+const CLICK_MS = 400
 
 /**
  * The visitor's hands on the ship, while they have it: a mouse leads just by moving, a finger while it is down, and the
  * arrows or WASD push. What it uses never reaches the sky or the page under it. Returns the way to undo it.
  */
-export function attachHand({ stage, steer, letGo, enter, touched }: HandOptions): () => void {
+export function attachHand({ stage, steer, letGo, enter, entering, touched }: HandOptions): () => void {
   const held = new Set<string>()
   let braking = false
   let press: { id: number; x: number; y: number; type: string; at: number; led: boolean } | null = null
-  /** From the end of a press through the click the browser makes of it. */
+  /** From the end of a press through the click the browser makes of it, if it makes one, or the next press. */
   let ended: { led: boolean; clock: ReturnType<typeof setTimeout> } | null = null
+  const forget = () => {
+    clearTimeout(ended?.clock)
+    ended = null
+  }
 
   const push = () => {
     let [x, y] = [0, 0]
@@ -78,6 +86,7 @@ export function attachHand({ stage, steer, letGo, enter, touched }: HandOptions)
   }
 
   const onDown = (e: PointerEvent) => {
+    forget()
     if (!(e.target instanceof Element) || !stage.contains(e.target) || e.target.closest(OWN) || shortcutsBlocked(document)) return
     e.stopPropagation()
     if (e.pointerType === "mouse" || press) return
@@ -92,8 +101,8 @@ export function attachHand({ stage, steer, letGo, enter, touched }: HandOptions)
   }
   const onUp = (e: PointerEvent) => {
     if (press?.id !== e.pointerId) return
-    clearTimeout(ended?.clock)
-    ended = { led: press.led || performance.now() - press.at > TAP_MS, clock: setTimeout(() => (ended = null), 0) }
+    forget()
+    ended = { led: press.led || performance.now() - press.at > TAP_MS, clock: setTimeout(forget, CLICK_MS) }
     press = null
     steer({ target: null, brake: true })
   }
@@ -102,7 +111,10 @@ export function attachHand({ stage, steer, letGo, enter, touched }: HandOptions)
    * ship, if it began anywhere else and the ship came under it.
    */
   const onClick = (e: MouseEvent) => {
-    if (!ended || (!ended.led && !(e.target instanceof Element && e.target.closest(OWN)))) return
+    if (!ended || entering()) return
+    const { led } = ended
+    forget()
+    if (!led && !(e.target instanceof Element && e.target.closest(OWN))) return
     e.preventDefault()
     e.stopPropagation()
   }
@@ -118,7 +130,7 @@ export function attachHand({ stage, steer, letGo, enter, touched }: HandOptions)
   window.addEventListener("click", onClick, { capture: true })
   document.documentElement.addEventListener("mouseleave", onLeave)
   return () => {
-    clearTimeout(ended?.clock)
+    forget()
     window.removeEventListener("keydown", onKeyDown, { capture: true })
     window.removeEventListener("keyup", onKeyUp, { capture: true })
     window.removeEventListener("blur", drop)

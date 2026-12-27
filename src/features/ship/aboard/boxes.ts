@@ -1,4 +1,5 @@
 import type { Box, Space } from "./calm-spot"
+import type { ShipSky, ShipView } from "./pilot"
 
 /** Everything a visitor may want to press or read. */
 const MATTERS = [
@@ -62,4 +63,16 @@ export function createBoxReader(stage: HTMLElement): (space: Space) => Box[] {
     }
     return boxes
   }
+}
+
+/** The panel that explains a star opens in this corner. */
+export const explained = ({ width, height }: Space): Box => ({ left: width - 348, top: height - 132, right: width, bottom: height })
+
+/** All that the ship keeps clear of in a view, as `read` finds it. */
+export function obstaclesIn(view: ShipView, sky: ShipSky, read: ReturnType<typeof createBoxReader>, space: Space): Box[] {
+  const boxes = read(space)
+  if (view.kind !== "sky") return boxes
+  boxes.push(...sky.drawn(space))
+  if (typeof matchMedia === "function" && matchMedia("(hover: hover) and (pointer: fine)").matches) boxes.push(explained(space))
+  return boxes
 }

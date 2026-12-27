@@ -6,8 +6,8 @@ import type { createShip, ShipEngine, ShipFrame } from "../create-ship"
 import type { Point, Star } from "../flight/flight"
 import type { ShipId } from "../ships/catalog"
 import type { ShipSound } from "../sound/ship-sound"
-import { createBoxReader } from "./boxes"
-import { berthsFor, calmSpot, clearance, course, distanceTo, isClear, type Berth, type Box, type Space } from "./calm-spot"
+import { createBoxReader, obstaclesIn } from "./boxes"
+import { berthsFor, calmSpot, clearance, course, distanceTo, isClear, KEPT, type Berth, type Box, type Space } from "./calm-spot"
 import { createDwell, nearestTarget, type Near, type ShipTarget } from "./dwell"
 import { askedPull, edgePan, type Ask } from "./edge"
 import { attachHand } from "./hand"
@@ -45,6 +45,8 @@ export interface PilotOptions {
   reduced: boolean
   slow: boolean
   sound?: ShipSound
+  /** Where the menu is written until the ship is there: it goes to that place, and takes it over. */
+  start?: Point | null
   /** What the ship is near: its cursor id if it is a star, and what it is called. */
   onNear(id: string | null, name: string | null): void
   onEntered(kind: ShipTargetKind): void
@@ -59,7 +61,8 @@ export interface Pilot {
   setReduced(reduced: boolean): void
   setSlow(slow: boolean): void
   setShip(id: ShipId): void
-  take(): void
+  /** Gives the visitor the controls; false when it cannot now, because something covers the ship. */
+  take(): boolean
   release(): void
   /** Opens the ring around the ship, which goes where all of it fits; returns that place. Null closes it. */
   ring(size: RingSize | null): Point | null
@@ -73,8 +76,6 @@ const LOOK_MS = 300
 const LOOK_READING_MS = 900
 /** A new screen is looked at once it is there. */
 const FIRST_LOOK_MS = 60
-/** The share of its air a parked ship keeps before it moves away. */
-const KEPT = 0.4
 /** Every so many looks, a squeezed ship checks whether there is room again. */
 const ROOM_LOOKS = 5
 /** The ship may go this near the edge of the screen while it is flown. */
@@ -84,14 +85,15 @@ const DRIFT_EDGE_PX = 22
 const OUTSIDE_PX = 200
 /** The camera of the memories is going to one, or coming back: the ship waits for it. */
 const AWAY_IN_MEMORIES = ".mem-stage[data-approach]:not([data-approach='idle'])"
-/** The panel that explains a star opens in this corner. */
-export const explained = ({ width, height }: Space): Box => ({ left: width - 348, top: height - 132, right: width, bottom: height })
 /** The panel the closed memory star opens, and how much nearer to the star than anywhere calmer the ship waits. */
 const PANEL = { width: 420, height: 500 }
 const BESIDE = 1.6
 const SCROLL_SPEED = 620
 /** A pointer this near the edge of a star is on it. */
 const SENT_PX = 18
+/** This near the written menu the ship is there; and this many times its size away, the word has to start leaving it room. */
+const ARRIVED_PX = 10
+const ROOM_FOR_IT = 1.6
 
 type Steering = Parameters<ShipEngine["steer"]>[0]
 
@@ -113,11 +115,16 @@ export function createPilot(options: PilotOptions): Pilot {
   /** No room for it: the button waits in a corner for the keyboard. */
   let away = false
   let squeezed = 0
+  let start = options.start ?? null
+  /** The button waits where the ship is going, with the menu written on it (`data-arriving`) until the ship is near. */
+  let arriving = start !== null
   let timer: ReturnType<typeof setTimeout> | undefined
 
   /** Bumped by every trip through a portal: only the last one goes on. */
   let trip = 0
   let warping = false
+  /** It is pressing what it goes into. */
+  let entering = false
   /** The trip went in and has not come out yet: what it leads to is still covered. */
   let within = false
   let suspended = false
@@ -176,15 +183,7 @@ export function createPilot(options: PilotOptions): Pilot {
 
   // ---- what is on the screen --------------------------------------------------------------------------------
 
-  function obstacles(): Box[] {
-    const boxes = read(space)
-    if (view.kind !== "sky") return boxes
-    boxes.push(...sky.drawn(space))
-    if (typeof matchMedia === "function" && matchMedia("(hover: hover) and (pointer: fine)").matches) {
-      boxes.push(explained(space))
-    }
-    return boxes
-  }
+  const obstacles = () => obstaclesIn(view, sky, read, space)
   const dialogs = () => [...doc.querySelectorAll("[role='dialog'], [role='alertdialog']")].map((el) => el.getBoundingClientRect())
 
   const centreOf = (el: Element) => {
@@ -231,11 +230,17 @@ export function createPilot(options: PilotOptions): Pilot {
   function follow({ x, y }: Point) {
     mover.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`
   }
+  function arrive() {
+    arriving = false
+    start = null
+    delete mover.dataset.arriving
+  }
   const dock = (): Point => ({ x: space.width - full.radius - full.edge, y: space.height - full.radius - full.edge })
   const still = () => engine.frame.speed === 0 && goal !== null && Math.hypot(engine.frame.x - goal.at.x, engine.frame.y - goal.at.y) < 10
 
   function putAway() {
     goal = null
+    arrive()
     // The keyboard is on it: it stays where it showed itself.
     if (away && doc.activeElement && mover.contains(doc.activeElement) && focusedByKeyboard(doc.activeElement)) return
     away = true
@@ -269,6 +274,7 @@ export function createPilot(options: PilotOptions): Pilot {
     out = true
     bringBack()
     if (reduced) {
+      arrive()
       engine.place(to.x, to.y)
       follow(to)
       return
@@ -281,7 +287,7 @@ export function createPilot(options: PilotOptions): Pilot {
     keepIn(-OUTSIDE_PX)
     const door = doors.reduce((a, b) => (b.far < a.far ? b : a))
     engine.place(door.x, door.y, Math.atan2(to.y - door.y, to.x - door.x))
-    follow(door)
+    if (!arriving) follow(door)
     engine.driftTo(to, { hurry: true })
   }
 
@@ -290,7 +296,7 @@ export function createPilot(options: PilotOptions): Pilot {
     const boxes = obstacles()
     const here = at()
     const shown = out && !away
-    const over = shown && clearance(here, boxes) < (goal?.berth ?? full).radius
+    const over = shown && !arriving && clearance(here, boxes) < (goal?.berth ?? full).radius
     // While something is under it, that is what a press is for.
     if (over) mover.dataset.covered = ""
     else if (shown) delete mover.dataset.covered
@@ -298,12 +304,15 @@ export function createPilot(options: PilotOptions): Pilot {
     if (!goal || roomier || !isClear(goal.at, boxes, goal.berth, space, KEPT)) {
       goal = null
       for (const berth of [full, tight]) {
-        const spot = calmSpot(space, boxes, berth, shown ? here : { x: space.width / 2, y: space.height })
+        const spot =
+          start && isClear(start, boxes, berth, space, KEPT) ? start : calmSpot(space, boxes, berth, shown ? here : { x: space.width / 2, y: space.height })
         if (!spot) continue
         goal = { at: spot, berth }
         break
       }
       if (!goal) return putAway()
+      start = null
+      if (arriving) follow(goal.at)
       resize(goal.berth)
     }
     if (!shown) return comeIn(goal.at)
@@ -371,7 +380,9 @@ export function createPilot(options: PilotOptions): Pilot {
     }
     onEntered(target.kind)
     // The same press as anyone's, with everything that comes with it.
+    entering = true
     el.click()
+    entering = false
   }
   /** Next to the memory star, where neither its panel, in the middle of the screen, nor another star is. */
   function beside(star: Point): Point {
@@ -405,7 +416,12 @@ export function createPilot(options: PilotOptions): Pilot {
   }
 
   function onFrame(frame: Readonly<ShipFrame>) {
-    follow(frame)
+    if (arriving && goal) {
+      const left = Math.hypot(frame.x - goal.at.x, frame.y - goal.at.y)
+      if (left < goal.berth.size * ROOM_FOR_IT) delete mover.dataset.arriving
+      if (left < ARRIVED_PX) arrive()
+    }
+    if (!arriving) follow(frame)
     if (mode !== "flying" || warping || suspended) return
     takeViewAlong(frame)
     judge()
@@ -523,6 +539,10 @@ export function createPilot(options: PilotOptions): Pilot {
   measure()
   engine.setSimple(slow)
   engine.show(false)
+  if (start) {
+    mover.dataset.arriving = ""
+    follow(start)
+  }
   if (!view.covered) schedule(0)
 
   function release() {
@@ -552,6 +572,7 @@ export function createPilot(options: PilotOptions): Pilot {
       const from = view
       if (next.id === from.id && next.covered === from.covered) return
       view = next
+      arrive()
       if (next.id !== from.id) {
         read = createBoxReader(stage)
         spots = []
@@ -588,14 +609,17 @@ export function createPilot(options: PilotOptions): Pilot {
     },
     setShip: (id) => engine.setShip(id),
     take() {
-      if (mode === "flying" || view.covered) return
+      if (mode === "flying") return true
+      if (view.covered) return false
       measure()
       mode = "flying"
+      const waited = arriving ? (goal?.at ?? start) : null
+      arrive()
       goal = null
       afloat(false)
       resize(full)
-      if (!out || away) {
-        const p = calmSpot(space, obstacles(), full, dock()) ?? dock()
+      if (!out || away || waited) {
+        const p = waited ?? calmSpot(space, obstacles(), full, dock()) ?? dock()
         engine.place(p.x, p.y)
         follow(p)
       }
@@ -614,7 +638,8 @@ export function createPilot(options: PilotOptions): Pilot {
         steer: (intent) => {
           if (warping || suspended) return
           waiting = null
-          hand = { move: intent.move ?? null, target: intent.target ?? null }
+          // What it does not say stays as it was: the mouse going away does not let go of a key.
+          hand = { move: intent.move === undefined ? hand.move : intent.move, target: intent.target === undefined ? hand.target : intent.target }
           const steering = aimed(intent)
           along = steering.exact ? { move: null, target: null } : hand
           engine.steer(steering)
@@ -629,9 +654,11 @@ export function createPilot(options: PilotOptions): Pilot {
           enter(near)
           return true
         },
+        entering: () => entering,
       })
       readSpots()
       judge()
+      return true
     },
     release,
     ring(size) {
@@ -639,7 +666,7 @@ export function createPilot(options: PilotOptions): Pilot {
         if (mode !== "ring") return null
         mode = "idle"
         // Where the ring took it is as good as anywhere, if nothing is there.
-        goal = { at: at(), berth: full }
+        if (!arriving) goal = { at: at(), berth: full }
         schedule(0)
         return null
       }
@@ -647,11 +674,12 @@ export function createPilot(options: PilotOptions): Pilot {
       release()
       mode = "ring"
       const hidden = !out || away
-      const place = ringPlace(hidden ? dock() : at(), size, space)
+      const place = ringPlace((arriving ? (goal?.at ?? start) : hidden ? null : at()) ?? dock(), size, space)
       if (hidden) {
+        arrive()
         engine.place(place.x, place.y)
-        follow(place)
       }
+      if (hidden || arriving) follow(place)
       out = true
       bringBack()
       afloat(false)
@@ -680,6 +708,7 @@ export function createPilot(options: PilotOptions): Pilot {
     dispose() {
       if (disposed) return
       disposed = true
+      arrive()
       trip++
       clearTimeout(timer)
       clearTimeout(staying)

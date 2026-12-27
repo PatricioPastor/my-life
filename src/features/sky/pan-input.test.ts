@@ -188,6 +188,20 @@ describe("the wheel and the trackpad", () => {
     expect(pan.offset()).toEqual({ x: 0, y: 0 })
   })
 
+  it.each(["dialog", "alertdialog"])("is the %s's own while one is open, even when it bubbles through the stage", (role) => {
+    const dialog = document.createElement("div")
+    dialog.setAttribute("role", role)
+    stage.append(dialog)
+    for (const target of [dialog, el("gas")]) expect(wheel({ deltaY: 60 }, target).defaultPrevented).toBe(false)
+    settle()
+    expect(pan.offset()).toEqual({ x: 0, y: 0 })
+    expect(explored).not.toHaveBeenCalled()
+    dialog.remove()
+    expect(wheel({ deltaY: 60 }).defaultPrevented).toBe(true)
+    settle()
+    expect(pan.offset()).toEqual({ x: 0, y: -60 })
+  })
+
   it("leaves the page alone while the pan is off", () => {
     pan.setEnabled(false)
     expect(wheel({ deltaY: 30 }).defaultPrevented).toBe(false)
