@@ -17,7 +17,7 @@ const viewportWidth = () => window.innerWidth
 const SERVER_WIDTH = 1280
 
 const HIT = "absolute -mt-6 -ml-6 size-12"
-const LABEL_SHADOW = "[text-shadow:0_0_2px_#0A0600,0_0_5px_rgba(10,6,0,0.95),0_1px_14px_rgba(10,6,0,0.95)]"
+const LABEL_SHADOW = "[text-shadow:0_0_2px_#07070B,0_0_5px_rgba(7,7,11,0.95),0_1px_14px_rgba(7,7,11,0.95)]"
 
 /** A star's name, on whichever side of it fits; `ink` is the lit star's full ink or an off star's faint one. */
 const labelClass = (side: "left" | "right", ink: string) =>

@@ -18,9 +18,11 @@ Three things follow from that:
 
 ## Color
 
-- Black void, light ink, and embers from the portal's rings.
+- Neutral black void, light ink, and white light split as by a prism: white where it is dense, then light blue, green and pink in its rims, always in that order.
+- White leads at every moment. The three colors are light and thin; dimmed or mixed into a full rainbow they are wrong. No yellow, orange or red in the sky, the stars or the portals.
+- A star, its name and the title of its place share one color. Words over the gas stand on a soft patch of void.
 - `--signal` yellow marks what matters: the primary action, focus, a marked phrase. It is a border or a line, never a fill or a long text.
-- One accent per scene. The memories are the exception: a cool sky, because they are another place.
+- One accent per scene. The memories are another place: no white cloud there, but deep blue, violet and magenta light.
 - Never tell a state with color alone. A locked star also has a padlock and a dashed ring.
 
 ## Type
@@ -98,7 +100,7 @@ The ship is the visitor inside the sky. It is a way to explore, never the only w
 - It has weight: it gathers speed, slides a little in the turns, brakes over a distance and rebounds softly at the edges. Next to a still pointer it is completely still.
 - Particles answer to something that happened: thrust, braking, a bump, a crossing. Never decoration on a loop.
 - Its sound is quiet, made in the browser, starts only when the visitor takes the controls or chooses a ship, and is silenced from its own menu. It is silent while an entry's audio plays. Nothing depends on hearing it.
-- White hull, ember engine, one yellow light. The trail is embers that die out in under a second.
+- White hull, a warm engine and one yellow light: the only warm thing in a cool sky. The trail dies out in under a second.
 - Touching it opens a ring with everything that is not a star: who is here above it, "Pilotar" under it in `--signal`, and the other actions in pairs that share a line, as far from the ship on one side as on the other. It is never cut by the screen.
 - It is flown only after taking the controls, and `Esc` or a press on the ship gives them back. Until then the pointer, the arrow keys and touch do what they always do.
 - Flying close to a star wakes it up; staying on it 0.3 s goes in. Passing over never does, however slowly. An entry asks for 0.7 s, because its title is read first; `Enter` opens it at once.

@@ -3,7 +3,7 @@
  * column, sizes and spaces, so what is written looks like what will be read.
  */
 .studio {
-  --void: #0a0600;
+  --void: #07070b;
   --ink: #fbfef9;
   --ink-muted: rgba(251, 254, 249, 0.68);
   --ink-faint: rgba(251, 254, 249, 0.24);
@@ -908,7 +908,7 @@
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(10, 6, 0, 0.8);
+  background: rgba(7, 7, 11, 0.8);
   animation: fade 160ms var(--st-ease) both;
 }
 .st-room {
@@ -932,7 +932,7 @@
   margin: auto;
   padding: 8px 24px 24px;
   border: 1px solid var(--ink-faint);
-  background: rgba(10, 6, 0, 0.97);
+  background: rgba(7, 7, 11, 0.97);
   outline: none;
   pointer-events: auto;
   animation: st-panel-in 240ms var(--st-ease) both;

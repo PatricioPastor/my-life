@@ -6,6 +6,7 @@ import { sampleDrawCost } from "./draw-cost"
 import { driftPos } from "./drift"
 import { oklabOf } from "./film"
 import { easeFocus, focusFx, stepFocusAmount } from "./focus"
+import { gasBody } from "./gas-body"
 import { orbUniforms, type SkyOrb } from "./orb-uniforms"
 import { linkPrograms } from "./programs"
 import { QUALITY_LEVELS, UNCOVER_MS, frameDrawn, guessLevel, holdQuality, resizedQuality, startQuality } from "./quality"
@@ -58,6 +59,9 @@ const NO_PAN: Offset = { x: 0, y: 0 }
 const MAX_SPARKS = 16
 const MAX_RIPPLES = 4
 const MAX_DPR = 1.5
+/** How often the gas is weighed, in seconds, and how fast the film follows, per second. */
+const WEIGH_S = 1
+const BODY_RATE = 0.8
 
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1)
 
@@ -75,7 +79,7 @@ function createPass(ctx: WebGL2RenderingContext, program: WebGLProgram) {
       ripple: loc("uRipple"), planet: loc("uPlanet"), starTints: loc("uStarTints"),
       anchorCount: loc("uAnchorCount"), focusIndex: loc("uFocusIndex"), focusAmount: loc("uFocusAmount"),
       focusTime: loc("uFocusTime"), focusMotion: loc("uFocusMotion"), focusFx: loc("uFocusFx"), focusArms: loc("uFocusArms"),
-      orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"),
+      orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"), body: loc("uBody"),
     },
   }
 }
@@ -152,6 +156,9 @@ export function createSkyRenderer(
   let focusAmount = 0
   let focusStart = 0
   let orbGlow: SkyOrb | null = null
+  let body = 0
+  let bodyWant = 0
+  let weighedAt = -Infinity
   let raf = 0
   let visible = true
   let alive = true
@@ -316,6 +323,15 @@ export function createSkyRenderer(
       { x: panX, y: -panY + 0 },
     )
 
+    if (t - weighedAt >= WEIGH_S || t < weighedAt) {
+      // After a pause the gas has gone far from what was weighed: it starts from what it is now.
+      const late = t - weighedAt > WEIGH_S * 3
+      weighedAt = t
+      bodyWant = gasBody(t, cssW, cssH, p)
+      if (late) body = bodyWant
+    }
+    body += (bodyWant - body) * (1 - Math.exp(-dt * BODY_RATE))
+
     const o = orbUniforms(orbGlow, cssH)
     const feed = (pass: Pass) => {
       const { at: U } = pass
@@ -353,6 +369,7 @@ export function createSkyRenderer(
       ctx.uniform3f(U.orbColor, ...o.color)
       ctx.uniform1f(U.orbFringe, o.fringe)
       ctx.uniform4f(U.orbLens, ...o.lens)
+      ctx.uniform1f(U.body, body)
       ctx.uniform4fv(U.spark, sparkA)
       ctx.uniform4fv(U.sparkB, sparkB)
       ctx.uniform4fv(U.ripple, ripples)
@@ -391,6 +408,7 @@ export function createSkyRenderer(
 
   function resize() {
     const changed = fit()
+    if (changed) weighedAt = -Infinity
     if (changed) quality = resizedQuality(quality, performance.now())
     if (changed || reduced) paint()
   }

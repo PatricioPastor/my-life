@@ -6,7 +6,7 @@ import { createFramePacer, type PacerLevel } from "./frame-pacer"
 import { createGlPainter } from "./gl-painter"
 import { primaryFamily } from "./glyph-atlas"
 import { gridFor } from "./glyphs"
-import { defaultPortal } from "./portal-palette"
+import { PORTAL_PALETTE } from "./portal-palette"
 import { createTunnelFrames, type TunnelBuild, type TunnelPalette } from "./tunnel-frames"
 import type { TunnelPainter, TunnelView } from "./tunnel-painter"
 import type { TunnelState } from "./tunnel-state"
@@ -20,7 +20,7 @@ export interface TunnelOptions {
   seed?: number
   /** A canvas layered above this one for the 2D painter, whose blurred copy it shows; WebGL2 makes its own bloom. */
   bloom?: HTMLCanvasElement | null
-  /** Defaults to the warm portal; a trip to another place can tint the same tunnel instead of forking it. */
+  /** Defaults to the prismatic portal; a trip to another place can tint the same tunnel instead of forking it. */
   palette?: TunnelPalette
   /** Grows the portal from nothing before it lives; left out (or under reduced motion) the tunnel is there at once. */
   build?: TunnelBuild
@@ -58,7 +58,7 @@ export function createTunnelRenderer(
   options: TunnelOptions,
 ): TunnelRenderer | null {
   const reduced = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-  const palette: TunnelPalette = options.palette ?? defaultPortal()
+  const palette: TunnelPalette = options.palette ?? PORTAL_PALETTE
   const bloom = options.bloom ?? null
   const frames = createTunnelFrames({
     palette,

@@ -8,13 +8,14 @@ Read from the project on 2026-12-26. Artboards cannot load the site's web fonts,
 
 | Token | Value | Usage | Source |
 | --- | --- | --- | --- |
-| `--void` | `#0A0600` | Page background | `src/shared/lib/palette.ts` (`deep`) |
+| `--void` | `#07070B` | Page background | `src/shared/lib/palette.ts` |
 | `--ink` | `#FBFEF9` | Text | `src/shared/lib/palette.ts` |
 | `--ink-muted` | `ink at 68%` | Secondary text | `src/features/journey/theme.ts` |
 | `--ink-faint` | `ink at 24%` | Hairlines and quiet borders | `src/features/journey/theme.ts` |
 | `--signal` | `#FFC600` | UI accents only: primary border, focus, marks | `src/shared/lib/palette.ts` |
 | `--scrim` | `void at 86%` | Behind text over the sky | `src/features/journey/theme.ts` |
-| `rings` | `#FFC15E #F7B05B #F7934C #CC5803` | Portal and embers, never text | `src/shared/lib/palette.ts` |
+| `--star-0` to `--star-3` | `#A9DBFF #A8EFCB #FFBAD9 #EEF2FB` | A star, its name and its place title | `src/shared/lib/palette.ts` (`PRISM`) |
+| `rings` | `#EEF2FB #A9DBFF #8FDDBE #F09BC2` | Portal, never text | `src/features/portal/portal-palette.ts` |
 
 ## Typography
 

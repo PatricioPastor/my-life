@@ -38,17 +38,17 @@ export interface Facet {
   /** Star position as 0..1 stage fractions, y up (the sky's convention). */
   x: number
   y: number
-  /** Star color key (a portal ring color) for the star, its hover label and the place title. */
+  /** Star color key (one of the prism's) for the star, its hover label and the place title. */
   color: StarColorKey
   /** Drawn off: a faint star and label that cannot be focused or opened. The work galaxy turns off all but Proyectos. */
   off?: boolean
 }
 
 export const FACETS: readonly Facet[] = [
-  { id: "stories", name: "Historias", description: "Relatos de mi vida, en primera persona.", empty: "Todavía no hay historias para leer.", x: 0.21, y: 0.68, color: "gold" },
-  { id: "writing", name: "Escritos", description: "Ideas, notas y ensayos.", empty: "Todavía no hay escritos para leer.", x: 0.57, y: 0.79, color: "clay" },
-  { id: "projects", name: "Proyectos", description: "Cosas que construí y estoy construyendo.", empty: "Todavía no hay proyectos para mostrar.", x: 0.75, y: 0.45, color: "sandy" },
-  { id: "now", name: "Ahora", description: "En qué estoy enfocado hoy.", empty: "Todavía no conté en qué estoy.", x: 0.39, y: 0.29, color: "bronze" },
+  { id: "stories", name: "Historias", description: "Relatos de mi vida, en primera persona.", empty: "Todavía no hay historias para leer.", x: 0.21, y: 0.68, color: "sky" },
+  { id: "writing", name: "Escritos", description: "Ideas, notas y ensayos.", empty: "Todavía no hay escritos para leer.", x: 0.57, y: 0.79, color: "leaf" },
+  { id: "projects", name: "Proyectos", description: "Cosas que construí y estoy construyendo.", empty: "Todavía no hay proyectos para mostrar.", x: 0.75, y: 0.45, color: "rose" },
+  { id: "now", name: "Ahora", description: "En qué estoy enfocado hoy.", empty: "Todavía no conté en qué estoy.", x: 0.39, y: 0.29, color: "pearl" },
 ]
 /** The work galaxy: the same stars in the same places, with every facet but Proyectos turned off. */
 export const WORK_FACETS: readonly Facet[] = FACETS.map((f) => (f.id === "projects" ? f : { ...f, off: true }))

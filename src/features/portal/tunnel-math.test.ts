@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { PORTAL } from "./portal-palette"
+import { PORTAL_PALETTE } from "./portal-palette"
 import { dimTint, mixHex, nextRingIndex, revealMask, ringDepth } from "./tunnel-math"
 
 describe("mixHex", () => {
@@ -21,7 +21,7 @@ describe("dimTint", () => {
   })
 
   it("defaults to the portal background", () => {
-    expect(dimTint("#FFC15E")).toBe(mixHex("#FFC15E", PORTAL.deep, 0.35))
+    expect(dimTint("#FFC15E")).toBe(mixHex("#FFC15E", PORTAL_PALETTE.deep, 0.35))
   })
 })
 

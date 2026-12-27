@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { TunnelBuildFrame } from "./create-tunnel-renderer"
 import { gridFor } from "./glyphs"
-import { PORTAL } from "./portal-palette"
+import { PORTAL_PALETTE } from "./portal-palette"
 import { CHARS, FIELDS, createTunnelFrames, type TunnelFramesOptions } from "./tunnel-frames"
 
 const frameOf = (over: Partial<TunnelBuildFrame>): TunnelBuildFrame => ({
@@ -12,7 +12,7 @@ const W = 400
 const H = 300
 
 function frames(over: Partial<TunnelFramesOptions> = {}) {
-  const f = createTunnelFrames({ palette: PORTAL, seed: 7, still: false, ...over })
+  const f = createTunnelFrames({ palette: PORTAL_PALETTE, seed: 7, still: false, ...over })
   f.resize(W, H, gridFor(W, H))
   return f
 }

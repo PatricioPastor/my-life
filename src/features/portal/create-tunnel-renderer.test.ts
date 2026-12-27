@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RendererInfo } from "@/features/onboarding/gpu"
-import { PORTAL } from "@/shared/lib/palette"
 import type { TunnelBuildFrame, TunnelOptions } from "./create-tunnel-renderer"
+import { PORTAL_PALETTE } from "./portal-palette"
 
 const probe = vi.fn<() => RendererInfo>(() => ({ webgl2: false }))
 vi.mock("@/features/onboarding/gpu-probe", () => ({ probeRenderer: () => probe() }))
@@ -68,16 +68,16 @@ const frameOf = (over: Partial<TunnelBuildFrame>): TunnelBuildFrame => ({
 })
 
 describe("createTunnelRenderer palette", () => {
-  it("paints the warm portal by default", () => {
-    expect(paint().fills[0]).toBe(PORTAL.deep)
+  it("paints the prismatic portal by default", () => {
+    expect(paint().fills[0]).toBe(PORTAL_PALETTE.deep)
   })
 
   it("paints with the palette it is given instead, background and rings", () => {
     const cool = { rings: ["#7fe3f2", "#8fa4ff", "#b38cff", "#e27bea"], deep: "#05060f" }
     const { fills } = paint(cool)
     expect(fills[0]).toBe("#05060f")
-    expect(fills).not.toContain(PORTAL.deep)
-    for (const warm of PORTAL.rings) expect(fills).not.toContain(warm)
+    expect(fills).not.toContain(PORTAL_PALETTE.deep)
+    for (const own of PORTAL_PALETTE.rings) expect(fills).not.toContain(own)
   })
 })
 

@@ -74,7 +74,7 @@ export function Picture({ asset, caption, sizes, ref }: PictureProps) {
         />
       </button>
       <Dialog.Portal container={stage ?? undefined}>
-        <Dialog.Overlay className="fixed inset-0 z-[60] bg-[rgba(10,6,0,0.97)] animate-in fade-in duration-200 motion-reduce:animate-none" />
+        <Dialog.Overlay className="fixed inset-0 z-[60] bg-[rgba(7,7,11,0.97)] animate-in fade-in duration-200 motion-reduce:animate-none" />
         <Dialog.Content
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {

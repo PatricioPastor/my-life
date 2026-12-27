@@ -1,5 +1,5 @@
 import { hexToRgb } from "@/shared/lib/color"
-import { PORTAL } from "./portal-palette"
+import { PORTAL_PALETTE } from "./portal-palette"
 
 // Rings live at whole steps of depth u = (DEPTH / r) * DEPTH_GAIN + phase and race outward as phase grows.
 const DEPTH = 0.32
@@ -44,6 +44,6 @@ export function mixHex(fg: string, bg: string, share: number): string {
 }
 
 /** The fixed dim level of a ring color: mixed over the portal background, precomputed once per color. */
-export function dimTint(color: string, bg: string = PORTAL.deep): string {
+export function dimTint(color: string, bg: string = PORTAL_PALETTE.deep): string {
   return mixHex(color, bg, DIM_SHARE)
 }

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import type { PublishedSummary } from "@/features/content/entry"
 import { PROJECT } from "@/features/projects/project-fixture"
 import { documentOf } from "@/features/reader"
-import { STAR_HEX } from "@/shared/lib/palette"
 import { contentFacetOf, FACETS, FACET_ANCHORS, facetAnchors, facetIdOf, findFacet, projectEntries, publishedEntries, WORK_FACETS } from "./content"
 
 const summary = (over: Partial<PublishedSummary> = {}): PublishedSummary => ({
@@ -39,8 +38,8 @@ describe("facets content", () => {
     }
   })
 
-  it("gives each facet its own ring color", () => {
-    expect(FACETS.map((f) => STAR_HEX[f.color])).toEqual(["#FFC15E", "#F7B05B", "#F7934C", "#CC5803"])
+  it("gives each facet its own color of the prism", () => {
+    expect(FACETS.map((f) => f.color)).toEqual(["sky", "leaf", "rose", "pearl"])
   })
 
   it("hangs the sky anchors with the facet tint indices", () => {

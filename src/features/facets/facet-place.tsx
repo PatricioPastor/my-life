@@ -55,9 +55,9 @@ export function FacetPlace({ facet, entries, state = "ready", onOpenEntry, onRet
   const id = useId()
   return (
     <>
-      {/* The list may fall on a bright cloud of the sky: the void behind its words, gone before the far side,
+      {/* The list may fall on a bright cloud of the sky: the void behind its words, thinning toward the far side,
           and under everything else in the place. */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 animate-in bg-(--scrim) fade-in duration-700 motion-reduce:animate-none md:bg-transparent md:bg-[linear-gradient(to_right,var(--scrim)_30%,transparent_75%)]" />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 animate-in bg-(--scrim) fade-in duration-700 motion-reduce:animate-none md:bg-transparent md:bg-[linear-gradient(to_right,var(--scrim)_52%,transparent)]" />
       <h1
         ref={titleRef}
         data-title={title.mode}

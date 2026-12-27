@@ -13,17 +13,16 @@ describe("HalftoneSky", () => {
   it("shows the gradient fallback when WebGL2 is unavailable", () => {
     // jsdom has no WebGL: getContext returns null.
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
-    render(<HalftoneSky preset="solar" />)
+    render(<HalftoneSky />)
     expect(screen.getByTestId("sky-fallback")).toBeTruthy()
   })
 
-  it("defaults to the prismatic sky", () => {
+  it("stands on the void of the sky it replaces", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
     render(<HalftoneSky />)
     // jsdom drops the gradients it cannot parse and keeps the void the fallback ends on.
     const bg = screen.getByTestId("sky-fallback").getAttribute("style") ?? ""
     expect(bg).toContain("rgb(7, 7, 11)")
-    expect(bg).not.toContain("rgb(25, 25, 35)")
   })
 
   it("is ready at once with its fallback, so nothing waits for a sky that will not come", () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { hexToRgb } from "@/shared/lib/color"
+import { PALETTE, PRISM } from "@/shared/lib/palette"
 import { oklabOf } from "./film"
-import { SKY_PRESETS, resolveSkyParams } from "./sky-params"
-import { SKY_VARIANTS } from "./variant"
+import { SKY } from "./sky-params"
 
 const lum = (hex: string) => {
   const [r, g, b] = hexToRgb(hex).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
@@ -27,44 +27,29 @@ describe("oklabOf", () => {
   })
 })
 
-describe("the prismatic skies", () => {
-  const names = [SKY_VARIANTS.A, SKY_VARIANTS.B, SKY_VARIANTS.C]
-
-  it("are three presets drawn with the film, on one near-black void", () => {
-    expect(names).toEqual(["prisma", "nacar", "aurora"])
-    const skies = names.map((n) => resolveSkyParams(n))
-    expect(skies.map((p) => p.film)).toEqual([1, 1, 1])
-    expect(new Set(skies.map((p) => p.voidColor)).size).toBe(1)
-    expect(lum(skies[0].voidColor)).toBeLessThan(0.004)
+describe("the prismatic sky", () => {
+  it("lies on the site's neutral near-black", () => {
+    expect(SKY.voidColor).toBe(PALETTE.void)
+    expect(lum(SKY.voidColor)).toBeLessThan(0.004)
+    expect(chroma(SKY.voidColor)).toBeLessThan(0.02)
   })
 
-  it("leaves every other sky on its own ramp", () => {
-    for (const name of Object.keys(SKY_PRESETS) as (keyof typeof SKY_PRESETS)[]) {
-      if (!(names as string[]).includes(name)) expect(resolveSkyParams(name).film, name).toBe(0)
+  it("splits into light blue, green and pink, never the yellows and oranges between them", () => {
+    for (const [hex, from, to] of [[SKY.filmSkyColor, 215, 255], [SKY.filmLeafColor, 145, 180], [SKY.filmRoseColor, 335, 360]] as const) {
+      expect(hue(hex), hex).toBeGreaterThanOrEqual(from)
+      expect(hue(hex), hex).toBeLessThanOrEqual(to)
     }
   })
 
-  it("take light blue, green and pink, never the yellows and oranges between them", () => {
-    for (const p of names.map((n) => resolveSkyParams(n))) {
-      for (const [hex, from, to] of [[p.filmSkyColor, 215, 255], [p.filmLeafColor, 145, 180], [p.filmRoseColor, 335, 360]] as const) {
-        expect(hue(hex), hex).toBeGreaterThanOrEqual(from)
-        expect(hue(hex), hex).toBeLessThanOrEqual(to)
-      }
-    }
+  it("gives back white: its pearl has almost no color and more light than any of the three", () => {
+    expect(chroma(SKY.filmPearlColor)).toBeLessThan(0.01)
+    for (const hex of [SKY.filmSkyColor, SKY.filmLeafColor, SKY.filmRoseColor]) expect(lum(SKY.filmPearlColor)).toBeGreaterThan(lum(hex))
   })
 
-  it("go from the calmest to the most colourful: Nácar, Prisma, Aurora", () => {
-    const [a, b, c] = names.map((n) => resolveSkyParams(n)).map((p) => (chroma(p.filmSkyColor) + chroma(p.filmLeafColor) + chroma(p.filmRoseColor)) / 3)
-    expect(b).toBeLessThan(a)
-    expect(a).toBeLessThan(c)
-  })
-
-  it("tint the stars, and so the place titles, to be read on the void", () => {
-    for (const p of names.map((n) => resolveSkyParams(n))) {
-      expect(new Set(p.starTints).size).toBe(4)
-      for (const tint of p.starTints) expect(contrast(tint, p.voidColor), tint).toBeGreaterThan(7)
-      expect(p.starTints.map((t) => t.toUpperCase())).not.toContain("#FFC600")
-      expect(p.starColor).toBe("#FBFEF9")
-    }
+  it("hangs its stars in the shared prism, readable on the void, and never in the signal's yellow", () => {
+    expect(SKY.starTints).toEqual([PRISM.sky, PRISM.leaf, PRISM.rose, PRISM.pearl])
+    for (const tint of SKY.starTints) expect(contrast(tint, SKY.voidColor), tint).toBeGreaterThan(7)
+    expect(SKY.starTints).not.toContain(PALETTE.signal)
+    expect(SKY.starColor).toBe(PALETTE.ink)
   })
 })
