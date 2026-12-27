@@ -4,6 +4,7 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNo
 import { createSkyRenderer, type SkyOrb, type SkyRenderer } from "./create-sky-renderer"
 import { resolveSkyParams, skyFallbackGradient, type SkyPresetName } from "./sky-params"
 import type { SparkleAnchor } from "./sparkles"
+import { chosenSky } from "./variant"
 import type { Offset } from "./world"
 
 export interface HalftoneSkyHandle {
@@ -51,7 +52,7 @@ const NO_ANCHORS: readonly SparkleAnchor[] = []
 
 export function HalftoneSky({
   ref,
-  preset = "ember",
+  preset = chosenSky(),
   pixel,
   anchors = NO_ANCHORS,
   hidden = false,

@@ -3,8 +3,7 @@
 import { Fragment, useImperativeHandle, useRef, useSyncExternalStore, type Ref, type RefObject } from "react"
 import type { HalftoneSkyHandle, Offset, Size } from "@/features/sky"
 import { focusedByKeyboard } from "@/shared/lib/focus-visible"
-import { STAR_HEX } from "@/shared/lib/palette"
-import type { Facet } from "./content"
+import { starInk, type Facet } from "./content"
 import type { KeepOutRect } from "./facet-keep-out"
 import { estimateLabelWidth, labelSide } from "./label-side"
 import { labelBox, labelShown, labelTurned, otherSide } from "./star-label"
@@ -22,7 +21,7 @@ const LABEL_SHADOW = "[text-shadow:0_0_2px_#0A0600,0_0_5px_rgba(10,6,0,0.95),0_1
 
 /** A star's name, on whichever side of it fits; `ink` is the lit star's full ink or an off star's faint one. */
 const labelClass = (side: "left" | "right", ink: string) =>
-  `absolute top-1/2 -translate-y-1/2 text-xs ${side === "right" ? "left-11" : "right-11"} tracking-[0.08em] whitespace-nowrap ${ink} ${LABEL_SHADOW}`
+  `absolute top-1/2 -translate-y-1/2 text-xs ${side === "right" ? "left-11" : "right-11"} tracking-[0.08em] whitespace-nowrap name-ground ${ink} ${LABEL_SHADOW}`
 
 const positionOf = (f: Facet) => ({ left: `${(f.x * 100).toFixed(2)}%`, top: `${((1 - f.y) * 100).toFixed(2)}%` })
 
@@ -143,7 +142,7 @@ export function FacetStars({ facets, hovered, sky, onHover, onOpen, layerRef, co
                     else labels.current.delete(f.id)
                   }}
                   className={labelClass(side, "text-ink")}
-                  style={hovered === f.id ? { color: STAR_HEX[f.color] } : undefined}
+                  style={hovered === f.id ? { color: starInk(f.color) } : undefined}
                 >
                   {f.name}
                 </span>

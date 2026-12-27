@@ -23,7 +23,7 @@ describe("buildSkyFragment", () => {
 
   it("declares every tunable uniform exactly once with the right type", () => {
     for (const [key, kind] of SKY_UNIFORM_SLOTS) {
-      const decl = `uniform ${kind === "c" ? "vec3" : "float"} ${uniformName(key)};`
+      const decl = `uniform ${kind === "f" ? "float" : "vec3"} ${uniformName(key)};`
       expect(count(src, decl), decl).toBe(1)
     }
   })
@@ -229,5 +229,36 @@ describe("the pan in the shaders", () => {
     expect(cells).toContain("cellLook(floor(gl_FragCoord.xy) + uCellFrom, uRes / uDpr)")
     expect(screen).toContain("readCell(ivec2(cell - uCellFrom))")
     expect(single).toContain("cellLook(cell, resCss)")
+  })
+})
+
+describe("the film in the shaders", () => {
+  const cells = buildCellFragment()
+  const screen = buildScreenFragment()
+
+  it("splits the light in OKLab, and only in the cell pass", () => {
+    expect(count(cells, "vec3 filmLab(")).toBe(1)
+    expect(count(cells, "vec3 srgbOf(")).toBe(1)
+    expect(screen).not.toContain("filmLab(")
+    expect(screen).not.toContain("srgbOf(")
+  })
+
+  it("costs the screen pass no texture read, and the field no octave", () => {
+    expect(count(screen, "texelFetch(")).toBe(1)
+    expect(count(cells, "texelFetch(")).toBe(0)
+    // Its declaration, the two of the warp, the gas, the zone's tone and the planet's surface.
+    expect(count(cells, "fbm(")).toBe(6)
+  })
+
+  it("takes the hue from the gas itself, not from its dithered level, so neighbours never jump", () => {
+    const look = cells.slice(cells.indexOf("CellLook cellLook("), cells.indexOf("uvec4 writeCell("))
+    expect(look).toContain("filmLab(g.x,")
+    expect(look).not.toMatch(/filmLab\(dq/)
+  })
+
+  it("sends its colours already in OKLab", () => {
+    for (const key of ["filmSkyColor", "filmLeafColor", "filmRoseColor", "filmPearlColor"]) {
+      expect(SKY_UNIFORM_SLOTS.find(([k]) => k === key)?.[1], key).toBe("k")
+    }
   })
 })

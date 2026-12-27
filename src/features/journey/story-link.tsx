@@ -6,7 +6,7 @@ export function StoryLink() {
   return (
     <div className={`rise absolute ${BAR_BOTTOM} ${BAR_LEFT}`}>
       <Link href="/" data-magnetic="light" data-cursor-label="Ver mi historia" className={BAR_CONTROL}>
-        Mi historia
+        <span className="name-ground">Mi historia</span>
       </Link>
     </div>
   )

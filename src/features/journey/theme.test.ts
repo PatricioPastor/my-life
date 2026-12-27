@@ -13,6 +13,12 @@ describe("themeVars", () => {
     expect(vars["--scrim"]).toBe("rgba(10, 6, 0, 0.86)")
   })
 
+  it("carries the four star colors, so names and titles are the color of their star", () => {
+    const params = resolveSkyParams("prisma")
+    const vars = themeVars(params) as Record<string, string>
+    expect([0, 1, 2, 3].map((i) => vars[`--star-${i}`])).toEqual([...params.starTints])
+  })
+
   it("keeps signal on School Bus Yellow, decoupled from the sky's hot color", () => {
     const ember = themeVars(resolveSkyParams("ember")) as Record<string, string>
     expect(ember["--signal"]).toBe("#FFC600")

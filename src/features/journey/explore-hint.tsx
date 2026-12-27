@@ -57,7 +57,7 @@ export function ExploreHint({ explored, onShown }: ExploreHintProps) {
     <div className="pointer-events-none absolute inset-x-0 bottom-[calc(max(1.75rem,calc(env(safe-area-inset-bottom)+0.5rem))+3.75rem)] flex justify-center md:bottom-[calc(max(1.75rem,calc(env(safe-area-inset-bottom)+0.5rem))+1.125rem)]">
       <p
         data-leaving={phase === "leaving" || undefined}
-        className="explore-hint m-0 text-xs leading-none tracking-[0.08em] text-ink-muted [text-shadow:0_1px_10px_rgba(0,0,0,0.9)]"
+        className="explore-hint name-ground m-0 text-xs leading-none tracking-[0.08em] text-ink-muted [text-shadow:0_1px_10px_rgba(0,0,0,0.9)]"
       >
         Arrastra para explorar
       </p>

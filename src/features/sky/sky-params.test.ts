@@ -23,10 +23,13 @@ describe("resolveSkyParams", () => {
   it("ships every preset the canvas has", () => {
     expect(Object.keys(SKY_PRESETS).sort()).toEqual([
       "abyssal",
+      "aurora",
       "crimson",
       "ember",
+      "nacar",
       "periwinkle",
       "phosphor",
+      "prisma",
       "solar",
       "ultraviolet",
     ])

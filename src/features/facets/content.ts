@@ -62,6 +62,9 @@ export function facetAnchors(facets: readonly Facet[]): SparkleAnchor[] {
   return facets.map(({ x, y, color, off }) => (off ? { x, y, tint: STAR_TINT[color], off } : { x, y, tint: STAR_TINT[color] }))
 }
 
+/** The color the sky draws a star in, for its name and its place's title (themeVars sets it from the sky). */
+export const starInk = (color: StarColorKey) => `var(--star-${STAR_TINT[color]})`
+
 export const FACET_ANCHORS = facetAnchors(FACETS)
 
 export function findFacet(id: string | undefined, facets: readonly Facet[] = FACETS): Facet | undefined {

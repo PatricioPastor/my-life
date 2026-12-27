@@ -4,6 +4,7 @@ import { bufferDensity, cellGrid, firstCell, panStep, snapPan } from "./cell-gri
 import { createCellTarget } from "./cell-target"
 import { sampleDrawCost } from "./draw-cost"
 import { driftPos } from "./drift"
+import { oklabOf } from "./film"
 import { easeFocus, focusFx, stepFocusAmount } from "./focus"
 import { orbUniforms, type SkyOrb } from "./orb-uniforms"
 import { linkPrograms } from "./programs"
@@ -326,6 +327,7 @@ export function createSkyRenderer(
           if (!at) continue
           const v = p[key]
           if (kind === "c") ctx.uniform3fv(at, hexToRgb(String(v)))
+          else if (kind === "k") ctx.uniform3fv(at, oklabOf(String(v)))
           else ctx.uniform1f(at, Number(v))
         }
         p.starTints.forEach((hex, i) => tints.set(hexToRgb(hex), i * 3))

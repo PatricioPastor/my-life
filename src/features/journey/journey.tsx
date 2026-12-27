@@ -25,7 +25,7 @@ import { ORB_CURSOR_ID, ORB_PORTAL, Orb, type OrbPlace } from "@/features/orb"
 import { AsciiTunnel } from "@/features/portal/ascii-tunnel"
 import type { Project } from "@/features/projects"
 import { Ship, type ShipAction, type ShipHandle, type ShipSky, type ShipTarget, type ShipView } from "@/features/ship"
-import { HalftoneSky, onScreen, resolveSkyParams, type HalftoneSkyHandle, type Offset, type SkyPresetName } from "@/features/sky"
+import { chosenSky, HalftoneSky, onScreen, resolveSkyParams, type HalftoneSkyHandle, type Offset, type SkyPresetName } from "@/features/sky"
 import { track } from "@/shared/analytics"
 import { BAR_CONTROL, BAR_LEFT, BAR_TOP } from "@/shared/lib/top-bar"
 import { AccessNotice } from "./access-notice"
@@ -116,7 +116,7 @@ interface JourneyProps {
 }
 
 export function Journey({
-  preset = "ember",
+  preset = chosenSky(),
   mode = "story",
   onReplayIntro,
   published = NOTHING_PUBLISHED,
@@ -582,7 +582,9 @@ export function Journey({
       {/* The page always has its heading; over the sky of "/" nothing is written in the corners. */}
       {screen === "sky" && !work && <h1 className="sr-only">patriciopastor</h1>}
       {screen === "sky" && work && (
-        <h1 className={`rise pointer-events-none absolute m-0 font-normal ${BAR_TOP} ${BAR_LEFT} ${BAR_CONTROL} ${SHADOW}`}>patriciopastor</h1>
+        <h1 className={`rise pointer-events-none absolute m-0 font-normal ${BAR_TOP} ${BAR_LEFT} ${BAR_CONTROL} ${SHADOW}`}>
+          <span className="name-ground">patriciopastor</span>
+        </h1>
       )}
 
       {screen === "place" && facet && (

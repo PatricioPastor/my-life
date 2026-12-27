@@ -6,7 +6,7 @@ import { createFramePacer, type PacerLevel } from "./frame-pacer"
 import { createGlPainter } from "./gl-painter"
 import { primaryFamily } from "./glyph-atlas"
 import { gridFor } from "./glyphs"
-import { PORTAL } from "./portal-palette"
+import { defaultPortal } from "./portal-palette"
 import { createTunnelFrames, type TunnelBuild, type TunnelPalette } from "./tunnel-frames"
 import type { TunnelPainter, TunnelView } from "./tunnel-painter"
 import type { TunnelState } from "./tunnel-state"
@@ -58,7 +58,7 @@ export function createTunnelRenderer(
   options: TunnelOptions,
 ): TunnelRenderer | null {
   const reduced = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-  const palette: TunnelPalette = options.palette ?? PORTAL
+  const palette: TunnelPalette = options.palette ?? defaultPortal()
   const bloom = options.bloom ?? null
   const frames = createTunnelFrames({
     palette,

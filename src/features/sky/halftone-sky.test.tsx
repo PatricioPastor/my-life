@@ -17,12 +17,12 @@ describe("HalftoneSky", () => {
     expect(screen.getByTestId("sky-fallback")).toBeTruthy()
   })
 
-  it("defaults to the ember sky", () => {
+  it("defaults to the prismatic sky", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
     render(<HalftoneSky />)
     // jsdom drops the gradients it cannot parse and keeps the void the fallback ends on.
     const bg = screen.getByTestId("sky-fallback").getAttribute("style") ?? ""
-    expect(bg).toContain("rgb(10, 6, 0)")
+    expect(bg).toContain("rgb(7, 7, 11)")
     expect(bg).not.toContain("rgb(25, 25, 35)")
   })
 

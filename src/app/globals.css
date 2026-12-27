@@ -2154,6 +2154,15 @@
     }
   }
 
+  /* A few words over the gas: where it may be as light as their ink, they stand on a soft patch of void. Its color comes
+     from the sky (themeVars), and is none where they need none. */
+  .name-ground,
+  .orb-tag,
+  .ship-hint,
+  .ship-help {
+    background: var(--name-ground, transparent);
+    box-shadow: 0 0 8px 3px var(--name-ground, transparent);
+  }
   /* The memory star's touch tag: orb-tag.ts gives its box, from the orb's centre; the text hugs the orb's side. */
   .orb-tag {
     position: absolute;
@@ -2266,7 +2275,8 @@
     position: absolute;
     inset-inline: 24px;
     bottom: calc(var(--bar-bottom) + var(--bar-row));
-    margin: 0;
+    width: fit-content;
+    margin: 0 auto;
     font-family: var(--font-serif);
     font-size: 16px;
     line-height: 1.4;
