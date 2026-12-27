@@ -50,7 +50,7 @@ export function HangarPanel({ open, container, onClose, onChoose, onClosed }: Ha
               <Dialog.Title className="m-0 flex h-8 items-center text-xs font-normal tracking-[0.08em] text-ink">Cambiar nave</Dialog.Title>
               <div className="mt-6 min-h-52">
                 <Suspense fallback={null}>
-                  <Hangar onChoose={onChoose} />
+                  <Hangar onChoose={onChoose} takeFocus />
                 </Suspense>
               </div>
               <Dialog.Close

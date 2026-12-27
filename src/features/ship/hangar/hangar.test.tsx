@@ -27,6 +27,16 @@ describe("the hangar", () => {
     expect(screen.getByText("Ancha y noble. Tarda en frenar.")).toBeTruthy()
   })
 
+  it("takes the focus to the chosen ship when it is asked to, and never otherwise", () => {
+    localStorage.setItem(SHIP_KEY, "mula")
+    forgetForTests()
+    render(<Hangar />)
+    expect(document.activeElement).toBe(document.body)
+    cleanup()
+    render(<Hangar takeFocus />)
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Mula")
+  })
+
   it("moves with the arrows, round the ends, taking the focus along", () => {
     const onChoose = vi.fn()
     render(<Hangar onChoose={onChoose} />)

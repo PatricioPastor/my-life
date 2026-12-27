@@ -21,11 +21,13 @@ const STEPS: Record<string, (i: number) => number> = {
 export interface HangarProps {
   /** After the visitor chose another ship (already remembered): a gesture, so sound may start here. */
   onChoose?: (id: ShipId) => void
+  /** Takes the focus to the chosen ship as it appears, so the arrows choose at once. It loads after the dialog opened. */
+  takeFocus?: boolean
   className?: string
 }
 
 /** The ships to choose from: all of them in sight, the chosen one turning slowly, its name and character under them. */
-export function Hangar({ onChoose, className }: HangarProps) {
+export function Hangar({ onChoose, takeFocus = false, className }: HangarProps) {
   const chosen = useSyncExternalStore(subscribeShip, chosenShip, () => DEFAULT_SHIP)
   const group = useRef<HTMLDivElement>(null)
   const press = useRef<{ x: number; y: number } | null>(null)
@@ -35,6 +37,10 @@ export function Hangar({ onChoose, className }: HangarProps) {
     if (!group.current) return
     return showShips(group.current)
   }, [])
+
+  useEffect(() => {
+    if (takeFocus) group.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true })
+  }, [takeFocus])
 
   const choose = (index: number, focus = false) => {
     const id = SHIP_IDS[(index + SHIP_IDS.length) % SHIP_IDS.length]
