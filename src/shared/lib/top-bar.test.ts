@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { BAR_CONTROL, BAR_LEFT, BAR_RIGHT, BAR_TITLE, BAR_TOP } from "./top-bar"
+import { BAR_BOTTOM, BAR_CONTROL, BAR_LEFT, BAR_RIGHT, BAR_TITLE, BAR_TOP } from "./top-bar"
 
 const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8")
 
@@ -27,6 +27,17 @@ describe("the top bar", () => {
     expect(Number.parseFloat(token("bar-x", mdBlock()))).toBeGreaterThan(Number.parseFloat(token("bar-x")))
   })
 
+  it("keeps one margin on every edge, measured to the text: 48 px, 24 on a phone", () => {
+    const px = (value: string) => Number.parseFloat(value) * 16
+    // A line of 12 px text in the middle of the row: its capitals start 5 px over the middle.
+    const CAPITALS = 5
+    for (const [from, margin] of [[css.slice(css.indexOf("--bar-y:")), 24], [mdBlock(), 48]] as const) {
+      expect(px(token("bar-x", from)) + px(token("bar-pad"))).toBe(margin)
+      expect(px(token("bar-y", from)) + px(token("bar-row")) / 2 - CAPITALS).toBeCloseTo(margin, -0.5)
+    }
+    expect(token("bar-bottom")).toBe(token("bar-top").replace("inset-top", "inset-bottom"))
+  })
+
   it("keeps clear of a side notch on both sides", () => {
     expect(token("bar-left")).toContain("env(safe-area-inset-left)")
     expect(token("bar-right")).toContain("env(safe-area-inset-right)")
@@ -42,6 +53,7 @@ describe("the top bar", () => {
     expect(BAR_TOP).toBe("top-(--bar-top)")
     expect(BAR_LEFT).toBe("left-(--bar-left)")
     expect(BAR_RIGHT).toBe("right-(--bar-right)")
+    expect(BAR_BOTTOM).toBe("bottom-(--bar-bottom)")
   })
 
   it("gives every control of the bar one row, one padding, one type and one tracking", () => {

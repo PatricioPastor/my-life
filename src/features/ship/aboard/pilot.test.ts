@@ -1,0 +1,466 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest"
+import { createSkyPan } from "@/features/sky/pan-controller"
+import { createShip } from "../create-ship"
+import { createChance } from "../particles/emitters"
+import type { ShipSound } from "../sound/ship-sound"
+import { clearance, type Box } from "./calm-spot"
+import type { ShipTarget } from "./dwell"
+import { createPilot, type Pilot, type PilotOptions, type ShipView } from "./pilot"
+import { arrange, ringSize } from "./ring-layout"
+
+const SKY: ShipView = { id: "sky", kind: "sky", covered: false }
+const PLACE: ShipView = { id: "place now", kind: "place", star: "now", covered: false }
+const ENTRY: ShipView = { id: "entry now/foco", kind: "entry", star: "now", covered: false }
+
+let stage: HTMLElement
+let host: HTMLElement
+let mover: HTMLElement
+let page: HTMLElement
+let pilot: Pilot | null
+let pan: ReturnType<typeof createSkyPan>
+let calls: { onNear: Mock<PilotOptions["onNear"]>; onEntered: Mock<PilotOptions["onEntered"]>; onLetGo: Mock<() => void> }
+let sound: ReturnType<typeof fakeSound>
+let size = { width: 1440, height: 900 }
+
+const fakeSound = () =>
+  ({ start: vi.fn(), update: vi.fn(), play: vi.fn(), choose: vi.fn(), hush: vi.fn(), stop: vi.fn(), dispose: vi.fn() }) satisfies ShipSound
+
+/** jsdom lays nothing out: every element says where it is in `data-at="left,top,width,height"`. */
+const rectOf = (el: HTMLElement) => {
+  const [left, top, width, height] = (el.dataset.at ?? "0,0,0,0").split(",").map(Number) as [number, number, number, number]
+  return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top } as DOMRect
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"] })
+  size = { width: 1440, height: 900 }
+  stage = document.createElement("main")
+  page = document.createElement("div")
+  const ui = document.createElement("div")
+  ui.dataset.shipUi = ""
+  host = document.createElement("div")
+  mover = document.createElement("div")
+  mover.append(document.createElement("button"))
+  ui.append(host, mover)
+  stage.append(page, ui)
+  document.body.append(stage)
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return rectOf(this)
+  })
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => size.width)
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => size.height)
+  const ctx = new Proxy({}, { get: () => () => {}, set: () => true })
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => ctx) as never)
+  pan = createSkyPan()
+  sound = fakeSound()
+  calls = { onNear: vi.fn(), onEntered: vi.fn(), onLetGo: vi.fn(() => pilot?.release()) }
+  pilot = null
+})
+afterEach(() => {
+  pilot?.dispose()
+  stage.remove()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const STARS = { stories: [302, 288], writing: [821, 189], projects: [1080, 495], now: [562, 639] } as Record<string, [number, number]>
+const NAMES: Record<string, string> = { stories: "Historias", writing: "Escritos", projects: "Proyectos", now: "Ahora" }
+function start(over: Partial<PilotOptions> = {}) {
+  pan.resize(size)
+  page.innerHTML = Object.entries(STARS)
+    .map(([id, [x, y]]) => `<button data-cursor-id="${id}" data-cursor-label="${NAMES[id]}" data-at="${x - 24},${y - 24},48,48">${id}</button>`)
+    .join("")
+  pilot = createPilot({
+    stage, host, mover, create: createShip, view: SKY, reduced: false, slow: false, sound,
+    sky: {
+      pan,
+      drawn: () => [],
+      targets: () =>
+        Object.entries(STARS).map(([id, [x, y]]) => {
+          const at = { x: x + pan.offset().x, y: y + pan.offset().y }
+          return { id, kind: "star" as const, box: { left: at.x, right: at.x, top: at.y, bottom: at.y }, wake: 120, core: 34 }
+        }),
+    },
+    ...calls,
+    ...over,
+  })
+  return pilot
+}
+const run = (seconds: number) => vi.advanceTimersByTimeAsync(seconds * 1000)
+const at = () => {
+  const [, x, y] = /translate3d\((-?[\d.]+)px, (-?[\d.]+)px/.exec(mover.style.transform)!
+  return { x: Number(x), y: Number(y) }
+}
+const boxes = (): Box[] => [...page.querySelectorAll<HTMLElement>("[data-at]")].map((el) => rectOf(el))
+const shown = () => host.querySelector<HTMLElement>("[data-part=ship]")!.style.visibility === "visible"
+/** Lets time go by until something is true. */
+async function until(what: () => boolean, seconds = 10) {
+  for (let i = 0; i < seconds * 20 && !what(); i++) await run(0.05)
+  expect(what()).toBe(true)
+}
+const point = (x: number, y: number) =>
+  stage.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, pointerType: "mouse", bubbles: true }))
+const key = (code: string, type = "keydown") =>
+  document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }))
+const RADIUS = 54
+
+describe("the ship at rest", () => {
+  it("comes in from an edge to a free place, and then asks for no frames at all", async () => {
+    start()
+    expect(shown()).toBe(false)
+    await run(8)
+    expect(shown()).toBe(true)
+    expect(clearance(at(), boxes())).toBeGreaterThan(RADIUS)
+    const frames = vi.spyOn(window, "requestAnimationFrame")
+    await run(5)
+    expect(frames).not.toHaveBeenCalled()
+    expect("afloat" in host.dataset).toBe(true)
+  })
+
+  it.each([[1440, 900], [390, 844]])("never swings off the screen on its way, at %i x %i", async (width, height) => {
+    size = { width, height }
+    start()
+    await run(12)
+    let far = 0
+    for (let k = 0; k < 6; k++) {
+      // Something comes up right where it is, and all around is free.
+      const { x, y } = at()
+      page.innerHTML = `<p data-at="${x - 60},${y - 40},120,80">x</p>`
+      for (let i = 0; i < 90; i++) {
+        await run(0.1)
+        if (shown()) far = Math.max(far, 20 - at().x, at().x - width + 20, 20 - at().y, at().y - height + 20)
+      }
+    }
+    expect(far).toBeLessThanOrEqual(2)
+  })
+
+  it("stays put while its place is free, and moves away when something arrives there, round the rest", async () => {
+    start()
+    await run(8)
+    const before = at()
+    await run(10)
+    expect(at()).toEqual(before)
+    page.insertAdjacentHTML("beforeend", `<p data-at="${before.x - 90},${before.y - 40},180,80">Un aviso</p>`)
+    await run(10)
+    expect(clearance(at(), boxes())).toBeGreaterThan(RADIUS)
+  })
+
+  it.each([[1440, 900], [1024, 768], [390, 844], [360, 640]])("on %i x %i never touches anything, whatever screen comes next", async (width, height) => {
+    size = { width, height }
+    start()
+    const chance = createChance(width)
+    let looked = 0
+    for (let screen = 0; screen < 12; screen++) {
+      const things = Array.from({ length: 4 + Math.floor(chance() * 9) }, () => {
+        const [w, h] = [44 + chance() * width * 0.3, 16 + chance() * 60]
+        return `<p data-at="${chance() * (width - w)},${chance() * (height - h)},${w},${h}">x</p>`
+      })
+      page.innerHTML = things.join("")
+      pilot!.setView({ id: `place ${screen}`, kind: "place", covered: false })
+      await run(12)
+      if (!shown() || "away" in mover.dataset) continue
+      looked++
+      expect(clearance(at(), boxes()), `screen ${screen}`).toBeGreaterThanOrEqual(22)
+      expect(at().x).toBeGreaterThan(20)
+      expect(at().x).toBeLessThan(width - 20)
+    }
+    expect(looked).toBeGreaterThan(8)
+  })
+
+  it("goes away when there is no room, and its button still answers the keyboard", async () => {
+    start()
+    await run(6)
+    page.innerHTML = `<p data-at="0,0,1440,900">Todo ocupado</p>`
+    await run(2)
+    expect(shown()).toBe(false)
+    expect("away" in mover.dataset).toBe(true)
+    mover.querySelector("button")!.focus()
+    expect(shown()).toBe(true)
+    page.innerHTML = ""
+    await run(6)
+    expect(shown()).toBe(true)
+    expect("away" in mover.dataset).toBe(false)
+  })
+
+  it("never flies over a text to get to the other side of it: it goes out and comes in from the edge", async () => {
+    start({ view: ENTRY })
+    page.innerHTML = `<p data-at="400,0,640,900">Un texto</p><p data-at="0,0,300,900">Otro</p>`
+    await run(8)
+    expect(at().x).toBeGreaterThan(1040 + RADIUS)
+    page.innerHTML = `<p data-at="400,0,640,900">Un texto</p><p data-at="1100,0,340,900">Otro</p>`
+    for (let i = 0; i < 80; i++) {
+      await run(0.1)
+      if (shown() && i > 8) expect(at().x < 400 - 22 || at().x > 1040 + 22, `at ${at().x}`).toBe(true)
+    }
+    expect(at().x).toBeLessThan(400 - RADIUS)
+  })
+
+  it("fits in the bar over a text that fills a phone, clear of it, and can be pressed there", async () => {
+    size = { width: 390, height: 844 }
+    start({ view: ENTRY })
+    page.innerHTML = `<div data-ship-back data-at="12,5,120,48"><button data-at="12,5,120,48">Historias</button></div><p data-at="24,53,342,791">Un texto</p>`
+    await run(10)
+    expect(shown()).toBe(true)
+    expect(clearance(at(), boxes())).toBeGreaterThanOrEqual(22)
+    expect("covered" in mover.dataset).toBe(false)
+  })
+
+  it("does not float while someone reads", async () => {
+    start({ view: ENTRY })
+    page.innerHTML = `<p data-at="400,100,640,700">Un texto</p>`
+    await run(10)
+    expect(shown()).toBe(true)
+    expect("afloat" in host.dataset).toBe(false)
+    expect(at().x < 400 - RADIUS || at().x > 1040 + RADIUS).toBe(true)
+  })
+
+  it("with less motion is simply there, with no way in and no floating", async () => {
+    start({ reduced: true })
+    await run(0.2)
+    const there = at()
+    expect(shown()).toBe(true)
+    expect(clearance(there, boxes())).toBeGreaterThan(RADIUS)
+    await run(3)
+    expect(at()).toEqual(there)
+    expect("afloat" in host.dataset).toBe(false)
+  })
+
+  it("goes where the whole ring fits, and stays there while it is open", async () => {
+    start()
+    await run(8)
+    const ring = ringSize(size.width, arrange(["a", "b", "c", "d", "e"]))
+    const place = pilot!.ring(ring)!
+    await run(3)
+    expect(Math.hypot(at().x - place.x, at().y - place.y)).toBeLessThan(5)
+    expect(place.x - ring.width / 2).toBeGreaterThanOrEqual(0)
+    expect(place.y + ring.height - ring.centre).toBeLessThanOrEqual(900)
+    await run(5)
+    expect(Math.hypot(at().x - place.x, at().y - place.y)).toBeLessThan(5)
+  })
+})
+
+describe("the ship in flight", () => {
+  const board = async (view = SKY) => {
+    start({ view })
+    await run(8)
+    pilot!.take()
+  }
+
+  it("says whether a hand or the keys lead it: only the keys need a mark for the focus", async () => {
+    await board()
+    point(700, 450)
+    expect(stage.dataset.piloting).toBe("pointer")
+    key("ArrowUp")
+    expect(stage.dataset.piloting).toBe("keys")
+    key("ArrowUp", "keyup")
+    point(710, 450)
+    expect(stage.dataset.piloting).toBe("pointer")
+  })
+
+  it("flies only once the visitor has it: until then the pointer and the keys are not its own", async () => {
+    start()
+    await run(8)
+    const before = at()
+    point(700, 450)
+    expect(key("ArrowUp")).toBe(true)
+    await run(2)
+    expect(at()).toEqual(before)
+    expect(stage.dataset.piloting).toBeUndefined()
+    pilot!.take()
+    expect(stage.dataset.piloting).toBe("")
+    expect(sound.start).toHaveBeenCalledTimes(1)
+    point(700, 450)
+    await run(4)
+    expect(Math.hypot(at().x - 700, at().y - 450)).toBeLessThan(45)
+    key("Escape")
+    expect(calls.onLetGo).toHaveBeenCalledTimes(1)
+    expect(stage.dataset.piloting).toBeUndefined()
+  })
+
+  it("wakes a star, goes into it by staying, and comes out of it when the visitor is back", async () => {
+    await board()
+    const opened = vi.fn()
+    page.querySelector("[data-cursor-id=now]")!.addEventListener("click", opened)
+    point(...STARS.now!)
+    await until(() => calls.onNear.mock.lastCall?.[0] === "now")
+    await until(() => opened.mock.calls.length > 0)
+    expect(opened).toHaveBeenCalledTimes(1)
+    expect(calls.onEntered.mock.calls).toEqual([["star"]])
+    page.innerHTML = `<div data-ship-back><button>Universo</button><i data-ship-portal data-at="150,28,48,48"></i></div>
+      <button data-ship-entry="0" data-at="48,130,500,72">Foco</button>`
+    pilot!.setView(PLACE)
+    await run(1.2)
+    expect(shown()).toBe(true)
+    expect(calls.onNear).toHaveBeenLastCalledWith(null, null)
+    // Nothing is entered by coming out on it: the visitor has not steered yet.
+    await run(3)
+    expect(calls.onEntered).toHaveBeenCalledTimes(1)
+
+    const back = vi.fn()
+    page.querySelector("[data-ship-back] button")!.addEventListener("click", back)
+    point(174, 52)
+    await until(() => back.mock.calls.length > 0)
+    expect(back).toHaveBeenCalledTimes(1)
+    expect(calls.onEntered).toHaveBeenLastCalledWith("portal")
+    pilot!.setView(SKY)
+    await run(1)
+    const [x, y] = STARS.now!
+    expect(Math.hypot(at().x - x, at().y - y)).toBeLessThan(260)
+    expect(calls.onEntered).toHaveBeenCalledTimes(2)
+  })
+
+  it("never goes in by crossing over", async () => {
+    await board()
+    point(300, 189)
+    await run(5)
+    point(1380, 189)
+    await run(5)
+    expect(calls.onNear).toHaveBeenCalledWith("writing", "Escritos")
+    // Nor slowly, on the way to a place just past it, nor with a key held down.
+    point(562, 720)
+    await run(6)
+    point(562, 560)
+    await run(6)
+    expect(calls.onNear).toHaveBeenCalledWith("now", "Ahora")
+    key("ArrowDown")
+    await run(3)
+    key("ArrowDown", "keyup")
+    expect(calls.onEntered).not.toHaveBeenCalled()
+  })
+
+  it("lights the entry under it, and Enter opens it at once", async () => {
+    await board(PLACE)
+    page.innerHTML = `<button data-ship-entry="0" data-at="48,130,500,72">Uno</button><button data-ship-entry="1" data-at="48,206,500,72">Dos</button>`
+    const opened = vi.fn()
+    page.querySelector("[data-ship-entry='1']")!.addEventListener("click", opened)
+    point(400, 240)
+    const lit = () => [...page.querySelectorAll("[data-near]")].map((el) => el.textContent)
+    await until(() => lit().join() === "Dos")
+    key("Enter")
+    expect(opened).toHaveBeenCalledTimes(1)
+    expect(calls.onEntered.mock.calls).toEqual([["entry"]])
+  })
+
+  it("takes the sky along near an edge, up to its end, and leaves it there", async () => {
+    await board()
+    point(1430, 450)
+    await run(6)
+    expect(pan.offset().x).toBe(-252)
+    pilot!.release()
+    await run(6)
+    expect(pan.offset().x).toBe(-252)
+  })
+
+  it("waits under a dialog, and goes on when it closes", async () => {
+    await board()
+    const dialog = document.createElement("div")
+    dialog.setAttribute("role", "dialog")
+    dialog.dataset.at = "600,300,240,240"
+    stage.append(dialog)
+    await run(3)
+    const waiting = at()
+    point(300, 700)
+    await run(2)
+    expect(at()).toEqual(waiting)
+    dialog.remove()
+    await run(0.5)
+    point(300, 700)
+    await run(4)
+    expect(Math.hypot(at().x - 300, at().y - 700)).toBeLessThan(60)
+  })
+
+  it("does not open again the memory it has just come out of, while the camera goes back or after", async () => {
+    await board({ id: "memories", kind: "memories", star: "memory-orb", covered: false })
+    const orb = (magnetic: boolean) =>
+      `<button data-memory-id="m0" ${magnetic ? 'data-magnetic="light"' : ""} data-cursor-label="Uno" data-at="678,428,44,44"></button>`
+    const space = (approach: string) => {
+      page.innerHTML = `<div class="mem-stage" data-approach="${approach}">${orb(approach === "idle")}</div>`
+    }
+    space("idle")
+    await run(1)
+    point(700, 450)
+    await until(() => calls.onEntered.mock.calls.length > 0)
+    // The camera goes in, the glass opens and closes, the camera comes back: meanwhile no memory can be chosen.
+    space("flying")
+    await run(1)
+    space("open")
+    const glass = Object.assign(document.createElement("div"), { role: "dialog" })
+    glass.setAttribute("role", "dialog")
+    glass.dataset.at = "0,0,1440,900"
+    stage.append(glass)
+    await run(2)
+    expect(shown()).toBe(false)
+    glass.remove()
+    space("leaving")
+    await run(1.2)
+    space("idle")
+    await run(2)
+    point(702, 451)
+    await run(4)
+    expect(calls.onEntered).toHaveBeenCalledTimes(1)
+    // Having gone away from it, it can be entered again.
+    point(1100, 700)
+    await run(4)
+    point(700, 450)
+    await until(() => calls.onEntered.mock.calls.length > 1)
+  })
+
+  it.each([[900, 350], [560, 450], [200, 450], [720, 180]])("waits beside a memory star that stays closed, at %i,%i, where the panel it opens does not hide it", async (x, y) => {
+    const orb: ShipTarget = { id: "memory-orb", kind: "memories", box: { left: x, right: x, top: y, bottom: y }, wake: 110, core: 36 }
+    start({ sky: { pan, drawn: () => [], targets: () => [orb] } })
+    page.innerHTML = `<button data-cursor-id="memory-orb" data-cursor-label="Recuerdos"></button>`
+    const panel = document.createElement("div")
+    panel.setAttribute("role", "dialog")
+    panel.dataset.at = "512,223,416,454"
+    page.querySelector("button")!.addEventListener("click", () => stage.append(panel))
+    await run(8)
+    pilot!.take()
+    point(x, y)
+    await until(() => panel.isConnected)
+    await run(3)
+    expect(shown()).toBe(true)
+    expect(clearance(at(), [rectOf(panel)])).toBeGreaterThanOrEqual(RADIUS)
+    expect(Math.hypot(at().x - x, at().y - y)).toBeLessThan(330)
+    panel.remove()
+    await run(2)
+    expect(calls.onEntered).toHaveBeenCalledTimes(1)
+  })
+
+  it("goes through a tunnel: in before it, out after it", async () => {
+    await board()
+    pilot!.setView({ id: "warp", kind: "sky", covered: true })
+    await run(1)
+    expect(shown()).toBe(false)
+    page.innerHTML = ""
+    pilot!.setView({ id: "memories", kind: "memories", star: "memory-orb", covered: false })
+    await run(1)
+    expect(shown()).toBe(true)
+    expect(stage.dataset.piloting).toBe("")
+  })
+
+  it("is silent while something of the page is heard", async () => {
+    await board()
+    const audio = document.createElement("audio")
+    let paused = false
+    Object.defineProperty(audio, "paused", { get: () => paused })
+    page.append(audio)
+    audio.dispatchEvent(new Event("play"))
+    expect(sound.hush).toHaveBeenLastCalledWith(true)
+    paused = true
+    audio.dispatchEvent(new Event("pause"))
+    expect(sound.hush).toHaveBeenLastCalledWith(false)
+    paused = false
+    audio.dispatchEvent(new Event("play"))
+    audio.remove()
+    await run(1)
+    expect(sound.hush).toHaveBeenLastCalledWith(false)
+  })
+
+  it("leaves nothing behind", async () => {
+    await board()
+    pilot!.dispose()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(stage.dataset.piloting).toBeUndefined()
+    expect(host.children).toHaveLength(0)
+  })
+})

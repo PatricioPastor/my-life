@@ -7,6 +7,8 @@
 export const BAR_TOP = "top-(--bar-top)"
 export const BAR_LEFT = "left-(--bar-left)"
 export const BAR_RIGHT = "right-(--bar-right)"
+/** The same line at the foot of the screen, for a control that hangs there. */
+export const BAR_BOTTOM = "bottom-(--bar-bottom)"
 
 /**
  * A control of the bar: one row tall (a 48 px target), the bar's padding on its sides, the UI face (Silkscreen,

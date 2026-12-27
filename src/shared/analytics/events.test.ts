@@ -94,3 +94,17 @@ describe("sky_explored", () => {
     expect(sanitizeProps("sky_explored", { x: 120, y: -30, region: "far-left", pointerType: "touch", username: "ana" })).toEqual({})
   })
 })
+
+describe("ship events", () => {
+  it("records taking the controls with no props", () => {
+    expect(EVENT_NAMES).toContain("ship_boarded")
+    expect(sanitizeProps("ship_boarded", { ship: "aro", x: 3, username: "ana" })).toEqual({})
+  })
+
+  it("records what kind of thing was entered, never which one", () => {
+    for (const kind of ["star", "memories", "entry", "memory", "portal"]) {
+      expect(sanitizeProps("ship_entered", { kind, id: "la-carta", facet: "now", username: "ana" })).toEqual({ kind })
+    }
+    expect(sanitizeProps("ship_entered", { kind: "la-carta" })).toEqual({})
+  })
+})

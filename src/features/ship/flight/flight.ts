@@ -31,6 +31,10 @@ export interface Intent {
   brake: boolean
   /** Share of the ship's speed to use: 1 when flown, less when it drifts on its own. */
   pace: number
+  /** It parks right on its target instead of holding near it: nobody's hand is moving it. */
+  exact?: boolean
+  /** Parked, it turns its nose this way. */
+  face?: number
 }
 
 export const NO_INTENT: Intent = { move: null, target: null, brake: false, pace: 1 }
@@ -72,6 +76,9 @@ export const restAt = (x: number, y: number, angle = -0.6): FlightState => ({
 /** It holds inside the first distance from its target and leaves again past the second, so a still hand never shakes it. */
 const HOLD_PX = 20
 const LEAVE_PX = 38
+/** Parking on its own it stops steering this near, and slides the last few px into its place. */
+const PARK_PX = 14
+const PARKED_PX = 1
 /** Most of the brake a ship uses by itself to turn back: enough to be precise, little enough to feel its weight. */
 const TURN_BRAKE = 0.65
 /** Pull of a star at its strongest, px per second squared. */
@@ -114,16 +121,18 @@ export function stepFlight(s: FlightState, intent: Intent, world: World, h: Hand
   const dt = STEP_S
   if (intent.target) {
     const distance = Math.hypot(intent.target.x - s.x, intent.target.y - s.y)
-    s.holding = distance < (s.holding ? LEAVE_PX : HOLD_PX)
+    s.holding = distance < (intent.exact ? PARK_PX : s.holding ? LEAVE_PX : HOLD_PX)
   } else s.holding = false
 
+  const parking = intent.exact === true && s.holding
   const wanted = wantedVelocity(s, intent, h)
   const speed = Math.hypot(s.vx, s.vy)
   const [nx, ny] = [Math.cos(s.angle), Math.sin(s.angle)]
   const forward = s.vx * nx + s.vy * ny
 
   // Turning: a steering torque with inertia. The nose follows what is asked, never faster than the ship can.
-  const error = wanted ? shortest(s.angle, Math.atan2(wanted.y, wanted.x)) : 0
+  const facing = parking && intent.face !== undefined ? shortest(s.angle, intent.face) : 0
+  const error = wanted ? shortest(s.angle, Math.atan2(wanted.y, wanted.x)) : facing
   const turnWanted = clamp(error * 6.5, -h.turnRate, h.turnRate)
   s.turn += clamp((turnWanted - s.turn) * 14, -h.turnAccel, h.turnAccel) * dt
   s.angle += s.turn * dt
@@ -140,7 +149,7 @@ export function stepFlight(s: FlightState, intent: Intent, world: World, h: Hand
   const excess = wanted ? forward - wantedSpeed : 0
   const away = wanted ? -(s.vx * wanted.x + s.vy * wanted.y) / (wantedSpeed * h.maxSpeed) : 0
   const brake =
-    intent.brake || (intent.target && s.holding) ? 1
+    intent.brake || (intent.target && s.holding && !parking) ? 1
     : intent.target && excess > 12 ? clamp(excess / 90, 0, 1)
     : clamp(away * 1.4, 0, TURN_BRAKE)
   const wasBraking = s.braking
@@ -185,8 +194,9 @@ export function stepFlight(s: FlightState, intent: Intent, world: World, h: Hand
     s.vy *= top / now
   }
   bounce(s, world.bounds, h, events)
+  if (parking && intent.target) park(s, intent.target)
   // At rest it is really still, or it would never stop costing.
-  if (!wanted && Math.hypot(s.vx, s.vy) < 1.5) s.vx = s.vy = 0
+  if (!wanted && !parking && Math.hypot(s.vx, s.vy) < 1.5) s.vx = s.vy = 0
   s.x += s.vx * dt
   s.y += s.vy * dt
 
@@ -198,6 +208,15 @@ export function stepFlight(s: FlightState, intent: Intent, world: World, h: Hand
   s.roll += s.rollRate * dt
   s.pitchRate += ((lift - s.pitch) * LIFT.stiffness - s.pitchRate * LIFT.damping) * dt
   s.pitch += s.pitchRate * dt
+}
+
+/** The last few px into a place, as if it were moored: no engines, no overshoot. */
+function park(s: FlightState, { x, y }: Point) {
+  const [dx, dy] = [x - s.x, y - s.y]
+  const settle = 1 - Math.exp(-STEP_S * 12)
+  s.vx += (dx * 4 - s.vx) * settle
+  s.vy += (dy * 4 - s.vy) * settle
+  if (Math.hypot(dx, dy) < PARKED_PX && Math.hypot(s.vx, s.vy) < 4) s.vx = s.vy = 0
 }
 
 /** The edges are soft: past them a spring pushes back, and the hull shakes with the hit. */
@@ -240,7 +259,8 @@ export function isStill(s: FlightState, intent: Intent): boolean {
   return (
     s.vx === 0 && s.vy === 0 && s.thrust < 0.01 && Math.abs(s.turn) < 0.01 && Math.abs(s.roll) < 0.004 &&
     Math.abs(s.rollRate) < 0.02 && Math.abs(s.pitch) < 0.004 && Math.abs(s.pitchRate) < 0.02 &&
-    !intent.move && (!intent.target || s.holding)
+    !intent.move && (!intent.target || s.holding) &&
+    (intent.face === undefined || !intent.exact || Math.abs(shortest(s.angle, intent.face)) < 0.03)
   )
 }
 

@@ -55,8 +55,12 @@ export interface ShipEngine {
   release(): void
   /** What the visitor's hand is doing. Ignored until they have the controls. */
   steer(intent: Partial<Omit<Intent, "pace">>): void
-  /** Goes there slowly on its own; null stops it where it is. */
-  driftTo(point: Point | null): void
+  /** Goes there on its own, slowly (or to `hurry` out of the way), one stop after another; null stops it where it is. */
+  driftTo(way: Point | readonly Point[] | null, options?: { hurry?: boolean; face?: number }): void
+  /** Puts it away, or brings it back where it was. */
+  show(on: boolean): void
+  /** Coarser turns and a shorter trail, for a slow device. It also finds out by itself. */
+  setSimple(on: boolean): void
   /** Flies into a point and disappears. The place can open at once: nothing has to wait for the promise. */
   enter(point: Point): Promise<void>
   /** Comes out of a point, along an angle. */
@@ -68,6 +72,9 @@ export interface ShipEngine {
 
 /** On its own it uses this share of its speed. */
 const DRIFT_PACE = 0.3
+const HURRY_PACE = 0.8
+/** This near a stop of its route it turns to the next one. */
+const STOP_PX = 26
 const ENTER_S = 0.46
 const LEAVE_S = 0.42
 /** How small it looks at the far end of a portal. */
@@ -125,7 +132,9 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   const shown = { ...state }
   let piloted = false
   let hand: Intent = NO_INTENT
-  let drift: Point | null = null
+  let drift: readonly Point[] = []
+  let pace = DRIFT_PACE
+  let face: number | undefined
   let warp: Warp | null = null
   let visible = false
   let dpr = 1
@@ -144,7 +153,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
 
   function intent(): Intent {
     if (piloted) return hand
-    return drift ? { ...NO_INTENT, target: drift, pace: DRIFT_PACE } : NO_INTENT
+    return drift.length > 0 ? { ...NO_INTENT, target: drift[0], pace, exact: true, face: drift.length === 1 ? face : undefined } : NO_INTENT
   }
   const pose = () => ({ heading: headingFor(Math.cos(shown.angle), Math.sin(shown.angle)), pitch: shown.pitch, roll: shown.roll })
 
@@ -179,6 +188,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     Object.assign(before, state)
     if (warp) stepWarp(warp)
     else {
+      while (!piloted && drift.length > 1 && Math.hypot(drift[0].x - state.x, drift[0].y - state.y) < STOP_PX) drift = drift.slice(1)
       stepFlight(state, intent(), world, SHIPS[id].handling, events)
       if (!reduced && piloted && visible) {
         trail.step(STEP_S, state, nozzles, size)
@@ -287,10 +297,14 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   function watchPace(elapsed: number) {
     if (simple) return
     slow = elapsed > SLOW_S && elapsed < 0.5 ? slow + 1 : Math.max(slow - 2, 0)
-    if (slow < SLOW_FRAMES) return
-    simple = true
-    painter?.setCoarse(true)
-    trail.setDensity(0.45)
+    if (slow >= SLOW_FRAMES) simplify(true)
+  }
+  function simplify(on: boolean) {
+    if (on === simple) return
+    simple = on
+    slow = 0
+    painter?.setCoarse(on)
+    trail.setDensity(on ? 0.45 : 1)
   }
 
   const onVisibility = () => {
@@ -347,6 +361,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     },
     place(x, y, angle = state.angle) {
       endWarp()
+      drift = []
       put(x, y, angle)
       visible = true
       render()
@@ -354,7 +369,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     take() {
       if (piloted) return
       piloted = true
-      drift = null
+      drift = []
       hand = NO_INTENT
       sound.start(SHIPS[id].timbre)
       wake()
@@ -371,16 +386,29 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       hand = { ...hand, ...next, pace: 1 }
       if (!isStill(state, hand) || (hand.target && Math.hypot(hand.target.x - state.x, hand.target.y - state.y) > 20)) wake()
     },
-    driftTo(point) {
+    driftTo(way, { hurry = false, face: nose } = {}) {
       if (piloted) return
-      drift = point
-      if (point && reduced) {
-        put(point.x, point.y, state.angle)
+      drift = way === null ? [] : "x" in way ? [way] : way
+      face = nose
+      pace = hurry ? HURRY_PACE : DRIFT_PACE
+      const last = drift[drift.length - 1]
+      if (last && reduced) {
+        put(last.x, last.y, nose ?? state.angle)
         render()
+        onFrame?.(frame)
       } else wake()
     },
+    show(on) {
+      if (on === visible) return
+      endWarp()
+      visible = on
+      if (!on) pool.clear()
+      render()
+    },
+    setSimple: simplify,
     enter(point) {
       endWarp()
+      drift = []
       sound.play("enter", 1)
       if (reduced || !visible) {
         visible = false

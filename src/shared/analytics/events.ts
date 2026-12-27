@@ -15,6 +15,9 @@ export const AUTH_ERROR_CODES = [
   "unavailable",
 ] as const
 export type AuthErrorCode = (typeof AUTH_ERROR_CODES)[number]
+/** What the ship can get into: a star, the memories, an entry, a memory, or the way back. */
+export const SHIP_TARGET_KINDS = ["star", "memories", "entry", "memory", "portal"] as const
+export type ShipTargetKind = (typeof SHIP_TARGET_KINDS)[number]
 
 const MAX_ENTRY_INDEX = 99
 
@@ -38,6 +41,10 @@ export interface EventProps {
   shared_memory_opened: Record<never, never>
   /** The visitor moved the sky for the first time on this page: never where or how. */
   sky_explored: Record<never, never>
+  /** The visitor took the ship's controls: never which ship, or where they flew. */
+  ship_boarded: Record<never, never>
+  /** They flew into something: the kind of thing only, never which one. */
+  ship_entered: { kind: ShipTargetKind }
   facet_opened: { facet: FacetId }
   entry_opened: { facet: FacetId; index: number }
 }
@@ -49,6 +56,7 @@ type Accepts = (value: unknown) => boolean
 const isFacet: Accepts = (v) => typeof v === "string" && (FACET_IDS as readonly string[]).includes(v)
 const isSource: Accepts = (v) => typeof v === "string" && (SIGN_IN_SOURCES as readonly string[]).includes(v)
 const isAuthError: Accepts = (v) => typeof v === "string" && (AUTH_ERROR_CODES as readonly string[]).includes(v)
+const isShipTarget: Accepts = (v) => typeof v === "string" && (SHIP_TARGET_KINDS as readonly string[]).includes(v)
 const isIndex: Accepts = (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_ENTRY_INDEX
 
 const ALLOWED: Record<EventName, Record<string, Accepts>> = {
@@ -70,6 +78,8 @@ const ALLOWED: Record<EventName, Record<string, Accepts>> = {
   memory_shared: {},
   shared_memory_opened: {},
   sky_explored: {},
+  ship_boarded: {},
+  ship_entered: { kind: isShipTarget },
   facet_opened: { facet: isFacet },
   entry_opened: { facet: isFacet, index: isIndex },
 }

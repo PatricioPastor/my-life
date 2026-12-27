@@ -199,6 +199,75 @@ describe("the ship", () => {
     expect(frames.size).toBe(0)
   })
 
+  it("drifts along a route, near every stop of it, and parks right on the last", () => {
+    for (const ship of ["ballena", "grillo", "mula", "aro"] as const) {
+      const s = create({ ship })
+      const stops = [{ x: 500, y: 150 }, { x: 160, y: 150 }, { x: 160, y: 640 }]
+      const nearest = stops.map(() => Infinity)
+      s.driftTo(stops)
+      for (let i = 0; i < 60 * 40 && frames.size > 0; i++) {
+        run(1 / 60)
+        stops.forEach((p, k) => (nearest[k] = Math.min(nearest[k], Math.hypot(s.frame.x - p.x, s.frame.y - p.y))))
+      }
+      expect(Math.max(...nearest), ship).toBeLessThan(34)
+      expect(Math.hypot(s.frame.x - 160, s.frame.y - 640), ship).toBeLessThan(1.5)
+      expect(frames.size, ship).toBe(0)
+      s.dispose()
+    }
+  })
+
+  it("parks facing where it is asked to, and is still there", () => {
+    const s = create()
+    s.driftTo({ x: 200, y: 200 }, { face: -Math.PI / 2 })
+    run(14)
+    expect(Math.cos(s.frame.angle + Math.PI / 2)).toBeGreaterThan(0.998)
+    expect(Math.hypot(s.frame.x - 200, s.frame.y - 200)).toBeLessThan(1.5)
+    expect(frames.size).toBe(0)
+  })
+
+  it("gets out of the way faster than it drifts", () => {
+    const time = (hurry: boolean) => {
+      const s = create()
+      s.driftTo({ x: 140, y: 400 }, { hurry })
+      let seconds = 0
+      while (Math.hypot(s.frame.x - 140, s.frame.y - 400) > 40 && seconds < 30) {
+        run(0.1)
+        seconds += 0.1
+      }
+      s.dispose()
+      return seconds
+    }
+    expect(time(true)).toBeLessThan(time(false) * 0.7)
+  })
+
+  it("can be put away and brought back where it was, and costs nothing meanwhile", () => {
+    const s = create()
+    s.show(false)
+    run(1)
+    expect(s.frame.visible).toBe(false)
+    expect(host.querySelector<HTMLElement>("[data-part=ship]")!.style.visibility).toBe("hidden")
+    expect(frames.size).toBe(0)
+    s.show(true)
+    expect(s.frame).toMatchObject({ x: 500, y: 400, visible: true })
+  })
+
+  it("is made simpler when the page says the device is slow: a shorter trail", () => {
+    const most = (simple: boolean) => {
+      const s = create()
+      s.setSimple(simple)
+      s.take()
+      s.steer({ move: { x: 1, y: 0 } })
+      let top = 0
+      for (let i = 0; i < 60; i++) {
+        run(1 / 60)
+        top = Math.max(top, s.frame.particles)
+      }
+      s.dispose()
+      return top
+    }
+    expect(most(true)).toBeLessThan(most(false) * 0.75)
+  })
+
   it("a hidden tab stops it, and it goes on when it is back", () => {
     let hidden = false
     vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden)
