@@ -15,11 +15,17 @@
 - **S8 Styles.** "que se pueda seleccionar un estilo de nave", with a sheet of six chunky pixel ships as reference (local copy: `design/references/.local/naves.jpg`; inspiration only, the ships on the site are original).
 - **S9 Feel.** "tenga particulas que lo hagan interactivo, sonido, etc etc. pero bien armado, es algo porductivo y tiene que quedar en un alto nivel. lo mismo las fisicas y todo".
 
+- **S10 Prismatic galaxy.** "la galaxia en vez de ser naranja amarilla ser mas blanca con celeste, verde rosa, mas como prismatico". White where the gas is dense; light blue, green and pink where it thins, changing by zone like light through a prism.
+- **S11 Paint and auras.** "que permita que le pueda colocar a la nvade otros colores y algun que otra aura". The visitor picks the ship's colours and an optional aura in the hangar; remembered on the device.
+
 ## Tasks
 
 - [x] **T1** (S1-S4, S6) Playable directions in `design/nave/` and the rules in `DESIGN.md`; the user chooses.
 - [x] **T2a** (S7-S9) The ship itself: solids, hangar, flight, particles, sound; seen before it goes on.
 - [x] **T2b** (S1-S5) The ship on the site: ring, corners, entering, idle.
+- [ ] **T2c** Fixes from the independent verification.
+- [ ] **T4** (S10) Prismatic galaxy: variants on the real sky, the user picks, then build it.
+- [ ] **T5** (S11) Ship paint and auras.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
