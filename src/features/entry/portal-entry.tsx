@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { AsciiTunnel } from "@/features/portal/ascii-tunnel"
 import { useReducedMotion } from "@/features/onboarding/reader/use-reduced-motion"
+import { BAR_LEFT, BAR_TOP } from "@/shared/lib/top-bar"
 import { cn } from "@/shared/lib/utils"
 import { detectAcceleration, type Acceleration } from "./acceleration"
 import { createPortalBuild } from "./portal-build"
@@ -114,18 +115,14 @@ export function PortalEntry({ session, onIncognito, onSignIn, onAutoEnter, leavi
       <div aria-hidden="true" className="entry-scrim pointer-events-none absolute inset-x-0 bottom-0 h-[55%]" />
 
       <div className="entry-ui">
-        <p
-          className={cn(
-            "absolute top-[max(2.5rem,calc(env(safe-area-inset-top)+0.75rem))] left-[max(1.5rem,calc(env(safe-area-inset-left)+1rem))] m-0 text-xs tracking-[0.12em] text-ink-muted sm:left-12",
-            SHADOW,
-          )}
-        >
+        {/* On the bar's own line and margin: where the way back will be, once inside. */}
+        <p className={cn("absolute m-0 flex h-(--bar-row) items-center px-(--bar-pad) text-xs tracking-[0.08em] text-ink-muted", BAR_TOP, BAR_LEFT, SHADOW)}>
           patriciopastor
         </p>
         {light && (
           <p
             className={cn(
-              "entry-notice absolute top-[max(4.5rem,calc(env(safe-area-inset-top)+2.75rem))] left-[max(1.5rem,calc(env(safe-area-inset-left)+1rem))] m-0 max-w-[30ch] text-[11px] leading-[1.6] tracking-[0.04em] text-ink-muted sm:left-12",
+              "entry-notice absolute top-[calc(var(--bar-top)+var(--bar-row))] left-[calc(var(--bar-left)+var(--bar-pad))] m-0 max-w-[30ch] text-[11px] leading-[1.6] tracking-[0.04em] text-ink-muted",
               SHADOW,
             )}
           >

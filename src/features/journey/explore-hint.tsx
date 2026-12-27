@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { markSeen, seen } from "@/shared/lib/seen"
 
 /** Kept once the hint has been seen, or was never needed. */
 export const EXPLORED_KEY = "sky-explored"
@@ -9,20 +10,8 @@ const STAYS_MS = 6500
 /** The fade of `.explore-hint` in globals.css. */
 const LEAVES_MS = 240
 
-const known = () => {
-  try {
-    return localStorage.getItem(EXPLORED_KEY) !== null
-  } catch {
-    return false
-  }
-}
-const remember = () => {
-  try {
-    localStorage.setItem(EXPLORED_KEY, "1")
-  } catch {
-    // Storage blocked: it may show again another day.
-  }
-}
+const known = () => seen(EXPLORED_KEY)
+const remember = () => markSeen(EXPLORED_KEY)
 
 interface ExploreHintProps {
   /** The visitor has moved the sky. */
@@ -75,6 +64,9 @@ export function ExploreHint({ explored, onShown }: ExploreHintProps) {
     </div>
   )
 }
+
+/** Whether the hint is still to come: its place is kept for it. */
+export const hintAhead = () => !known()
 
 /** The box the hint takes, on any screen: a little taller than its line, which sits lower from 768 px wide on. */
 export const hintBox = (width: number, height: number) => ({

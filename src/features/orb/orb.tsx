@@ -57,6 +57,12 @@ export interface OrbSkyView {
   onReach: (at: { x: number; y: number }) => void
 }
 
+/** Where the orb is on the screen: its centre, the radius of its window, and how much of it shows (0 to 1). */
+export interface OrbPlace extends Point {
+  lens: number
+  shown: number
+}
+
 const REST: Point = { x: 0, y: 0 }
 
 export interface OrbProps {
@@ -86,6 +92,8 @@ export interface OrbProps {
   fallbackGlow?: boolean
   /** The visitor pressed R and the orb is on its way to the cursor: once per summon. */
   onSummon?: () => void
+  /** Called on every frame of the orb with where it is, for the ship to fly to it; null once it is taken down. */
+  onPlace?: (at: OrbPlace | null) => void
   /** What a click will do, on the button, the cursor and the touch tag. Defaults to adding a memory. */
   label?: string
   /** The same in fewer words, for the touch tag where the whole label has no room; the name stays whole. */
@@ -136,6 +144,7 @@ export function Orb({
   onOpen,
   fallbackGlow = false,
   onSummon,
+  onPlace,
   label = ORB_LABEL,
   shortLabel,
   context = ORB_CONTEXT,
@@ -154,10 +163,10 @@ export function Orb({
   const tagRef = useRef<OrbTagLayout | null>(null)
   // What the tag says right now; it only changes when the room around the orb forces the other copy.
   const [tagText, setTagText] = useState<string | null>(null)
-  const live = useRef({ active, held, parked, keepOut, tagKeepOut, view, interactive, onSummon, label, shortLabel })
+  const live = useRef({ active, held, parked, keepOut, tagKeepOut, view, interactive, onSummon, onPlace, label, shortLabel })
 
   useEffect(() => {
-    live.current = { active, held, parked, keepOut, tagKeepOut, view, interactive, onSummon, label, shortLabel }
+    live.current = { active, held, parked, keepOut, tagKeepOut, view, interactive, onSummon, onPlace, label, shortLabel }
     wakeRef.current?.()
   })
 
@@ -205,6 +214,7 @@ export function Orb({
       const moved = pan.x !== 0 || pan.y !== 0
       const clear = sky && moved ? orbClear(at, frame.lens, orbMetrics(width, height).clearance, sky.controls(width, height)) : 1
       clearRef.current = clear
+      live.current.onPlace?.({ ...at, lens: frame.lens, shown: clear })
       if (moverRef.current) {
         place(moverRef.current, frame, clear)
         const tag =
@@ -328,6 +338,8 @@ export function Orb({
       // The ref holds the sky's stable imperative handle, not a node React may swap, so reading it now is right.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       sky.current?.orb(null)
+      // The latest listener on purpose: it is told the orb is gone, whoever it is by then.
+      live.current.onPlace?.(null)
     }
   }, [sky])
 

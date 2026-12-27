@@ -61,6 +61,16 @@ const NOW: PublishedSummary = {
   id: "n1", facet: "now", slug: "foco", visibility: "public", title: "Foco actual", dateLabel: "Diciembre", summary: "", project: null, minutes: 1, publishedAt: "2026-12-26T00:00:00.000Z",
 }
 
+/** What the ship offers, from its ring. */
+const openShip = () => fireEvent.click(screen.getByRole("button", { name: "Nave" }))
+const offered = (name: string) => screen.queryByRole("menuitem", { name })
+/** Under a tunnel or the intro it is out of everyone's reach. */
+const shipOff = () => document.querySelector("[data-ship-ui]")!.hasAttribute("inert")
+const pressShip = (name: string) => {
+  openShip()
+  fireEvent.click(screen.getByRole("menuitem", { name }))
+}
+
 const ANON: Visitor = { status: "anonymous" }
 const APPROVED: Visitor = { status: "approved", username: "ana" }
 const PENDING: Visitor = { status: "pending", username: "ana" }
@@ -194,40 +204,45 @@ describe("Journey analytics", () => {
 })
 
 describe("Journey replay control", () => {
-  it("offers Ver intro on the sky and reports the press", async () => {
+  it("offers Ver intro from the ship, on the sky, and reports the press", async () => {
     const onReplayIntro = vi.fn()
     await toSky({ onReplayIntro })
-    fireEvent.click(screen.getByRole("button", { name: "Ver intro" }))
+    pressShip("Ver intro")
     expect(onReplayIntro).toHaveBeenCalledTimes(1)
   })
 
-  it("is not rendered without a handler", async () => {
+  it("is not offered without a handler", async () => {
     await toSky()
-    expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
+    openShip()
+    expect(offered("Pilotar")).toBeTruthy()
+    expect(offered("Ver intro")).toBeNull()
   })
 
   it("is not offered behind the portal", () => {
     render(<Journey projects={PROJECTS} crossed={false} onReplayIntro={vi.fn()} />)
-    expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Nave", hidden: true })).toBeNull()
+    expect(screen.queryByText("Ver intro")).toBeNull()
   })
 
   it("is not offered inside a facet", async () => {
     await toSky({ onReplayIntro: vi.fn() })
     fireEvent.click(screen.getByRole("button", { name: "Ahora" }))
-    expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
+    openShip()
+    expect(offered("Pilotar")).toBeTruthy()
+    expect(offered("Ver intro")).toBeNull()
   })
 })
 
 describe("Journey work mode", () => {
   const OFF = ["Historias", "Escritos", "Ahora"]
 
-  it("opens on the sky: no portal, no account control, and nothing is asked of the server", () => {
+  it("opens on the sky: no portal, no ship, no session, and nothing is asked of the server", () => {
     const refreshVisitor = vi.fn()
     render(<Journey projects={PROJECTS} mode="work" refreshVisitor={refreshVisitor} />)
     expect(screen.getByRole("button", { name: "Proyectos" })).toBeTruthy()
     expect(screen.getByRole("heading", { name: "patriciopastor" })).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "Iniciar sesión" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Cerrar sesión" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Nave", hidden: true })).toBeNull()
+    expect(screen.queryByText(/sesión/)).toBeNull()
     expect(refreshVisitor).not.toHaveBeenCalled()
     expect(signIn).not.toHaveBeenCalled()
   })
@@ -383,16 +398,18 @@ describe("Journey memory orb", () => {
     await toSky({ onReplayIntro: vi.fn() })
     fireEvent.click(screen.getByRole("button", { name: "Agregar recuerdo" }))
     expect(track).toHaveBeenLastCalledWith("memory_orb_opened")
-    // The portal is opening: the sky controls are gone, the memories are not here yet.
+    // The portal is opening: the sky's stars and the ship are gone, the memories are not here yet.
     expect(screen.queryByRole("button", { name: "Agregar recuerdo" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Historias" })).toBeNull()
     expect(screen.queryByRole("heading", { name: "Recuerdos" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
+    expect(shipOff()).toBe(true)
 
     await act(() => vi.advanceTimersByTimeAsync(1800))
     expect(screen.getByRole("heading", { name: "Recuerdos" })).toBeTruthy()
     expect(screen.getByText("Todavía no hay recuerdos.")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
+    openShip()
+    expect(offered("Cerrar sesión")).toBeTruthy()
+    expect(offered("Ver intro")).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Universo" }))
     // The way back runs the tunnel too: the sky is not here yet, and the trip is faster than the way in.
@@ -415,7 +432,7 @@ describe("Journey memory orb", () => {
     expect(document.querySelector("[data-portal]")).not.toBeNull()
     expect(screen.getByRole("heading", { name: "Recuerdos" })).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Universo" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Ver intro" })).toBeNull()
+    expect(shipOff()).toBe(true)
 
     await act(() => vi.advanceTimersByTimeAsync(ORB_RETURN_MS - 50))
     expect(screen.queryByRole("button", { name: "Historias" })).toBeNull()
@@ -423,7 +440,8 @@ describe("Journey memory orb", () => {
     // Arrived: the sky is back, the tunnel lingers over it for its half-second fade, then goes.
     expect(screen.getByRole("button", { name: "Historias" })).toBeTruthy()
     expect(screen.queryByRole("heading", { name: "Recuerdos" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Ver intro" })).toBeTruthy()
+    openShip()
+    expect(offered("Ver intro")).toBeTruthy()
     expect(document.querySelector("[data-portal]")).not.toBeNull()
     await act(() => vi.advanceTimersByTimeAsync(ORB_RETURN_EXIT_MS + 50))
     expect(document.querySelector("[data-portal]")).toBeNull()
@@ -684,10 +702,12 @@ describe("Journey memories without a session", () => {
   })
 })
 
-describe("Journey account control", () => {
-  it("incognito: a quiet Iniciar sesión on the sky that opens the panel", async () => {
+describe("Journey session, from the ship", () => {
+  it("incognito: says so, and Iniciar sesión opens the panel", async () => {
     await toSky({ visitor: ANON })
-    fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }))
+    openShip()
+    expect(screen.getByText("De incógnito")).toBeTruthy()
+    fireEvent.click(offered("Iniciar sesión")!)
     expect(screen.getByRole("dialog")).toBeTruthy()
     expect(track).toHaveBeenCalledWith("sign_in_opened", { source: "sky" })
   })
@@ -695,38 +715,56 @@ describe("Journey account control", () => {
   it("signed in: the username and Cerrar sesión", async () => {
     signOut.mockResolvedValue(true)
     await toSky({ visitor: PENDING })
-    expect(screen.getByText("@ana")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }))
+    // Nobody's name hangs in the sky: it is said once, in the ring.
+    expect(screen.queryByText("@ana")).toBeNull()
+    openShip()
+    expect(screen.getAllByText("@ana")).toHaveLength(1)
+    fireEvent.click(offered("Cerrar sesión")!)
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(signOut).toHaveBeenCalledTimes(1)
   })
 
   it("shows nothing while the session is unknown, and nothing behind the portal", async () => {
     await toSky({ visitor: { status: "loading" } })
-    expect(screen.queryByRole("button", { name: "Iniciar sesión" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Cerrar sesión" })).toBeNull()
+    openShip()
+    expect(offered("Pilotar")).toBeTruthy()
+    expect(offered("Iniciar sesión")).toBeNull()
+    expect(offered("Cerrar sesión")).toBeNull()
+    expect(screen.queryByText(/De incógnito|@/)).toBeNull()
     cleanup()
     render(<Journey projects={PROJECTS} crossed={false} visitor={APPROVED} />)
-    expect(screen.queryByRole("button", { name: "Cerrar sesión" })).toBeNull()
+    expect(screen.queryByText(/sesión|@ana/)).toBeNull()
   })
 
   it("a sign-out that fails says so and offers to try again", async () => {
     signOut.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
     await toSky({ visitor: PENDING })
-    fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }))
+    pressShip("Cerrar sesión")
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(screen.getByRole("alert").textContent).toBe("No se cerró la sesión.")
-    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }))
+    fireEvent.click(offered("Reintentar")!)
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(signOut).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("a sign-out that fails after the ring was closed opens it again to say so", async () => {
+    let answer!: (done: boolean) => void
+    signOut.mockReturnValueOnce(new Promise((r) => (answer = r)))
+    await toSky({ visitor: PENDING })
+    pressShip("Cerrar sesión")
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    expect(screen.queryByRole("menu")).toBeNull()
+    await act(async () => answer(false))
+    expect(screen.getByRole("alert").textContent).toBe("No se cerró la sesión.")
+    expect(offered("Reintentar")).toBeTruthy()
   })
 
   it("an old failed sign-out is not shown against a new session", async () => {
     signOut.mockResolvedValueOnce(false)
     const { rerender } = render(<Journey projects={PROJECTS} crossed visitor={PENDING} />)
     await act(() => vi.advanceTimersByTimeAsync(3000))
-    fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }))
+    pressShip("Cerrar sesión")
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(screen.getByRole("alert")).toBeTruthy()
     rerender(<Journey projects={PROJECTS} crossed visitor={ANON} />)
@@ -740,7 +778,7 @@ describe("Journey account control", () => {
     await toSky()
     fireEvent.click(screen.getByRole("button", { name: "Agregar recuerdo" }))
     await act(() => vi.advanceTimersByTimeAsync(ORB_WARP_MS + ORB_EXIT_MS + 100))
-    fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }))
+    pressShip("Cerrar sesión")
     // The sign-out answers first; the way back's timer is armed after it.
     await act(() => vi.advanceTimersByTimeAsync(0))
     await act(() => vi.advanceTimersByTimeAsync(ORB_RETURN_MS + ORB_RETURN_EXIT_MS + 100))

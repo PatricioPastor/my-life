@@ -31,6 +31,8 @@ export interface SkyPan {
   /** Moves the picture by a wheel's or a key's step. */
   scroll: (dx: number, dy: number) => void
   home: () => void
+  /** The view goes along with the ship: the picture is there at once, within its bounds, whatever the hand may do. */
+  follow: (to: Offset) => void
   /** Brings a place of the resting view into the view, if it is out of it. */
   reveal: (at: SkyPlace) => void
   /** Advances whatever is under way by `dt` seconds. False when there is nothing left to do. */
@@ -135,6 +137,10 @@ export function createSkyPan(): SkyPan {
     },
     home: () => {
       if (enabled && !held) glideTo({ x: 0, y: 0 })
+    },
+    follow: (to) => {
+      halt()
+      move(inside(to))
     },
     reveal: (place) => {
       if (enabled && !held) glideTo(revealOffset(place, goal ?? at, size))

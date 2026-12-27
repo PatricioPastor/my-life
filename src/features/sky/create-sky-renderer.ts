@@ -31,6 +31,8 @@ export interface SkyRendererOptions {
   onLayerShift: (x: number, y: number, pan: Offset) => void
   /** Called once, when the shaders are linked and the first frame is drawn (also while hidden). */
   onReady: () => void
+  /** Called when the sky steps down or up by itself to keep its pace: an index into QUALITY_LEVELS, 0 the full look. */
+  onQuality?: (level: number) => void
   /** Called once instead of `onReady` when the shaders turn out to be unavailable. */
   onFailed: () => void
 }
@@ -397,6 +399,7 @@ export function createSkyRenderer(
     cancelSample()
     cancelSample = null
     quality = startQuality(performance.now(), guessLevel(costMs))
+    if (quality.level > 0) opts.onQuality?.(quality.level)
     if (fit()) paint()
   }
 
@@ -407,7 +410,10 @@ export function createSkyRenderer(
     lastPaint = now
     const before = quality.level
     quality = frameDrawn(quality, now)
-    if (quality.level !== before) fit()
+    if (quality.level !== before) {
+      fit()
+      opts.onQuality?.(quality.level)
+    }
     paint()
   }
 

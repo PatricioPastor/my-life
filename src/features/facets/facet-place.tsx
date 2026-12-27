@@ -29,10 +29,10 @@ const TITLE_HERO =
 
 /**
  * What scrolls when a star has more entries than the screen: everything under the label and the way back (76 px down on
- * a desktop width, 64 on a phone), which it never covers. The first pixels fade, so a row leaves instead of being cut.
+ * a desktop width, 53 on a phone), which it never covers. The first pixels fade, so a row leaves instead of being cut.
  */
 const SCROLL =
-  "absolute inset-x-0 bottom-0 top-[calc(92px+env(safe-area-inset-top))] overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_1rem)] md:top-[116px] [@media(max-height:520px)]:top-[96px]"
+  "absolute inset-x-0 bottom-0 top-[calc(81px+env(safe-area-inset-top))] overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_1rem)] md:top-[116px] [@media(max-height:520px)]:top-[96px]"
 
 /**
  * The list, between the grid's insets. From md it is two columns every row shares: the widest name (a logo, or a title), then the summaries, as wide
@@ -130,6 +130,8 @@ function EntryRow({ entry, id, onOpen }: { entry: FacetEntry; id: string; onOpen
       aria-labelledby={entry.summary ? `${ids.name} ${ids.summary}` : ids.name}
       data-magnetic="light"
       data-cursor-label="Abrir"
+      data-ship-entry={entry.slug}
+      data-ship-name={entry.title}
       className={cn("row press relative flex min-h-[72px] items-center text-left max-md:w-full [@media(max-height:520px)]:min-h-[56px]", COLUMNS)}
     >
       {/* The hover and focus mark hangs in the margin, so the row's own edge stays on the axis. */}

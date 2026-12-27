@@ -255,6 +255,19 @@ describe("adapting to a slow device", () => {
     expect(new Set(times).size).toBe(times.length)
   })
 
+  it("says when it had to lower itself, for what shares the device with it to do the same, and when it is over", () => {
+    let canvas: HTMLCanvasElement | null = null
+    const onQuality = vi.fn()
+    let ms = 80
+    const frames = frameByFrame(60, () => (canvas && canvas.width < 1200 ? 20 : ms))
+    canvas = start({ onQuality }).canvas
+    frames()
+    expect(onQuality.mock.calls.at(-1)).toEqual([2])
+    ms = 16
+    for (let i = 0; i < 30; i++) frames()
+    expect(onQuality.mock.calls.at(-1)).toEqual([0])
+  })
+
   it("gives the full look back when fewer pixels do not make it faster", () => {
     const frames = frameByFrame(60, () => 80)
     const { canvas } = start()

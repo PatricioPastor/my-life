@@ -146,8 +146,9 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
       signature = sig
     }
 
-    // While a hand drags the sky the reticle is that hand: it catches nothing, and the release is not a click.
-    const dragging = () => stage.dataset.panning === "drag"
+    // While a hand drags the sky the reticle is that hand: it catches nothing, and the release is not a click. While the
+    // visitor flies the ship the pointer is where it is going, and only one of the two may be drawn to a star.
+    const dragging = () => stage.dataset.panning === "drag" || stage.dataset.piloting !== undefined
 
     const setShown = (on: boolean) => {
       if (on === shown) return
@@ -306,7 +307,7 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
     const mo = new MutationObserver((records) => {
       if (records.some((r) => !root.contains(r.target))) wake()
     })
-    mo.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-magnetic", "disabled", "aria-hidden", "inert", "data-panning"] })
+    mo.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-magnetic", "disabled", "aria-hidden", "inert", "data-panning", "data-piloting"] })
 
     return () => {
       alive = false

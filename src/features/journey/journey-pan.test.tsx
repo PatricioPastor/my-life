@@ -16,6 +16,7 @@ vi.mock("@/features/content/reader/ask", () => ({
 }))
 
 import { PROJECT } from "@/features/projects/project-fixture"
+import { forgetSeenForTests } from "@/shared/lib/seen"
 import { Journey } from "./journey"
 import { ORB_EXIT_MS, ORB_RETURN_MS, ORB_WARP_MS } from "./portal-timing"
 
@@ -25,6 +26,7 @@ const H = 800
 beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
+  forgetSeenForTests()
   vi.stubGlobal("innerWidth", W)
   vi.stubGlobal("innerHeight", H)
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(W)
@@ -199,7 +201,8 @@ describe("when the sky does not move", () => {
 
   it("with the sign-in panel open", async () => {
     await toSky({ visitor: { status: "anonymous" } })
-    fireEvent.click(star("Iniciar sesión"))
+    fireEvent.click(star("Nave"))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Iniciar sesión" }))
     await push()
     fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
     await settle()

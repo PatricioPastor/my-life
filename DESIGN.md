@@ -73,9 +73,9 @@ The sky is a little larger than the screen, and the visitor can move it: by drag
 
 - It is 1.35 screens wide and tall, 1.6 on a side under 640 px. The resting view has everything that matters: nothing outside it is needed.
 - It moves as one picture, stays where it is left, and never moves by itself.
-- What hangs in the sky moves with it. What is a control stays, and a name fades before it touches one or the edge.
+- What hangs in the sky moves with it. What is a control stays, and a name fades before it touches the edge.
 - No arrows, minimap or marks. One hint, once. What is hidden in the empty ends (`src/features/sky/world.ts`) is never announced.
-- It holds still during a zoom, inside a place and under a dialog. The work galaxy does not move.
+- It holds still during a zoom, inside a place and under a dialog. While the ship is flown it follows the ship, and the hand does not move it. The work galaxy does not move.
 
 ## Controls over the sky
 
@@ -99,10 +99,12 @@ The ship is the visitor inside the sky. It is a way to explore, never the only w
 - Particles answer to something that happened: thrust, braking, a bump, a crossing. Never decoration on a loop.
 - Its sound is quiet, made in the browser, starts only when the visitor takes the controls or chooses a ship, and is silenced from its own menu. It is silent while an entry's audio plays. Nothing depends on hearing it.
 - White hull, ember engine, one yellow light. The trail is embers that die out in under a second.
-- It is flown only after taking the controls, and `Esc` gives them back. Until then the pointer, the arrow keys and touch do what they always do.
-- Flying close to a star wakes it up; staying on it goes in. Passing over never does.
+- Touching it opens a ring with everything that is not a star: who is here above it, "Pilotar" under it in `--signal`, and the other actions in pairs that share a line, as far from the ship on one side as on the other. It is never cut by the screen.
+- It is flown only after taking the controls, and `Esc` or a press on the ship gives them back. Until then the pointer, the arrow keys and touch do what they always do.
+- Flying close to a star wakes it up; staying on it 0.3 s goes in. Passing over never does, however slowly. An entry asks for 0.7 s, because its title is read first; `Enter` opens it at once.
+- In flight the reticle is a small mark that only says where to: it frames nothing. The keyboard's mark is a thin round line around the ship.
 - It goes along: the ship that enters a place keeps flying there, and leaves through a portal drawn in that place.
-- Left alone, it drifts to the calmest free spot and stays small. It never covers or crosses a star, a title, a text or a control, and it moves away when one arrives.
+- Left alone, it drifts to the calmest free spot. It never covers or crosses a star, a title, a text or a control, and it moves away when one arrives. Without a free way it goes out of the screen and comes in where it is going. In the sky it is always there at its size; in a text that fills a phone it shrinks into the bar, and only with no room at all it goes away.
 - While someone reads or writes, it does not move on its own.
 - With less motion it appears where it belongs, without drifting or trail.
 - It costs nothing when still, and it is the first thing to simplify when a device is slow.

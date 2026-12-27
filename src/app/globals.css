@@ -162,19 +162,22 @@
    * The top bar (src/shared/lib/top-bar.ts): the way back on the left, the actions on the right, mirrored by
    * construction. Both sides use the same distance (--bar-x), each against its own notch, so the left control's box
    * sits exactly as far from its edge as the right one's. The bar is --bar-y from the top; each of the three keeps
-   * --bar-notch clear of a notch or the status bar, and all three are larger on a desktop.
+   * --bar-notch clear of a notch or the status bar, and all three are larger on a desktop. They put the text of every
+   * control 48 px from its edge, 24 px on a phone (DESIGN.md): the padding of a button and the line of its text are taken
+   * off, so what lines up is the words. --bar-bottom is the same line at the foot of the screen.
    * Every control is one --bar-row tall with --bar-pad on its sides (the back chevron, a 14 px box, starts its ink
    * --bar-ink in: its tip at x 4, less half its miter, 0.75 / sin 45° = 1.06).
    * A title under the bar starts --bar-gap below the row: none, because the row's own 16 px under its label already
    * separates them. It lines up with the chevron's ink, less the side bearing of its first letter (--title-bearing, in
    * em so it follows the title's size).
    */
-  --bar-y: 1rem;
-  --bar-x: 0.5rem;
+  --bar-y: 0.3125rem;
+  --bar-x: 0.75rem;
   --bar-notch: 0.25rem;
   --bar-top: max(var(--bar-y), calc(env(safe-area-inset-top) + var(--bar-notch)));
   --bar-left: max(var(--bar-x), calc(env(safe-area-inset-left) + var(--bar-notch)));
   --bar-right: max(var(--bar-x), calc(env(safe-area-inset-right) + var(--bar-notch)));
+  --bar-bottom: max(var(--bar-y), calc(env(safe-area-inset-bottom) + var(--bar-notch)));
   --bar-row: 3rem;
   --bar-pad: 0.75rem;
   --bar-ink: 3px;
@@ -379,8 +382,12 @@
     opacity: 0;
     transition: opacity 180ms ease;
   }
-  .row:focus-visible .mark {
+  .row:focus-visible .mark,
+  .row[data-near] .mark {
     opacity: 1;
+  }
+  .row[data-near] .shift {
+    transform: translateX(10px);
   }
   .shift {
     transition: transform 260ms cubic-bezier(0.23, 1, 0.32, 1);
@@ -626,6 +633,18 @@
   }
   .mem-point[data-quiet="true"]:focus-visible:not(:hover) .mem-drift {
     animation-play-state: running;
+  }
+  /* The ship is beside it: it opens up as it does under a pointer, on a phone too. */
+  .mem-point[data-near] .mem-thumb {
+    opacity: 1;
+    transform: none;
+  }
+  .mem-point[data-near] .mem-dot {
+    opacity: 0.35;
+    transform: scale(0.6);
+  }
+  .mem-point[data-near] .mem-drift {
+    animation-play-state: paused;
   }
   .mem-scrim[data-state="open"] {
     animation: fade 200ms ease-out both;
@@ -1773,6 +1792,11 @@
 .mc[data-state="captured"] .mc-v {
   opacity: 0;
 }
+/* The visitor flies the ship: the pointer is only where it is headed. */
+[data-piloting] .mc-body {
+  scale: 0.62;
+  opacity: 0.7;
+}
 /* Press feedback: the inner box only, so the frame's position never moves. */
 .mc[data-pressed="on"] .mc-body {
   scale: 0.92;
@@ -2166,6 +2190,217 @@
     max-width: none;
     pointer-events: none;
   }
+  /* At rest it floats by whole pixels, on the compositor: its characters never blur, and the page does nothing for it. */
+  .ship-host[data-afloat] > [data-part="ship"] {
+    animation: ship-float 4.2s steps(4, jump-none) 600ms infinite alternate;
+  }
+  /* Its button rides on it. Until the ship is here, or if it never comes, its place is the corner. */
+  .ship-mover {
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+  [data-engine]:not([data-engine="ready"]) > .ship-mover {
+    left: auto;
+    top: auto;
+    right: 76px;
+    bottom: 76px;
+  }
+  .ui .ship-button {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--ship-hit, 56px);
+    height: var(--ship-hit, 56px);
+    translate: -50% -50%;
+    pointer-events: auto;
+    touch-action: manipulation;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: var(--ink);
+    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
+  }
+  /* The keyboard is on the ship: a thin ring round it, never a box. */
+  .ui .ship-button:focus-visible {
+    border-radius: 50%;
+    outline: 1px solid var(--signal);
+    outline-offset: calc(var(--ship-hit, 56px) / 2);
+  }
+  [data-engine="waiting"] .ship-button,
+  .ship-mover[data-covered] .ship-button {
+    pointer-events: none;
+  }
+  .ship-hint {
+    --off: calc(var(--ship-hit, 56px) / 2 + 28px);
+    position: absolute;
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+    color: var(--ink);
+    text-shadow: 0 0 2px #0a0600, 0 0 5px rgba(10, 6, 0, 0.95), 0 1px 14px rgba(10, 6, 0, 0.95);
+    animation: fade 640ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  .ship-hint:is([data-side="above"], [data-side="below"]) {
+    left: 0;
+    translate: -50% 0;
+  }
+  .ship-hint[data-side="above"] {
+    bottom: var(--off);
+  }
+  .ship-hint[data-side="below"] {
+    top: var(--off);
+  }
+  .ship-hint:is([data-side="left"], [data-side="right"]) {
+    top: -9px;
+  }
+  .ship-hint[data-side="left"] {
+    right: var(--off);
+  }
+  .ship-hint[data-side="right"] {
+    left: var(--off);
+  }
+  .ship-help {
+    position: absolute;
+    inset-inline: 24px;
+    bottom: calc(var(--bar-bottom) + var(--bar-row));
+    margin: 0;
+    font-family: var(--font-serif);
+    font-size: 16px;
+    line-height: 1.4;
+    text-align: center;
+    text-wrap: balance;
+    color: var(--ink);
+    text-shadow: 0 0 2px #0a0600, 0 0 5px rgba(10, 6, 0, 0.95), 0 1px 14px rgba(10, 6, 0, 0.95);
+    animation: fade 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  /* The ring: everything on shared lines, on a ground of void that quiets what is behind. */
+  .ship-ring {
+    position: absolute;
+    pointer-events: none;
+    animation: fade 180ms ease-out both;
+  }
+  .ship-ring-ground {
+    position: absolute;
+    margin: -56px -72px;
+    padding: 56px 72px;
+    box-sizing: content-box;
+    background: radial-gradient(closest-side, rgba(10, 6, 0, 0.95) 62%, rgba(10, 6, 0, 0.78) 78%, transparent);
+    animation: fade 180ms ease-out both;
+  }
+  .ship-ring-who {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 0 16px;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: var(--ink-muted);
+  }
+  .ship-ring-who > * {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ship-ring-who [role="alert"] {
+    font-family: var(--font-serif);
+    font-size: 16px;
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+  .ui .ship-ring-item {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    padding: 0 6px;
+    pointer-events: auto;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+    color: var(--ink);
+  }
+  .ship-ring-item[data-side="left"] {
+    right: calc(50% + var(--ship-room) / 2);
+    justify-content: flex-end;
+  }
+  .ship-ring-item[data-side="right"] {
+    left: calc(50% + var(--ship-room) / 2);
+  }
+  .ship-ring-item:is([data-side="main"], [data-side="foot"]) {
+    left: 50%;
+    translate: -50% 0;
+  }
+  .ui .ship-ring-item[data-side="main"] {
+    color: var(--signal);
+  }
+  .ui .ship-ring-item:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: -4px;
+  }
+  .ship-scrim {
+    background: rgba(10, 6, 0, 0.8);
+    animation: fade 240ms ease both;
+  }
+  .ship-panel {
+    background: rgba(10, 6, 0, 0.95);
+    animation: entry-in 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  /* The way out, while the ship is flown: rings of characters that turn, each its own way. */
+  .ship-portal {
+    position: relative;
+    flex: none;
+    width: 48px;
+    height: 48px;
+    pointer-events: none;
+    font: 700 10px/1 var(--font-mono);
+    letter-spacing: 0;
+    animation: fade 360ms ease-out both;
+  }
+  .ship-portal-ring {
+    position: absolute;
+    inset: 0;
+    color: #ffc15e;
+    animation: spin calc(9s + var(--ring) * 5s) linear infinite;
+  }
+  .ship-portal-ring:nth-child(2) {
+    color: #f7934c;
+    animation-direction: reverse;
+  }
+  .ship-portal-ring:nth-child(3) {
+    color: #cc5803;
+  }
+  .ship-portal-ring > i {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    font-style: normal;
+  }
+  /* In flight the finger is the helm, and the pointer only says where to: a small mark, never a frame on a star. */
+  [data-piloting],
+  [data-piloting] * {
+    touch-action: none;
+  }
+  [data-piloting] .ship-button {
+    touch-action: manipulation;
+  }
+  /* A hand on the pointer needs no mark: only the keys do. */
+  .ui[data-piloting="pointer"] .ship-button:focus-visible {
+    outline: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ship-host[data-afloat] > [data-part="ship"],
+    .ship-portal-ring {
+      animation: none;
+    }
+    .ship-panel {
+      animation-name: fade;
+    }
+  }
   /* The hangar: four ships in a row, two by two where they would be too small. The chosen one turns, and has a line. */
   .ship-hangar {
     container-type: inline-size;
@@ -2255,6 +2490,11 @@
     left: calc(var(--orb-d, 56px) * 0.32);
     top: calc(var(--orb-d, 56px) * -0.5);
     filter: drop-shadow(0 0 3px #0a0600) drop-shadow(0 0 6px rgba(10, 6, 0, 0.9));
+  }
+}
+@keyframes ship-float {
+  to {
+    translate: 0 3px;
   }
 }
 @keyframes entry-in {

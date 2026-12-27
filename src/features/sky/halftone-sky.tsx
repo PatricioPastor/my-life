@@ -36,6 +36,8 @@ export interface HalftoneSkyProps {
   pan?: () => Offset
   /** Parallax offset in CSS px, for a label layer that should ride with the sparkles, and the pan as it was drawn. */
   onLayerShift?: (x: number, y: number, pan: Offset) => void
+  /** The sky stepped down (or back up) to keep its pace on a slow device; 0 is its full look. */
+  onQuality?: (level: number) => void
   /** Called once if WebGL2 or the shader is unavailable and the sky falls back to its gradient. */
   onUnavailable?: () => void
   /** Called once when there is a sky to show: its first frame is drawn, or it fell back to the gradient. */
@@ -56,6 +58,7 @@ export function HalftoneSky({
   allowSparkles = true,
   pan,
   onLayerShift,
+  onQuality,
   onUnavailable,
   onReady,
   className,
@@ -70,9 +73,9 @@ export function HalftoneSky({
   const params = useMemo(() => resolveSkyParams(preset, pixel === undefined ? {} : { pixel }), [preset, pixel])
 
   // The render loop reads the latest props through this ref, so a prop change never restarts WebGL.
-  const live = useRef({ params, anchors, hidden, allowSparkles, pan, onLayerShift, onUnavailable, onReady })
+  const live = useRef({ params, anchors, hidden, allowSparkles, pan, onLayerShift, onQuality, onUnavailable, onReady })
   useEffect(() => {
-    live.current = { params, anchors, hidden, allowSparkles, pan, onLayerShift, onUnavailable, onReady }
+    live.current = { params, anchors, hidden, allowSparkles, pan, onLayerShift, onQuality, onUnavailable, onReady }
   })
 
   useImperativeHandle(
@@ -108,6 +111,7 @@ export function HalftoneSky({
       canDropSparkle: () => live.current.allowSparkles,
       getPan: live.current.pan && (() => live.current.pan?.() ?? { x: 0, y: 0 }),
       onLayerShift: (x, y, moved) => live.current.onLayerShift?.(x, y, moved),
+      onQuality: (level) => live.current.onQuality?.(level),
       onReady: () => live.current.onReady?.(),
       onFailed: fail,
     })

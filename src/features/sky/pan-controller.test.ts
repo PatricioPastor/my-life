@@ -201,3 +201,33 @@ describe("the sky's pan", () => {
     })
   })
 })
+
+describe("a sky that follows the ship", () => {
+  it("goes where it is told within its bounds, while the hand, the wheel and the keys are off", () => {
+    const pan = make()
+    pan.setEnabled(false)
+    const moved = vi.fn()
+    pan.subscribe(moved)
+    pan.follow({ x: 60, y: -20 })
+    expect(pan.offset()).toEqual({ x: 60, y: -20 })
+    expect(moved).toHaveBeenCalledTimes(1)
+    pan.scroll(80, 0)
+    pan.home()
+    settle(pan)
+    expect(pan.offset()).toEqual({ x: 60, y: -20 })
+    pan.follow({ x: 9000, y: -9000 })
+    expect(pan.offset()).toEqual({ x: REACH.x, y: -REACH.y })
+  })
+
+  it("stays there, and is the visitor's again, once the ship is let go", () => {
+    const pan = make()
+    pan.setEnabled(false)
+    pan.follow({ x: 100, y: 0 })
+    pan.setEnabled(true)
+    settle(pan)
+    expect(pan.offset()).toEqual({ x: 100, y: 0 })
+    pan.home()
+    settle(pan)
+    expect(pan.offset()).toEqual({ x: 0, y: 0 })
+  })
+})

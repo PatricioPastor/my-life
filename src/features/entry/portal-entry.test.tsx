@@ -2,6 +2,7 @@ import { StrictMode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { TunnelOptions } from "@/features/portal/create-tunnel-renderer"
+import { BAR_LEFT, BAR_TOP } from "@/shared/lib/top-bar"
 
 const detect = vi.fn<() => "full" | "light">(() => "full")
 vi.mock("./acceleration", () => ({ detectAcceleration: () => detect() }))
@@ -68,6 +69,12 @@ describe("PortalEntry", () => {
     expect(createRenderer).toHaveBeenCalled()
     expect(detect.mock.invocationCallOrder[0]).toBeLessThan(createRenderer.mock.invocationCallOrder[0])
     expect(lastOptions().build).toBeTypeOf("function")
+  })
+
+  it("sets its name on the bar's line and margin, where the way back will be inside", () => {
+    setup()
+    const classes = screen.getByText("patriciopastor").className.split(" ")
+    for (const c of [BAR_TOP, BAR_LEFT, "h-(--bar-row)", "px-(--bar-pad)", "text-xs", "tracking-[0.08em]"]) expect(classes).toContain(c)
   })
 
   it("keeps both CTAs usable while the portal is still building, with no greeting", () => {

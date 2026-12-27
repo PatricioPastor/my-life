@@ -1,10 +1,12 @@
 import { act, cleanup, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { forgetSeenForTests } from "@/shared/lib/seen"
 import { EXPLORED_KEY, ExploreHint } from "./explore-hint"
 
 beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
+  forgetSeenForTests()
 })
 afterEach(() => {
   cleanup()
@@ -38,6 +40,7 @@ describe("ExploreHint", () => {
     expect(hint()).toBeNull()
     cleanup()
     localStorage.clear()
+    forgetSeenForTests()
     render(<ExploreHint explored />)
     await advance(20_000)
     expect(hint()).toBeNull()

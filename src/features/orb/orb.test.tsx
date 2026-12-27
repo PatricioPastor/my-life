@@ -535,3 +535,16 @@ describe("Orb in a sky that moves", () => {
     expect(mover().dataset.side).toBe("none")
   })
 })
+
+describe("Orb and whoever flies to it", () => {
+  it("says where it is on the screen on every frame, and that it is not there once it is taken down", async () => {
+    const onPlace = vi.fn()
+    const { view, orb } = setup({ onPlace })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    const at = onPlace.mock.calls.at(-1)![0]
+    const glow = orb.mock.calls.at(-1)![0]
+    expect(at).toMatchObject({ x: glow.x, y: glow.y, lens: glow.lens, shown: 1 })
+    view.unmount()
+    expect(onPlace).toHaveBeenLastCalledWith(null)
+  })
+})

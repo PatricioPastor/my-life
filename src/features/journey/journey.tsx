@@ -21,19 +21,20 @@ import { hush } from "@/features/content/reader/now-playing"
 import { ContextPanel, MagneticCursor, type CursorTarget } from "@/features/cursor"
 import { MemoriesSpace } from "@/features/memories"
 import { useReducedMotion } from "@/features/onboarding/reader/use-reduced-motion"
-import { ORB_CURSOR_ID, ORB_PORTAL, Orb } from "@/features/orb"
+import { ORB_CURSOR_ID, ORB_PORTAL, Orb, type OrbPlace } from "@/features/orb"
 import { AsciiTunnel } from "@/features/portal/ascii-tunnel"
 import type { Project } from "@/features/projects"
+import { Ship, type ShipAction, type ShipHandle, type ShipSky, type ShipTarget, type ShipView } from "@/features/ship"
 import { HalftoneSky, onScreen, resolveSkyParams, type HalftoneSkyHandle, type Offset, type SkyPresetName } from "@/features/sky"
 import { track } from "@/shared/analytics"
+import { BAR_CONTROL, BAR_LEFT, BAR_TOP } from "@/shared/lib/top-bar"
 import { AccessNotice } from "./access-notice"
-import { AccountControl } from "./account-control"
+import { accountOf } from "./account-control"
 import { BackButton } from "./back-button"
 import { createContentStore, entryKey, type EntryRef, type Reader } from "./content-store"
 import { EntryLayer, preloadReader } from "./entry-layer"
-import { ExploreHint, hintBox } from "./explore-hint"
+import { ExploreHint, hintAhead, hintBox } from "./explore-hint"
 import { OwnerLink } from "./owner-link"
-import { ReplayIntroButton } from "./replay-intro-button"
 import { StoryLink } from "./story-link"
 import {
   focusIndexFor,
@@ -55,7 +56,7 @@ import {
   ORB_RETURN_REDUCED_MS,
   ORB_WARP_MS,
 } from "./portal-timing"
-import { accountWidth, controlBoxes, skyKeepOut, tagKeepOut } from "./sky-keep-out"
+import { planetBox, skyKeepOut, tagKeepOut } from "./sky-keep-out"
 import { starCopy } from "./star-copy"
 import { themeVars } from "./theme"
 import { useSkyPan } from "./use-sky-pan"
@@ -63,6 +64,13 @@ import { useSkyPan } from "./use-sky-pan"
 const FACET_IDS = FACETS.map((f) => f.id)
 
 const SHADOW = "[text-shadow:0_1px_10px_rgba(0,0,0,0.9)]"
+/** Nothing hangs over the sky to step back from: what is not a star is in the ship. */
+const NO_CONTROLS = () => []
+/** How near a star the ship wakes it, and how near it is on it; a phone has less room between them. */
+const STAR_REACH = { wide: { wake: 120, core: 34 }, narrow: { wake: 84, core: 28 } }
+const NARROW_PX = 640
+const REPLAY: ShipAction = { id: "intro", label: "Ver intro" }
+const ORB_WAKE_PX = 62
 
 const ANONYMOUS: Visitor = { status: "anonymous" }
 const NOTHING_PUBLISHED = {}
@@ -76,11 +84,10 @@ interface JourneyProps {
   preset?: SkyPresetName
   /**
    * `story` (the default) is the whole journey, behind the portal until the visitor crosses. `work` is the public galaxy:
-   * it opens on the sky, lights only Proyectos, hangs no memory orb, has no account control and offers "Mi historia"
-   * instead of the intro replay.
+   * it opens on the sky, lights only Proyectos, hangs no memory orb, has no ship and offers "Mi historia" instead.
    */
   mode?: JourneyMode
-  /** Plays the onboarding again over this journey. The control only shows when given, and never in the work. */
+  /** Plays the onboarding again over this journey. The ship only offers it when given, on the sky. */
   onReplayIntro?: () => void
   /**
    * The public entries of each star, without their text, from the server: null (or absent) for one it could not read,
@@ -102,7 +109,7 @@ interface JourneyProps {
    * waits for it before letting the portal go.
    */
   onReady?: () => void
-  /** Story only: who is visiting (the accounts port). It sets what the memory star and the account control offer. */
+  /** Story only: who is visiting (the accounts port). It sets what the memory star and the ship offer. */
   visitor?: Visitor
   /** Story only: reads the session again (the star asks before telling a waiting account to wait). */
   refreshVisitor?: () => Promise<Visitor>
@@ -152,6 +159,14 @@ export function Journey({
   const stageRef = useRef<HTMLElement>(null)
   const [stage, setStage] = useState<HTMLElement | null>(null)
   const [cursorTarget, setCursorTarget] = useState<CursorTarget | null>(null)
+  const shipRef = useRef<ShipHandle>(null)
+  // The visitor has the ship's controls.
+  const [flying, setFlying] = useState(false)
+  const [orbNear, setOrbNear] = useState(false)
+  const shipNear = useRef(false)
+  const orbPlace = useRef<OrbPlace | null>(null)
+  // The sky had to lower itself: the ship, which matters less, does too.
+  const [slow, setSlow] = useState(false)
 
   const params = useMemo(() => resolveSkyParams(preset), [preset])
   const planet = useMemo(
@@ -221,7 +236,7 @@ export function Journey({
 
   // The sky is somewhat larger than the screen, and the visitor may move it: with a hand, the trackpad or the arrows.
   const canExplore = !work
-  const exploring = canExplore && explorable && screen === "sky" && panel === null
+  const exploring = canExplore && explorable && screen === "sky" && panel === null && !flying
   const [explored, setExplored] = useState(false)
   // Told by every event of a gesture, some before the last one has rendered.
   const measured = useRef(false)
@@ -240,8 +255,10 @@ export function Journey({
     },
   })
   const hintShown = useRef(false)
+  const [hintUp, setHintUp] = useState(false)
   const onHintShown = useCallback((shown: boolean) => {
     hintShown.current = shown
+    setHintUp(shown)
   }, [])
 
   // Stable, so the sky's render loop never re-subscribes; it moves what hangs in the sky without React state, on the
@@ -259,7 +276,7 @@ export function Journey({
     const now = performance.now()
     const dt = p.at === 0 ? 0 : Math.min((now - p.at) / 1000, 0.1)
     p.at = now
-    p.state = stepParallax(p.state, { x, y }, capturedRef.current, dt)
+    p.state = stepParallax(p.state, { x, y }, capturedRef.current || shipNear.current, dt)
     drawnPan.current = moved
     placeLayers()
   }, [placeLayers])
@@ -279,12 +296,64 @@ export function Journey({
     },
     [planet, pan],
   )
-  const account = accountWidth(visitor)
-  const controls = useCallback((width: number, height: number) => controlBoxes(width, height, account), [account])
   const orbView = useMemo(
-    () => (canExplore ? { offset: pan.offset, subscribe: pan.subscribe, controls, onReach: pan.reveal } : undefined),
-    [canExplore, pan, controls],
+    () => (canExplore ? { offset: pan.offset, subscribe: pan.subscribe, controls: NO_CONTROLS, onReach: pan.reveal } : undefined),
+    [canExplore, pan],
   )
+
+  // The ship flies over every screen of the story, once the visitor is in the sky: whoever came to read one entry by its
+  // address has none until they go out of it.
+  const [inSky, setInSky] = useState(false)
+  if (!work && screen === "sky" && !inSky) setInSky(true)
+  const shipView = useMemo<ShipView>(() => {
+    const covered = !explorable || screen === "portal" || screen === "orbWarp" || screen === "orbReturn"
+    switch (screen) {
+      case "place":
+        return { id: `place ${journey.facetId}`, kind: "place", star: journey.facetId, covered }
+      case "entry":
+        return { id: `entry ${journey.trail.map(entryKey).join(" ")}`, kind: "entry", star: journey.facetId, covered }
+      case "memories":
+      case "orbReturn":
+        return { id: screen, kind: "memories", star: ORB_CURSOR_ID, covered }
+      default:
+        return { id: screen, kind: "sky", covered }
+    }
+  }, [screen, explorable, journey.facetId, journey.trail])
+  const shipSky = useMemo<ShipSky>(
+    () => ({
+      pan,
+      drawn: ({ width, height }) => [
+        ...(planet ? [planetBox(planet, width, height, pan.offset())] : []),
+        // Where the hint is about to be: the ship does not settle there to leave a moment later.
+        ...(hintAhead() ? [hintBox(width, height)] : []),
+      ],
+      targets: () => {
+        const { width, height } = pan.size()
+        const moved = pan.offset()
+        const { state } = parallaxRef.current
+        const reach = width < NARROW_PX ? STAR_REACH.narrow : STAR_REACH.wide
+        const point = (x: number, y: number) => ({ left: x, right: x, top: y, bottom: y })
+        const stars: ShipTarget[] = FACETS.map((f) => ({
+          id: f.id, kind: "star", box: point(f.x * width + state.x + moved.x, (1 - f.y) * height + state.y + moved.y), ...reach,
+        }))
+        const orb = orbPlace.current
+        if (orb && orb.shown > 0) {
+          stars.push({ id: ORB_CURSOR_ID, kind: "memories", box: point(orb.x, orb.y), wake: orb.lens + ORB_WAKE_PX, core: Math.max(orb.lens * 0.8, 28) })
+        }
+        return stars
+      },
+    }),
+    [pan, planet],
+  )
+  // A star the ship is near lights up as under a pointer, and holds still for it.
+  const onShipNear = useCallback((id: string | null) => {
+    shipNear.current = id !== null
+    setOrbNear(id === ORB_CURSOR_ID)
+    dispatch({ type: "hover", facetId: id === ORB_CURSOR_ID ? null : id })
+  }, [])
+  const onOrbPlace = useCallback((at: OrbPlace | null) => {
+    orbPlace.current = at
+  }, [])
 
   // A deep link lands on a case study without the two clicks that report one, so it reports them itself, the same way,
   // once per landing; later visits to an entry are clicks and report themselves.
@@ -390,6 +459,8 @@ export function Journey({
     void signOut().then((done) => {
       if (!done) {
         setSignOutFailed(true)
+        // It is said in the ring, which may have been closed meanwhile.
+        shipRef.current?.openRing()
         return
       }
       // The memories are for an approved account: signing out inside them goes back to the sky.
@@ -424,6 +495,18 @@ export function Journey({
   // Reading: the way back leads to the entry the link was in, or to the star.
   const from = journey.trail.at(-2)
   const fromTitle = from && (listed(from)?.title ?? loaded(from)?.title)
+  const account = accountOf(visitor, signOutFailed)
+  const shipActions: ShipAction[] = [
+    // Signing out keeps the ring open: it is where the answer is seen.
+    ...(account.action ? [{ id: account.action.does, label: account.action.label, stays: account.action.does === "signOut" }] : []),
+    // In a star's place the bar has it already.
+    ...(isOwner && screen !== "place" ? [{ id: "write", label: "Escribir", href: "/estudio" }] : []),
+  ]
+  const onShipAction = (id: string) => {
+    if (id === "intro") onReplayIntro?.()
+    else if (id === "signIn") openPanel(screen === "memories" ? "memories" : "sky")
+    else if (id === "signOut") onSignOut()
+  }
   const editing = reading && (listed(reading)?.id ?? loaded(reading)?.id)
 
   return (
@@ -449,6 +532,7 @@ export function Journey({
           allowSparkles={screen === "sky"}
           pan={canExplore ? pan.offset : undefined}
           onLayerShift={onLayerShift}
+          onQuality={(level) => setSlow(level > 0)}
           onUnavailable={() => setSkyFailed(true)}
           onReady={onReady}
         >
@@ -458,7 +542,6 @@ export function Journey({
               hovered={journey.hoveredFacet}
               sky={skyRef}
               layerRef={starsRef}
-              covers={controls}
               onReach={pan.reveal}
               onHover={(id) => dispatch({ type: "hover", facetId: id })}
               onOpen={(f) => {
@@ -471,7 +554,7 @@ export function Journey({
             <Orb
               active={screen !== "memories"}
               interactive={screen === "sky"}
-              held={cursorTarget?.id === ORB_CURSOR_ID || screen === "orbWarp"}
+              held={cursorTarget?.id === ORB_CURSOR_ID || orbNear || screen === "orbWarp"}
               parked={screen === "orbReturn"}
               sky={skyRef}
               keepOut={keepOut}
@@ -480,6 +563,7 @@ export function Journey({
               layerRef={orbLayerRef}
               fallbackGlow={skyFailed}
               onSummon={() => track("memory_orb_summoned")}
+              onPlace={onOrbPlace}
               label={star.label}
               shortLabel={star.short}
               context={star.context}
@@ -495,17 +579,15 @@ export function Journey({
         style={{ opacity: veilFor(screen) }}
       />
 
-      {screen === "sky" && (
-        <h1
-          className={`rise pointer-events-none absolute top-[max(2.5rem,calc(env(safe-area-inset-top)+0.75rem))] left-12 m-0 text-xs font-normal tracking-[0.12em] text-ink-muted ${SHADOW}`}
-        >
-          patriciopastor
-        </h1>
+      {/* The page always has its heading; over the sky of "/" nothing is written in the corners. */}
+      {screen === "sky" && !work && <h1 className="sr-only">patriciopastor</h1>}
+      {screen === "sky" && work && (
+        <h1 className={`rise pointer-events-none absolute m-0 font-normal ${BAR_TOP} ${BAR_LEFT} ${BAR_CONTROL} ${SHADOW}`}>patriciopastor</h1>
       )}
 
       {screen === "place" && facet && (
         <div className="absolute inset-0 isolate">
-          <BackButton label="Universo" hint="Volver al universo" onClick={() => dispatch({ type: "back" })} />
+          <BackButton label="Universo" hint="Volver al universo" onClick={() => dispatch({ type: "back" })} portal={flying} />
           {isOwner && <OwnerLink href="/estudio">Escribir</OwnerLink>}
           <FacetPlace
             facet={facet}
@@ -526,9 +608,9 @@ export function Journey({
               DOM, so it stays first in the tab order. */}
           <div className="relative z-10">
             {from ? (
-              <BackButton label={fromTitle ?? "Volver"} hint="Volver a donde estabas" onClick={back} />
+              <BackButton label={fromTitle ?? "Volver"} hint="Volver a donde estabas" onClick={back} portal={flying} />
             ) : (
-              <BackButton label={facet.name} hint={`Volver a ${facet.name}`} onClick={back} />
+              <BackButton label={facet.name} hint={`Volver a ${facet.name}`} onClick={back} portal={flying} />
             )}
             {isOwner && editing && <OwnerLink href={`/estudio/${editing}`}>Editar</OwnerLink>}
           </div>
@@ -560,10 +642,7 @@ export function Journey({
           {/* The place paints its own opaque void, so the way back sits above it. */}
           <MemoriesSpace key={memoriesKey} accent={ORB_PORTAL.rings[1]} onSignIn={() => openPanel("memories")} />
           {screen === "memories" && (
-            <>
-              <BackButton label="Universo" hint="Volver al universo" onClick={() => dispatch({ type: "back" })} />
-              <AccountControl visitor={visitor} onSignIn={() => openPanel("memories")} onSignOut={onSignOut} signOutFailed={signOutFailed} />
-            </>
+            <BackButton label="Universo" hint="Volver al universo" onClick={() => dispatch({ type: "back" })} portal={flying} />
           )}
         </div>
       )}
@@ -594,15 +673,30 @@ export function Journey({
         </div>
       )}
 
-      {!work && onReplayIntro && screen === "sky" && <ReplayIntroButton onClick={onReplayIntro} />}
-      {!work && screen === "sky" && (
-        <AccountControl visitor={visitor} onSignIn={() => openPanel("sky")} onSignOut={onSignOut} signOutFailed={signOutFailed} />
-      )}
       {exploring && !notice && <ExploreHint explored={explored} onShown={onHintShown} />}
       {!work && screen === "sky" && notice && (
         <AccessNotice reason={notice.reason} username={notice.username} onClose={() => setNotice(null)} />
       )}
       {work && screen === "sky" && <StoryLink />}
+      {/* Last in the tab order, after what the screen is for. */}
+      {inSky && (
+        <Ship
+          ref={shipRef}
+          stage={stage}
+          view={shipView}
+          sky={shipSky}
+          who={account.who}
+          alert={account.alert}
+          first={screen === "sky" && onReplayIntro ? REPLAY : undefined}
+          rest={shipActions}
+          onAction={onShipAction}
+          reduced={reduced}
+          slow={slow}
+          quiet={hintUp || notice !== null || panel !== null}
+          onNear={onShipNear}
+          onFlying={setFlying}
+        />
+      )}
       <MagneticCursor stageRef={stageRef} onCapture={onCapture} />
       <ContextPanel target={cursorTarget} />
       {!work && (

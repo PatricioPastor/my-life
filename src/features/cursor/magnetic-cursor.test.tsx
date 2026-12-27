@@ -424,6 +424,21 @@ describe("MagneticCursor on a sky that is being moved", () => {
     expect(state()).toBe("captured")
   })
 
+  it("catches nothing while the visitor flies the ship, which follows the pointer itself, and catches again after", async () => {
+    const { main, state, onCapture, onActivate } = setup()
+    main.dataset.piloting = ""
+    await Promise.resolve()
+    runFrames(2)
+    expect(state()).toBe("free")
+    expect(onCapture).toHaveBeenLastCalledWith(null)
+    fireEvent.click(main, { clientX: 260, clientY: 224, detail: 1 })
+    expect(onActivate).not.toHaveBeenCalled()
+    delete main.dataset.piloting
+    await Promise.resolve()
+    runFrames(2)
+    expect(state()).toBe("captured")
+  })
+
   it("does not turn the end of a drag into a click on the star beside it", () => {
     const { main, onActivate } = setup()
     main.dataset.panning = "drag"

@@ -7,19 +7,18 @@ import { MemoriesPlace } from "@/features/memories/ui/memories-place"
 import { PROJECT } from "@/features/projects/project-fixture"
 import { CaseStudy } from "@/features/reader/case-study"
 import { documentOf } from "@/features/reader/document-of"
-import { BAR_LEFT, BAR_RIGHT, BAR_TOP } from "@/shared/lib/top-bar"
+import { BAR_BOTTOM, BAR_LEFT, BAR_RIGHT, BAR_TOP } from "@/shared/lib/top-bar"
 import { BackButton } from "./back-button"
-import { ReplayIntroButton } from "./replay-intro-button"
+import { StoryLink } from "./story-link"
 
 // The page draws under the notch and the home indicator (viewport-fit=cover), so anything pinned to an edge has to
 // keep clear of the device insets. jsdom has no insets; what can be asserted is that each pinned control is placed
 // with env(safe-area-inset-*) on the edge it sits against, or with the top bar's edge (whose tokens carry the insets,
 // see top-bar.test.ts).
-const BAR_EDGE = { top: BAR_TOP, left: BAR_LEFT, right: BAR_RIGHT } as const
+const BAR_EDGE = { top: BAR_TOP, left: BAR_LEFT, right: BAR_RIGHT, bottom: BAR_BOTTOM } as const
 const hasInset = (el: Element | null, edge: "top" | "bottom" | "left" | "right") =>
   !!el &&
-  (el.className.includes(`env(safe-area-inset-${edge})`) ||
-    (edge !== "bottom" && el.className.split(/\s+/).includes(BAR_EDGE[edge])))
+  (el.className.includes(`env(safe-area-inset-${edge})`) || el.className.split(/\s+/).includes(BAR_EDGE[edge]))
 const classesOf = (el: Element | null) => new Set(el?.className.split(/\s+/).filter(Boolean))
 /** The space's slot for its action: the top bar's right end. */
 const slotOf = (control: Element) => control.closest("[data-hud]")
@@ -60,9 +59,17 @@ describe("safe areas", () => {
     expect(hasInset(box, "left")).toBe(true)
   })
 
-  it("keeps Ver intro above the home indicator", () => {
-    render(<ReplayIntroButton onClick={() => {}} />)
-    expect(hasInset(screen.getByRole("button").parentElement, "bottom")).toBe(true)
+  it("keeps the way from the work to the story above the home indicator, a control like the rest of the bar", () => {
+    render(
+      <>
+        <BackButton label="Universo" hint="Volver" onClick={() => {}} />
+        <StoryLink />
+      </>,
+    )
+    const link = screen.getByRole("link", { name: "Mi historia" })
+    expect(hasInset(link.parentElement, "bottom")).toBe(true)
+    expect(hasInset(link.parentElement, "left")).toBe(true)
+    expect(classesOf(link)).toEqual(classesOf(screen.getByRole("button")))
   })
 
   it("keeps a facet's title above the home indicator and its list below the status bar", () => {
