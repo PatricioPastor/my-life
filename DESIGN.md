@@ -77,6 +77,29 @@ The sky is a little larger than the screen, and the visitor can move it: by drag
 - No arrows, minimap or marks. One hint, once. What is hidden in the empty ends (`src/features/sky/world.ts`) is never announced.
 - It holds still during a zoom, inside a place and under a dialog. The work galaxy does not move.
 
+## Controls over the sky
+
+- The sky has no loose texts in its corners. What is not a star belongs to one place: the ship, or one line.
+- Controls that are seen together share one typeface, one size, one margin and one baseline. Never mix Spectral and Silkscreen in the same row.
+- Every edge uses the same margin: 48 px, 24 px on a phone, measured to the text and not to the button's padding.
+- Show at rest only what is needed at rest. Session, intro and other occasional actions wait until they are asked for.
+- Say something once. The visitor's name appears in one place.
+- A label names the action: "Ver intro", "Cerrar sesión". The one that starts something new carries `--signal`.
+
+## The ship
+
+The ship is the visitor inside the sky. It is a way to explore, never the only way: every star, portal and action also works with a click, a tap and the keyboard.
+
+- It is made of characters that follow its shape. When it turns, each stroke picks the glyph of its new direction; it is never a rotated picture.
+- White hull, ember engine, one yellow light. The trail is embers that die out in under a second.
+- It is flown only after taking the controls, and `Esc` gives them back. Until then the pointer, the arrow keys and touch do what they always do.
+- Flying close to a star wakes it up; staying on it goes in. Passing over never does.
+- It goes along: the ship that enters a place keeps flying there, and leaves through a portal drawn in that place.
+- Left alone, it drifts to the calmest free spot and stays small. It never covers or crosses a star, a title, a text or a control, and it moves away when one arrives.
+- While someone reads or writes, it does not move on its own.
+- With less motion it appears where it belongs, without drifting or trail.
+- It costs nothing when still, and it is the first thing to simplify when a device is slow.
+
 ## Panels and pointer
 
 - A panel is the void color with a faint border. What is behind it stays faintly visible.

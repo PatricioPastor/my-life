@@ -1,0 +1,28 @@
+{
+  "title": "La nave",
+  "brief": "Una nave ASCII que se pilotea, entra en estrellas y portales, y reemplaza los textos sueltos de las esquinas",
+  "feature": "odd/tasks/ship.md",
+  "artboards": [
+    {
+      "file": "01-la-nave-es-el-menu.html",
+      "title": "La nave es el menú",
+      "tradeoff": "Desaparecen las cuatro esquinas. Tocas la nave y a su alrededor aparecen \"Pilotar\", \"Ver intro\" y tu sesión. Es la más limpia y la más propia; alguien nuevo tiene que descubrir que la nave se toca, así que se avisa una vez.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-tablero.html",
+      "title": "Tablero",
+      "tradeoff": "Las cuatro esquinas pasan a una sola línea abajo, con la misma letra y el mismo margen: quién eres a la izquierda, las acciones a la derecha y la nave estacionada en el medio. Es la más clara para alguien nuevo; deja algo fijo en pantalla.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-estela.html",
+      "title": "Estela",
+      "tradeoff": "La nave arrastra tu nombre como el cartel de una avioneta, y al tocarla se abren las opciones. Es la más divertida y la que más se nota; siempre hay algo moviéndose en el cielo, aunque lejos de lo importante.",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}
