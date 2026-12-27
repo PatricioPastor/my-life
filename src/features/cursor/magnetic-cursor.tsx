@@ -40,8 +40,9 @@ const MIN_FRAME = 28
 const STABLE_FRAMES = 30
 const FIELD = "input,textarea,select,[contenteditable='true']"
 // What a modal leaves behind it: a dialog hides (aria-hidden) or disables (inert) everything outside itself,
-// and a target there must not catch the cursor or name itself over the dialog.
-const COVERED = "[inert],[aria-hidden='true']"
+// and a target there must not catch the cursor or name itself over the dialog. The sky marks a star that went under a
+// control with `data-covered`.
+const COVERED = "[inert],[aria-hidden='true'],[data-covered]"
 
 function subscribeFine(notify: () => void) {
   const mq = typeof window.matchMedia === "function" ? window.matchMedia(FINE_POINTER) : null
@@ -118,6 +119,8 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
         if ((el as HTMLButtonElement).disabled || el.closest(COVERED)) continue
         const r = el.getBoundingClientRect()
         if (r.width === 0 || r.height === 0) continue
+        // Wholly out of the view (the sky moves): the reticle must not leave the screen after it.
+        if (r.right <= 0 || r.bottom <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) continue
         let id = ids.get(el)
         if (!id) {
           id = String(nextId++)
@@ -142,6 +145,9 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
       stableFrames = sig === signature ? stableFrames + 1 : 0
       signature = sig
     }
+
+    // While a hand drags the sky the reticle is that hand: it catches nothing, and the release is not a click.
+    const dragging = () => stage.dataset.panning === "drag"
 
     const setShown = (on: boolean) => {
       if (on === shown) return
@@ -175,7 +181,7 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
 
       const p = pointer
       const active = p && !overField
-      const res = active ? resolveMagnet(p, targets, capturedId) : null
+      const res = active && !dragging() ? resolveMagnet(p, targets, capturedId) : null
       const item = res?.captured ? (items.find((i) => i.target.id === res.target?.id) ?? null) : null
       if ((item?.target.id ?? null) !== capturedId) capture(item)
       setShown(!!active)
@@ -278,6 +284,7 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
     }
     // What you see is what you click: the pull can leave the real pointer just outside the target.
     const onClick = (e: MouseEvent) => {
+      if (dragging()) return
       const item = forwardTo(e.target as Node | null, e.detail)
       if (!item) return
       e.preventDefault()
@@ -299,7 +306,7 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
     const mo = new MutationObserver((records) => {
       if (records.some((r) => !root.contains(r.target))) wake()
     })
-    mo.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-magnetic", "disabled", "aria-hidden", "inert"] })
+    mo.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-magnetic", "disabled", "aria-hidden", "inert", "data-panning"] })
 
     return () => {
       alive = false

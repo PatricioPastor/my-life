@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import {
   contentFacetOf,
   FACETS,
@@ -13,6 +13,7 @@ import {
   publishedEntries,
   WORK_FACETS,
   type FacetEntry,
+  type StarLayer,
 } from "@/features/facets"
 import { SignInPanel, signOut, type SignInSource, type Visitor } from "@/features/auth"
 import type { ContentFacet, PublishedSummary } from "@/features/content/entry"
@@ -23,13 +24,14 @@ import { useReducedMotion } from "@/features/onboarding/reader/use-reduced-motio
 import { ORB_CURSOR_ID, ORB_PORTAL, Orb } from "@/features/orb"
 import { AsciiTunnel } from "@/features/portal/ascii-tunnel"
 import type { Project } from "@/features/projects"
-import { HalftoneSky, resolveSkyParams, type HalftoneSkyHandle, type SkyPresetName } from "@/features/sky"
+import { HalftoneSky, onScreen, resolveSkyParams, type HalftoneSkyHandle, type Offset, type SkyPresetName } from "@/features/sky"
 import { track } from "@/shared/analytics"
 import { AccessNotice } from "./access-notice"
 import { AccountControl } from "./account-control"
 import { BackButton } from "./back-button"
 import { createContentStore, entryKey, type EntryRef, type Reader } from "./content-store"
 import { EntryLayer, preloadReader } from "./entry-layer"
+import { ExploreHint, hintBox } from "./explore-hint"
 import { OwnerLink } from "./owner-link"
 import { ReplayIntroButton } from "./replay-intro-button"
 import { StoryLink } from "./story-link"
@@ -53,9 +55,10 @@ import {
   ORB_RETURN_REDUCED_MS,
   ORB_WARP_MS,
 } from "./portal-timing"
-import { skyKeepOut, tagKeepOut } from "./sky-keep-out"
+import { accountWidth, controlBoxes, skyKeepOut, tagKeepOut } from "./sky-keep-out"
 import { starCopy } from "./star-copy"
 import { themeVars } from "./theme"
+import { useSkyPan } from "./use-sky-pan"
 
 const FACET_IDS = FACETS.map((f) => f.id)
 
@@ -63,6 +66,7 @@ const SHADOW = "[text-shadow:0_1px_10px_rgba(0,0,0,0.9)]"
 
 const ANONYMOUS: Visitor = { status: "anonymous" }
 const NOTHING_PUBLISHED = {}
+const REST: Offset = { x: 0, y: 0 }
 
 /** Whose content it is: only an approved account is anybody. Undefined while the session is unknown. */
 const readerOf = (visitor: Visitor): Reader =>
@@ -91,6 +95,8 @@ interface JourneyProps {
   openEntry?: EntryRef
   /** Story only: the visitor went through the portal; the sky eases out of its zoom and comes alive. */
   crossed?: boolean
+  /** Story only: nothing covers the sky from outside (the portal, the intro), so the visitor may move it around. */
+  explorable?: boolean
   /**
    * Called once, when the journey is mounted and its sky has something to show (a first frame, or its fallback): the page
    * waits for it before letting the portal go.
@@ -111,6 +117,7 @@ export function Journey({
   openProject,
   openEntry,
   crossed = false,
+  explorable = true,
   onReady,
   visitor = ANONYMOUS,
   refreshVisitor,
@@ -139,7 +146,9 @@ export function Journey({
   const [skyFailed, setSkyFailed] = useState(false)
   const portalExit = useRef<ReturnType<typeof setTimeout>>(undefined)
   const skyRef = useRef<HalftoneSkyHandle>(null)
-  const layerRef = useRef<HTMLDivElement>(null)
+  const zoomRef = useRef<HTMLDivElement>(null)
+  const starsRef = useRef<StarLayer>(null)
+  const orbLayerRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLElement>(null)
   const [stage, setStage] = useState<HTMLElement | null>(null)
   const [cursorTarget, setCursorTarget] = useState<CursorTarget | null>(null)
@@ -149,7 +158,11 @@ export function Journey({
     () => (params.planet ? { x: params.planetX, y: params.planetY, radius: params.planetRadius } : undefined),
     [params],
   )
-  const keepOut = useCallback((width: number, height: number) => skyKeepOut(width, height, planet), [planet])
+  const keepOut = useCallback(
+    (width: number, height: number, pan?: Offset) =>
+      skyKeepOut(width, height, planet, pan, (id) => starsRef.current?.turned(id) ?? false),
+    [planet],
+  )
   const { screen } = journey
   // The stars never change with what they hold: the sky and their names are drawn once.
   const facets = work ? WORK_FACETS : FACETS
@@ -206,21 +219,71 @@ export function Journey({
     setCursorTarget(target)
   }, [])
 
-  // Stable, so the sky's render loop never re-subscribes; it moves the label layer without React state.
-  const onLayerShift = useCallback((x: number, y: number) => {
-    const layer = layerRef.current
+  // The sky is somewhat larger than the screen, and the visitor may move it: with a hand, the trackpad or the arrows.
+  const canExplore = !work
+  const exploring = canExplore && explorable && screen === "sky" && panel === null
+  const [explored, setExplored] = useState(false)
+  // Told by every event of a gesture, some before the last one has rendered.
+  const measured = useRef(false)
+  const pan = useSkyPan({
+    explorable: canExplore,
+    open: exploring,
+    reduced,
+    stageRef,
+    zoomRef,
+    sky: skyRef,
+    onExplore: () => {
+      if (measured.current) return
+      measured.current = true
+      setExplored(true)
+      track("sky_explored")
+    },
+  })
+  const hintShown = useRef(false)
+  const onHintShown = useCallback((shown: boolean) => {
+    hintShown.current = shown
+  }, [])
+
+  // Stable, so the sky's render loop never re-subscribes; it moves what hangs in the sky without React state, on the
+  // same frame and by the same whole pixels as the picture.
+  const drawnPan = useRef(REST)
+  const placeLayers = useCallback(() => {
+    const moved = drawnPan.current
+    starsRef.current?.place(parallaxRef.current.state, canExplore ? moved : undefined, pan.size())
+    const orbLayer = orbLayerRef.current
+    const transform = moved.x === 0 && moved.y === 0 ? "" : `translate(${moved.x}px, ${moved.y}px)`
+    if (orbLayer && orbLayer.style.transform !== transform) orbLayer.style.transform = transform
+  }, [pan, canExplore])
+  const onLayerShift = useCallback((x: number, y: number, moved: Offset) => {
     const p = parallaxRef.current
     const now = performance.now()
     const dt = p.at === 0 ? 0 : Math.min((now - p.at) / 1000, 0.1)
     p.at = now
     p.state = stepParallax(p.state, { x, y }, capturedRef.current, dt)
-    if (layer) layer.style.transform = `translate(${p.state.x}px, ${p.state.y}px)`
-  }, [])
+    drawnPan.current = moved
+    placeLayers()
+  }, [placeLayers])
+  // Back on the sky the stars are new elements: they start where the sky already is, not where it rests.
+  useLayoutEffect(() => {
+    if (canExplore && screen === "sky") placeLayers()
+  }, [canExplore, screen, placeLayers])
 
   // Where the facets and their names are right now, for the memory star's tag to stay off them.
   const starTagKeepOut = useCallback(
-    (width: number, height: number) => tagKeepOut(width, height, parallaxRef.current.state, planet),
-    [planet],
+    (width: number, height: number) => {
+      const { state } = parallaxRef.current
+      const at = pan.offset()
+      const boxes = tagKeepOut(width, height, { x: state.x + at.x, y: state.y + at.y }, planet, at, (id) => starsRef.current?.turned(id) ?? false)
+      if (hintShown.current) boxes.push(hintBox(width, height))
+      return boxes
+    },
+    [planet, pan],
+  )
+  const account = accountWidth(visitor)
+  const controls = useCallback((width: number, height: number) => controlBoxes(width, height, account), [account])
+  const orbView = useMemo(
+    () => (canExplore ? { offset: pan.offset, subscribe: pan.subscribe, controls, onReach: pan.reveal } : undefined),
+    [canExplore, pan, controls],
   )
 
   // A deep link lands on a case study without the two clicks that report one, so it reports them itself, the same way,
@@ -288,7 +351,7 @@ export function Journey({
     if (screenRef.current !== "sky") return
     track("memory_orb_opened")
     skyRef.current?.pulse(at.x, at.y)
-    dispatch({ type: "orbOpened", ...at })
+    dispatch({ type: "orbOpened", ...onScreen(at, pan.offset(), pan.size()) })
   }
 
   // What the star does for a visitor whose session is known: in, the panel, or why it stays closed.
@@ -373,6 +436,8 @@ export function Journey({
       style={themeVars(params)}
     >
       <div
+        ref={zoomRef}
+        data-explorable={exploring || undefined}
         className="sky absolute inset-0"
         style={{ transform: `scale(${zoomFor(screen)})`, transformOrigin: `${origin.x}% ${origin.y}%` }}
       >
@@ -382,6 +447,7 @@ export function Journey({
           anchors={anchors}
           hidden={skyPausedFor(screen)}
           allowSparkles={screen === "sky"}
+          pan={canExplore ? pan.offset : undefined}
           onLayerShift={onLayerShift}
           onUnavailable={() => setSkyFailed(true)}
           onReady={onReady}
@@ -391,11 +457,13 @@ export function Journey({
               facets={facets}
               hovered={journey.hoveredFacet}
               sky={skyRef}
-              layerRef={layerRef}
+              layerRef={starsRef}
+              covers={controls}
+              onReach={pan.reveal}
               onHover={(id) => dispatch({ type: "hover", facetId: id })}
               onOpen={(f) => {
                 track("facet_opened", { facet: f.id })
-                dispatch({ type: "facetOpened", facetId: f.id })
+                dispatch({ type: "facetOpened", facetId: f.id, at: onScreen(f, pan.offset(), pan.size()) })
               }}
             />
           )}
@@ -408,6 +476,8 @@ export function Journey({
               sky={skyRef}
               keepOut={keepOut}
               tagKeepOut={starTagKeepOut}
+              view={orbView}
+              layerRef={orbLayerRef}
               fallbackGlow={skyFailed}
               onSummon={() => track("memory_orb_summoned")}
               label={star.label}
@@ -528,6 +598,7 @@ export function Journey({
       {!work && screen === "sky" && (
         <AccountControl visitor={visitor} onSignIn={() => openPanel("sky")} onSignOut={onSignOut} signOutFailed={signOutFailed} />
       )}
+      {exploring && !notice && <ExploreHint explored={explored} onShown={onHintShown} />}
       {!work && screen === "sky" && notice && (
         <AccessNotice reason={notice.reason} username={notice.username} onClose={() => setNotice(null)} />
       )}

@@ -12,7 +12,7 @@ export type Screen = "portal" | "sky" | "place" | "entry" | "orbWarp" | "memorie
  */
 export type JourneyMode = "story" | "work"
 
-/** A point of the sky in 0..1 stage fractions, y up (the same space as the facet stars). */
+/** A point in 0..1 stage fractions, y up (the same space as the facet stars): of the sky, or of the screen it is on. */
 export interface SkyPoint {
   x: number
   y: number
@@ -23,6 +23,8 @@ export interface JourneyState {
   facetId: string | undefined
   /** Where the memory orb was when it was opened; the sky dives toward it, like toward a facet star. */
   orbOrigin: SkyPoint | undefined
+  /** Where the star opened last was on the screen, in a sky that had been moved. Undefined: where it rests. */
+  facetOrigin?: SkyPoint
   /**
    * The entries being read: the one opened from its star's place, then each one a link inside led to. The last is on
    * screen, and going back uncovers the one before, exactly where it was left. Empty outside `entry`.
@@ -33,7 +35,8 @@ export interface JourneyState {
 
 export type JourneyEvent =
   | { type: "portalCrossed" }
-  | { type: "facetOpened"; facetId: string }
+  /** `at`: where its star was on the screen, when that is not where it rests. */
+  | { type: "facetOpened"; facetId: string; at?: SkyPoint }
   | { type: "entryOpened"; entry: EntryRef }
   | { type: "linkFollowed"; entry: EntryRef }
   | ({ type: "orbOpened" } & SkyPoint)
@@ -65,7 +68,7 @@ export function journeyReducer(state: JourneyState, event: JourneyEvent): Journe
       return state.screen === "portal" ? { ...state, screen: "sky" } : state
     case "facetOpened":
       return state.screen === "sky"
-        ? { ...state, screen: "place", facetId: event.facetId, orbOrigin: undefined, hoveredFacet: null }
+        ? { ...state, screen: "place", facetId: event.facetId, orbOrigin: undefined, facetOrigin: event.at, hoveredFacet: null }
         : state
     case "orbOpened":
       return state.screen === "sky"
@@ -110,18 +113,23 @@ export const skyPausedFor = (screen: Screen): boolean => screen === "portal" || 
 export const zoomFor = (screen: Screen): number => ZOOM[screen]
 export const veilFor = (screen: Screen): number => VEIL[screen]
 
-/** Zoom origin in %: the sky's centre until a star is chosen, then that star (y flipped to CSS). */
+const clampPercent = (v: number) => Math.min(Math.max(Number(v.toFixed(2)), 0), 100)
+
+/**
+ * Zoom origin in %: the sky's centre until a star is chosen, then that star (y flipped to CSS). A star the keyboard opened
+ * from out of the view is taken at the edge: growing about a point off the screen would pull the sky away from it.
+ */
 export function originFor(facet: { x: number; y: number } | undefined): { x: number; y: number } {
   if (!facet) return { x: 50, y: 50 }
-  return { x: Number((facet.x * 100).toFixed(2)), y: Number(((1 - facet.y) * 100).toFixed(2)) }
+  return { x: clampPercent(facet.x * 100), y: clampPercent((1 - facet.y) * 100) }
 }
 
 /** Where the sky dives: toward the orb after its portal (and back out of it), otherwise toward the facet last opened. */
 export function journeyOriginFor(
-  state: Pick<JourneyState, "orbOrigin">,
+  state: Pick<JourneyState, "orbOrigin" | "facetOrigin">,
   facet: { x: number; y: number } | undefined,
 ): { x: number; y: number } {
-  return originFor(state.orbOrigin ?? facet)
+  return originFor(state.orbOrigin ?? state.facetOrigin ?? facet)
 }
 
 /** Which sky anchor to spotlight: the star the cursor captured, else the hovered or keyboard-focused one; -1 for none. */

@@ -13,3 +13,11 @@ describe(".clip-overflow", () => {
     expect(clip).toBeGreaterThan(hidden)
   })
 })
+
+describe("the sky under a finger", () => {
+  it("takes one finger's drag from the browser while it can be moved, and leaves it the pinch", () => {
+    const rule = /\.sky\[data-explorable\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? ""
+    expect(rule).toContain("touch-action: pinch-zoom")
+    expect(rule).toContain("user-select: none")
+  })
+})

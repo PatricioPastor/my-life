@@ -36,6 +36,8 @@ export interface EventProps {
   memory_audio_recorded: Record<never, never>
   memory_shared: Record<never, never>
   shared_memory_opened: Record<never, never>
+  /** The visitor moved the sky for the first time on this page: never where or how. */
+  sky_explored: Record<never, never>
   facet_opened: { facet: FacetId }
   entry_opened: { facet: FacetId; index: number }
 }
@@ -67,6 +69,7 @@ const ALLOWED: Record<EventName, Record<string, Accepts>> = {
   memory_audio_recorded: {},
   memory_shared: {},
   shared_memory_opened: {},
+  sky_explored: {},
   facet_opened: { facet: isFacet },
   entry_opened: { facet: isFacet, index: isIndex },
 }

@@ -451,3 +451,87 @@ describe("Orb locked", () => {
     expect(sky.current.pulse).not.toHaveBeenCalled()
   })
 })
+
+describe("Orb in a sky that moves", () => {
+  const button = () => screen.getByRole("button", { name: "Agregar recuerdo" })
+  const mover = () => button().parentElement as HTMLElement
+  const last = (orb: ReturnType<typeof setup>["orb"]) => orb.mock.calls.at(-1)![0]
+  function setupView(offset = { x: 0, y: 0 }) {
+    const listeners = new Set<() => void>()
+    const state = { offset }
+    const onReach = vi.fn()
+    const controls = vi.fn((): Rect[] => [{ left: 0, top: 0, right: 240, bottom: 96 }])
+    const view = {
+      offset: () => state.offset,
+      controls,
+      subscribe: (l: () => void) => (listeners.add(l), () => listeners.delete(l)),
+      onReach,
+    }
+    const move = (next: { x: number; y: number }) => {
+      state.offset = next
+      act(() => listeners.forEach((l) => l()))
+    }
+    return { ...setup({ view, tagKeepOut: () => [] }), onReach, move }
+  }
+
+  it("belongs to the sky: it is painted, and opened, by its place in it, wherever the view is", async () => {
+    const still = setupView()
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    const { x, y } = last(still.orb)
+    cleanup()
+    const moved = setupView({ x: 150, y: -60 })
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(Math.abs(last(moved.orb).x - x)).toBeLessThan(2)
+    expect(Math.abs(last(moved.orb).y - y)).toBeLessThan(2)
+    fireEvent.click(button())
+    expect(moved.onOpen.mock.calls[0]![0].x).toBeCloseTo(last(moved.orb).x / 1024, 2)
+  })
+
+  it("steps back under a control: no light, no name and nothing to press, but still there for the keyboard", async () => {
+    const { orb, move } = setupView()
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(mover().dataset.covered).toBeUndefined()
+    const { x, y } = last(orb)
+    move({ x: 100 - x, y: 40 - y })
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(last(orb)).toBeNull()
+    expect(mover().dataset.covered).toBe("true")
+    expect(mover().dataset.side).toBe("none")
+    expect(button().tabIndex).toBe(0)
+    move({ x: 0, y: 0 })
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(last(orb).energy).toBeGreaterThan(0.5)
+    expect(mover().dataset.covered).toBeUndefined()
+  })
+
+  it("takes its label with it when it leaves the view", async () => {
+    const { orb, move } = setupView()
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(mover().dataset.side).not.toBe("none")
+    move({ x: -last(orb).x - 5, y: 0 })
+    await act(() => vi.advanceTimersByTimeAsync(50))
+    expect(mover().dataset.side).toBe("none")
+  })
+
+  it("asks to be brought into the view when the keyboard reaches it, not when it is clicked", async () => {
+    const { onReach, orb } = setupView({ x: -900, y: 0 })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    const star = button()
+    const matches = vi.spyOn(star, "matches").mockReturnValue(false)
+    fireEvent.focus(star)
+    expect(onReach).not.toHaveBeenCalled()
+    matches.mockReturnValue(true)
+    fireEvent.focus(star)
+    expect(onReach).toHaveBeenCalledTimes(1)
+    expect(onReach.mock.calls[0]![0].x).toBeCloseTo(last(orb).x / 1024, 2)
+  })
+
+  it("under reduced motion lets its label follow each move at once, not at its next slow tick", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), addEventListener() {}, removeEventListener() {} }))
+    const { orb, move } = setupView()
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(mover().dataset.side).not.toBe("none")
+    move({ x: -last(orb).x - 5, y: 0 })
+    expect(mover().dataset.side).toBe("none")
+  })
+})

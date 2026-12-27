@@ -2,8 +2,9 @@
 const MIN_DENSITY = 2 / 3
 
 /**
- * How many texels the gas needs: one per cell of the grid, plus a spare row and column for rounding. The grid is fixed
- * to the canvas (the parallax moves the gas inside it, and the zoom scales the whole canvas), so no other margin is needed.
+ * How many texels the gas needs: one per cell of the grid, plus a spare row and column, which is what a pan that stops in
+ * the middle of a cell uses up. The grid belongs to the sky: a pan moves it whole, dots and all, and the texture holds the
+ * cells that are on the screen, from `firstCell` on. (The parallax moves the gas inside it, and the zoom scales the canvas.)
  */
 export function cellGrid(cssW: number, cssH: number, pixel: number): { cols: number; rows: number } {
   const px = Math.max(pixel, 1)
@@ -20,3 +21,24 @@ export function bufferDensity(dpr: number, pixel: number, scale: number): number
   const perCell = Math.max(Math.round(px * dpr * scale), Math.ceil(px * MIN_DENSITY))
   return Math.min(perCell / px, dpr)
 }
+
+/** At most this many buffer pixels per step: 3 CSS px on the lowest quality, fine enough to follow a hand. */
+const MAX_STEP = 3
+
+/**
+ * The step (CSS px) a pan moves by: whole buffer pixels, or every dot of the halftone would change shape on the way. Where
+ * the canvas is scaled up it is the fewest that are also whole pixels of the screen, for the same reason.
+ */
+export function panStep(density: number, dpr: number): number {
+  for (let n = 1; n <= MAX_STEP; n++) {
+    const onScreen = (n / density) * dpr
+    if (Math.abs(onScreen - Math.round(onScreen)) < 0.01) return n / density
+  }
+  return 1 / density
+}
+
+export const snapPan = (px: number, step: number): number => Math.round(px / step) * step + 0
+
+/** The cell under the first buffer pixel of an axis once the picture has moved `pan` CSS px along it. */
+export const firstCell = (pan: number, pixel: number, density: number): number =>
+  Math.floor((0.5 / density - pan) / Math.max(pixel, 1))

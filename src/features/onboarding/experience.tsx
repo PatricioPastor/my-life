@@ -86,6 +86,7 @@ export function Experience({ story, published, projects }: ExperienceProps) {
         published={published}
         projects={projects}
         crossed={crossing === "open"}
+        explorable={portalGone && !introOn}
         onReady={() => setJourneyReady(true)}
         visitor={visitor}
         refreshVisitor={refresh}

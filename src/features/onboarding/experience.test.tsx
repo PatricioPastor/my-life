@@ -203,6 +203,25 @@ describe("Experience entry", () => {
   })
 })
 
+describe("Experience and moving the sky", () => {
+  it("lets the sky be moved only once the portal has gone, and not while the intro plays over it", async () => {
+    render(<Experience story={STORY} published={PUBLISHED} projects={PROJECTS} />)
+    await advance(0)
+    expect(journey.props?.explorable).toBe(false)
+    fireEvent.click(incognito())
+    await advance(CROSS_WARP_MS)
+    expect(journey.props?.explorable).toBe(false)
+    await advance(CROSS_FADE_MS)
+    expect(journey.props?.explorable).toBe(true)
+    fireEvent.click(screen.getByRole("button", { name: "Ver intro" }))
+    await advance(0)
+    expect(journey.props?.explorable).toBe(false)
+    fireEvent.click(screen.getByRole("button", { name: "Saltar" }))
+    await advance(1000)
+    expect(journey.props?.explorable).toBe(true)
+  })
+})
+
 describe("Experience intro", () => {
   it("with ?intro plays the phrases first, skippable from the first moment, then shows the portal", async () => {
     window.history.replaceState(null, "", "/?intro")

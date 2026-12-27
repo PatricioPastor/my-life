@@ -270,3 +270,38 @@ describe("skyPausedFor", () => {
     expect(skyPausedFor(journeyReducer(s({ screen: "memories" }), { type: "back" }).screen)).toBe(false)
   })
 })
+
+describe("the zoom of a panned sky", () => {
+  const sky = s({ screen: "sky" })
+  const facet = { x: 0.75, y: 0.45 }
+
+  it("dives into a star where it was on the screen, and keeps that point until the way back is done", () => {
+    let state = journeyReducer(sky, { type: "facetOpened", facetId: "projects", at: { x: 0.65, y: 0.5 } })
+    expect(journeyOriginFor(state, facet)).toEqual({ x: 65, y: 50 })
+    state = journeyReducer(state, { type: "entryOpened", entry: UNO })
+    state = journeyReducer(journeyReducer(state, { type: "back" }), { type: "back" })
+    expect(state.screen).toBe("sky")
+    expect(journeyOriginFor(state, facet)).toEqual({ x: 65, y: 50 })
+  })
+
+  it("dives into the star's own place when it was opened from its address, or without a pan", () => {
+    expect(journeyOriginFor(journeyReducer(sky, { type: "facetOpened", facetId: "projects" }), facet)).toEqual({ x: 75, y: 55 })
+    const landed = initialJourneyStateFor("story", { facetId: "projects", entry: UNO })
+    expect(journeyOriginFor(landed, facet)).toEqual({ x: 75, y: 55 })
+  })
+
+  it("forgets the last star's point for the memory star's, and the other way round", () => {
+    let state = journeyReducer(sky, { type: "facetOpened", facetId: "projects", at: { x: 0.65, y: 0.5 } })
+    state = journeyReducer(state, { type: "back" })
+    state = journeyReducer(state, { type: "orbOpened", x: 0.2, y: 0.9 })
+    expect(journeyOriginFor(state, facet).x).toBe(20)
+    state = { ...state, screen: "sky" }
+    state = journeyReducer(state, { type: "facetOpened", facetId: "projects", at: { x: 0.65, y: 0.5 } })
+    expect(journeyOriginFor(state, facet).x).toBe(65)
+  })
+
+  it("never zooms about a point off the screen, which would open a gap at the edge", () => {
+    expect(originFor({ x: -0.08, y: 1.2 })).toEqual({ x: 0, y: 0 })
+    expect(originFor({ x: 1.1, y: -0.1 })).toEqual({ x: 100, y: 100 })
+  })
+})

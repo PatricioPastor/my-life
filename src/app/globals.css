@@ -341,6 +341,21 @@
   .sky {
     transition: transform 1150ms cubic-bezier(0.77, 0, 0.175, 1);
   }
+  /* While it can be moved, one finger moves the sky and two still zoom the page; dragging over a name selects nothing. */
+  .sky[data-explorable] {
+    touch-action: pinch-zoom;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .explore-hint {
+    animation: fade 640ms cubic-bezier(0.23, 1, 0.32, 1) both;
+    transition: opacity 240ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .explore-hint[data-leaving] {
+    animation: none;
+    opacity: 0;
+  }
   .veil {
     transition: opacity 800ms cubic-bezier(0.23, 1, 0.32, 1);
   }

@@ -3,12 +3,15 @@ import { describe, expect, it } from "vitest"
 import type { Visitor } from "@/features/auth"
 import { FACETS, type KeepOutRect } from "@/features/facets"
 import { labelSide, estimateLabelWidth } from "@/features/facets/label-side"
-import { createOrbMotion } from "@/features/orb/orb-motion"
+import { labelBox, labelTurned } from "@/features/facets/star-label"
+import { orbClear } from "@/features/orb/orb-cover"
+import { createOrbMotion, orbMetrics } from "@/features/orb/orb-motion"
 import { ORB_SEED } from "@/features/orb/orb"
 import { orbReach, orbTagLayout, tagCopies, type OrbTagLayout } from "@/features/orb/orb-tag"
 import { resolveSkyParams } from "@/features/sky"
 import { driftPos } from "@/features/sky/drift"
-import { skyKeepOut, tagKeepOut } from "./sky-keep-out"
+import { skyReach } from "@/features/sky/world"
+import { controlBoxes, skyKeepOut, tagKeepOut } from "./sky-keep-out"
 import { starCopy } from "./star-copy"
 
 /**
@@ -116,5 +119,58 @@ describe("the memory star's label along its path", () => {
     }
     expect(starCopy({ status: "anonymous" })).toMatchObject({ label: "Inicia sesión para ver los recuerdos", short: "Inicia sesión" })
     expect(starCopy({ status: "loading" })).toEqual(starCopy({ status: "anonymous" }))
+  })
+})
+
+/** The same, all over the sky: the orb belongs to it, so a pan carries it along, under the controls and out of the view. */
+describe.each([[360, 640], [390, 844], [1024, 768], [1440, 900]] as const)("the memory star in a panned sky at %i x %i", (width, height) => {
+  const size = { width, height }
+  const star = starCopy({ status: "anonymous" })
+  const copies = tagCopies(star.label, star.short, width)
+  const reach = skyReach(width, height)
+  const pans = [-1, -0.6, -0.25, 0, 0.25, 0.6, 1].flatMap((x) => [-1, -0.5, 0, 0.5, 1].map((y) => ({ x: x * reach.x, y: y * reach.y })))
+  const controls = controlBoxes(width, height)
+
+  it("never shows over a control, and never shows less than whole where it rests", () => {
+    const { clearance } = orbMetrics(width, height)
+    wander(width, height, ({ x, y, reach: out, t }) => {
+      if (Math.round(t * 10) % 7) return
+      const lens = out - 5
+      expect(orbClear({ x, y }, lens, clearance, controls)).toBe(1)
+      for (const pan of pans) {
+        const at = { x: x + pan.x, y: y + pan.y }
+        if (orbClear(at, lens, clearance, controls) === 0) continue
+        const near = controls.some((c) => Math.hypot(Math.max(c.left - at.x, 0, at.x - c.right), Math.max(c.top - at.y, 0, at.y - c.bottom)) < lens - 1e-6)
+        if (near) throw new Error(`over a control at ${at.x.toFixed(0)},${at.y.toFixed(0)}`)
+      }
+    })
+  })
+
+  it("keeps its label off the names where they are drawn, off the controls and off the edge, and lets it go with the star", () => {
+    const turned = (pan: Shift) => (id: string) => {
+      const f = FACETS.find((o) => o.id === id)!
+      return labelTurned({ restX: f.x * width, panX: pan.x, labelWidth: estimateLabelWidth(f.name), width, turned: false })
+    }
+    wander(width, height, ({ x, y, reach: out, t }) => {
+      if (Math.round(t * 10) % 11) return
+      const lean = idleShift(t)
+      for (const pan of pans) {
+        const shift = { x: pan.x + lean.x, y: pan.y + lean.y }
+        const at = { x: x + pan.x, y: y + pan.y }
+        const isTurned = turned(pan)
+        const tag = orbTagLayout({ ...at, reach: out, width, height, copies, keepOut: tagKeepOut(width, height, shift, planet, pan, isTurned) })
+        if (!tag) continue
+        const box = { left: at.x + tag.left, top: at.y + tag.top, right: at.x + tag.left + tag.width, bottom: at.y + tag.top + tag.height }
+        const where = `${at.x.toFixed(0)},${at.y.toFixed(0)}`
+        if (at.x < 0 || at.y < 0 || at.x > width || at.y > height) throw new Error(`its star is out of the view at ${where}`)
+        if (box.left < 0 || box.top < 0 || box.right > width || box.bottom > height) throw new Error(`cut at ${where}`)
+        if (controls.some((c) => overlap(box, c))) throw new Error(`on a control at ${where}`)
+        for (const f of FACETS) {
+          const home = labelSide(f.x * width, estimateLabelWidth(f.name), width)
+          const side = isTurned(f.id) ? (home === "left" ? "right" : "left") : home
+          if (overlap(box, labelBox(f, side, shift, size))) throw new Error(`on ${f.id} at ${where}`)
+        }
+      }
+    })
   })
 })

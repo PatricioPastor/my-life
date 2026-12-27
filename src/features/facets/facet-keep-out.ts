@@ -1,5 +1,5 @@
 import type { Facet } from "./content"
-import { estimateLabelWidth, labelSide } from "./label-side"
+import { estimateLabelWidth, labelSide, type LabelSide } from "./label-side"
 
 /** A screen-space box in CSS px (y down). */
 export interface KeepOutRect {
@@ -18,13 +18,17 @@ const NARROW_SHIFT_PX = 8
 // Where the label starts, measured from the star (see label-side).
 const LABEL_OFFSET_PX = 44
 
-/** The box a facet star owns on screen: the star with its hit target and parallax, and the label beside it. */
-export function facetKeepOut(facet: Pick<Facet, "x" | "y" | "name">, width: number, height: number): KeepOutRect {
+/** The box a facet star owns where it rests: the star with its hit target and parallax, and the label beside it. */
+export function facetKeepOut(
+  facet: Pick<Facet, "x" | "y" | "name">,
+  width: number,
+  height: number,
+  side: LabelSide = labelSide(facet.x * width, estimateLabelWidth(facet.name), width),
+): KeepOutRect {
   const pad = HIT_HALF_PX + (width < NARROW_VIEWPORT_PX ? NARROW_SHIFT_PX : SHIFT_PX)
   const cx = facet.x * width
   const cy = (1 - facet.y) * height
   const labelWidth = estimateLabelWidth(facet.name)
-  const side = labelSide(cx, labelWidth, width)
   return {
     left: side === "right" ? cx - pad : cx - LABEL_OFFSET_PX - labelWidth,
     right: side === "right" ? cx + LABEL_OFFSET_PX + labelWidth : cx + pad,

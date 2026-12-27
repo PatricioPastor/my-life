@@ -276,3 +276,125 @@ describe("adapting to a slow device", () => {
     expect(fake.alive.sync ?? 0).toBe(0)
   })
 })
+
+describe("the pan", () => {
+  const RIGHT = { pointerId: 1, pointerType: "mouse", button: 0, bubbles: true }
+  const press = (stage: HTMLElement, type: string, x: number, y: number, over: PointerEventInit = {}) =>
+    stage.dispatchEvent(new PointerEvent(type, { ...RIGHT, clientX: x, clientY: y, ...over }))
+  /** The canvas fills a screen of 1200 x 600, at its corner. */
+  const placed = (canvas: HTMLCanvasElement) =>
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 1200, height: 600 } as DOMRect)
+  const sparks = () => fake.uniforms.uSparkCount![0]!
+  const spark = (i: number) => fake.uniforms.uSpark!.slice(i * 4, i * 4 + 2)
+
+  it("moves the picture under the same grid of texels: whole buffer pixels, no texel more, no draw more", () => {
+    let pan = { x: 0, y: 0 }
+    const { shift } = start({ getPan: () => pan })
+    vi.advanceTimersByTime(100)
+    expect(fake.uniforms.uPan).toEqual([0, 0])
+    expect(fake.uniforms.uCellFrom).toEqual([0, 0])
+    const [frames, textures] = [onScreen().length, fake.textures.length]
+    pan = { x: 100.4, y: -51.3 }
+    vi.advanceTimersByTime(16)
+    // y up in the shader, y down for the labels, which get the very same step.
+    expect(fake.uniforms.uPan).toEqual([100, 51])
+    expect(fake.uniforms.uCellFrom).toEqual([-17, -9])
+    expect(shift.mock.lastCall![2]).toEqual({ x: 100, y: -51 })
+    expect(onScreen()).toHaveLength(frames + 1)
+    expect(offScreen()).toHaveLength(frames + 1)
+    expect(fake.textures).toHaveLength(textures)
+  })
+
+  it("hangs a sparkle when a press ends as a tap, on the place of the sky that is there", () => {
+    const { stage, canvas } = start({ getPan: () => ({ x: 120, y: 60 }) })
+    placed(canvas)
+    vi.advanceTimersByTime(50)
+    const before = sparks()
+    press(stage, "pointerdown", 600, 300)
+    vi.advanceTimersByTime(20)
+    expect(sparks()).toBe(before)
+    press(stage, "pointerup", 602, 300)
+    vi.advanceTimersByTime(20)
+    expect(sparks()).toBe(before + 1)
+    // 602 px across and 300 up on the screen, less the pan (120 right, 60 down).
+    expect(spark(before).map(Math.round)).toEqual([482, 360])
+    expect(fake.uniforms.uRipple!.slice(0, 2).map(Math.round)).toEqual([482, 360])
+  })
+
+  it("hangs nothing when the press was a drag, even one that came back, or when it was cancelled", () => {
+    const { stage, canvas } = start({ getPan: () => ({ x: 0, y: 0 }) })
+    placed(canvas)
+    vi.advanceTimersByTime(50)
+    const before = sparks()
+    press(stage, "pointerdown", 600, 300)
+    press(stage, "pointermove", 640, 300)
+    press(stage, "pointermove", 600, 300)
+    press(stage, "pointerup", 600, 300)
+    press(stage, "pointerdown", 600, 300)
+    press(stage, "pointercancel", 600, 300)
+    press(stage, "pointerup", 600, 300)
+    vi.advanceTimersByTime(20)
+    expect(sparks()).toBe(before)
+  })
+
+  it("still hangs it on the press itself in a sky that does not pan", () => {
+    const { stage, canvas } = start()
+    placed(canvas)
+    vi.advanceTimersByTime(50)
+    const before = sparks()
+    press(stage, "pointerdown", 600, 300)
+    vi.advanceTimersByTime(20)
+    expect(sparks()).toBe(before + 1)
+  })
+
+  it("does not lean the sky under a finger, which would slide the stars away from it; the light still follows", () => {
+    const { stage, canvas } = start({ getPan: () => ({ x: 0, y: 0 }) })
+    placed(canvas)
+    vi.advanceTimersByTime(500)
+    const idle = fake.uniforms.uLook![0]!
+    press(stage, "pointermove", 1190, 300, { pointerType: "touch" })
+    vi.advanceTimersByTime(600)
+    expect(Math.abs(fake.uniforms.uLook![0]! - idle)).toBeLessThan(0.2)
+    expect(fake.uniforms.uPointer![0]).toBeGreaterThan(1000)
+    press(stage, "pointermove", 1190, 300)
+    vi.advanceTimersByTime(600)
+    expect(fake.uniforms.uLook![0]).toBeGreaterThan(0.8)
+  })
+
+  it("aims the light at a place of the sky, and keeps it there as the sky moves", () => {
+    let pan = { x: 0, y: 0 }
+    const { renderer } = start({ getPan: () => pan })
+    vi.advanceTimersByTime(50)
+    renderer!.aim(0.5, 0.5)
+    vi.advanceTimersByTime(1500)
+    expect(fake.uniforms.uPointer![0]).toBeCloseTo(600, 0)
+    pan = { x: -200, y: 0 }
+    vi.advanceTimersByTime(1500)
+    expect(fake.uniforms.uPointer![0]).toBeCloseTo(600, 0)
+  })
+
+  it("under reduced motion draws one frame for however many moves came before it, and none by itself", () => {
+    reduced = true
+    let pan = { x: 0, y: 0 }
+    const { renderer } = start({ getPan: () => pan })
+    vi.advanceTimersByTime(1000)
+    const before = onScreen().length
+    for (let i = 1; i <= 5; i++) {
+      pan = { x: i * 10, y: 0 }
+      renderer!.moved()
+    }
+    vi.advanceTimersByTime(1000)
+    expect(onScreen()).toHaveLength(before + 1)
+    expect(fake.uniforms.uPan).toEqual([50, 0])
+  })
+
+  it("with the loop running, being told it moved draws nothing more", () => {
+    const { renderer } = start({ getPan: () => ({ x: 0, y: 0 }) })
+    vi.advanceTimersByTime(100)
+    const before = onScreen().length
+    renderer!.moved()
+    renderer!.moved()
+    vi.advanceTimersByTime(160)
+    expect(onScreen().length - before).toBeLessThanOrEqual(10)
+  })
+})

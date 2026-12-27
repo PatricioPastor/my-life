@@ -4,6 +4,7 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNo
 import { createSkyRenderer, type SkyOrb, type SkyRenderer } from "./create-sky-renderer"
 import { resolveSkyParams, skyFallbackGradient, type SkyPresetName } from "./sky-params"
 import type { SparkleAnchor } from "./sparkles"
+import type { Offset } from "./world"
 
 export interface HalftoneSkyHandle {
   /** Move the lamp and send a shock ring through the gas (0..1, y up). */
@@ -14,6 +15,8 @@ export interface HalftoneSkyHandle {
   focus: (index: number | null) => void
   /** Hang the memory orb in the sky (CSS px, y down), or take it down with null. */
   orb: (glow: SkyOrb | null) => void
+  /** Say that `pan` gives another answer now. While the sky animates it reads it anyway, and this costs nothing. */
+  moved: () => void
 }
 
 export interface HalftoneSkyProps {
@@ -26,8 +29,13 @@ export interface HalftoneSkyProps {
   hidden?: boolean
   /** Whether a click on open sky hangs a sparkle. */
   allowSparkles?: boolean
-  /** Parallax offset in CSS px, for a label layer that should ride with the sparkles. */
-  onLayerShift?: (x: number, y: number) => void
+  /**
+   * How far the sky has been moved (CSS px, y down), read on every frame. Without it the sky never moves. Keep it given
+   * or not for the life of the sky.
+   */
+  pan?: () => Offset
+  /** Parallax offset in CSS px, for a label layer that should ride with the sparkles, and the pan as it was drawn. */
+  onLayerShift?: (x: number, y: number, pan: Offset) => void
   /** Called once if WebGL2 or the shader is unavailable and the sky falls back to its gradient. */
   onUnavailable?: () => void
   /** Called once when there is a sky to show: its first frame is drawn, or it fell back to the gradient. */
@@ -46,6 +54,7 @@ export function HalftoneSky({
   anchors = NO_ANCHORS,
   hidden = false,
   allowSparkles = true,
+  pan,
   onLayerShift,
   onUnavailable,
   onReady,
@@ -56,13 +65,14 @@ export function HalftoneSky({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const rendererRef = useRef<SkyRenderer | null>(null)
   const [failed, setFailed] = useState(false)
+  const failedRef = useRef(false)
 
   const params = useMemo(() => resolveSkyParams(preset, pixel === undefined ? {} : { pixel }), [preset, pixel])
 
   // The render loop reads the latest props through this ref, so a prop change never restarts WebGL.
-  const live = useRef({ params, anchors, hidden, allowSparkles, onLayerShift, onUnavailable, onReady })
+  const live = useRef({ params, anchors, hidden, allowSparkles, pan, onLayerShift, onUnavailable, onReady })
   useEffect(() => {
-    live.current = { params, anchors, hidden, allowSparkles, onLayerShift, onUnavailable, onReady }
+    live.current = { params, anchors, hidden, allowSparkles, pan, onLayerShift, onUnavailable, onReady }
   })
 
   useImperativeHandle(
@@ -72,6 +82,11 @@ export function HalftoneSky({
       aim: (x, y) => rendererRef.current?.aim(x, y),
       focus: (index) => rendererRef.current?.focus(index),
       orb: (glow) => rendererRef.current?.orb(glow),
+      moved: () => {
+        if (rendererRef.current && !failedRef.current) rendererRef.current.moved()
+        // Nobody draws the fallback, so what hangs over it is moved here.
+        else if (live.current.pan) live.current.onLayerShift?.(0, 0, live.current.pan())
+      },
     }),
     [],
   )
@@ -81,6 +96,7 @@ export function HalftoneSky({
     const stage = stageRef.current
     if (!canvas || !stage) return
     const fail = () => {
+      failedRef.current = true
       setFailed(true)
       live.current.onUnavailable?.()
       live.current.onReady?.()
@@ -90,7 +106,8 @@ export function HalftoneSky({
       getAnchors: () => live.current.anchors,
       isHidden: () => live.current.hidden,
       canDropSparkle: () => live.current.allowSparkles,
-      onLayerShift: (x, y) => live.current.onLayerShift?.(x, y),
+      getPan: live.current.pan && (() => live.current.pan?.() ?? { x: 0, y: 0 }),
+      onLayerShift: (x, y, moved) => live.current.onLayerShift?.(x, y, moved),
       onReady: () => live.current.onReady?.(),
       onFailed: fail,
     })
@@ -105,7 +122,7 @@ export function HalftoneSky({
   return (
     <div
       ref={stageRef}
-      className={className ?? "relative h-full w-full overflow-hidden"}
+      className={className ?? "relative h-full w-full clip-overflow"}
       style={{ background: params.voidColor, cursor: allowSparkles && !hidden ? "crosshair" : "default" }}
     >
       <canvas

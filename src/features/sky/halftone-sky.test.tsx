@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, render, screen } from "@testing-library/react"
+import { createRef } from "react"
 import { fakeGl } from "./fake-gl"
-import { HalftoneSky } from "./halftone-sky"
+import { HalftoneSky, type HalftoneSkyHandle } from "./halftone-sky"
 
 afterEach(() => {
   cleanup()
@@ -57,6 +58,23 @@ describe("HalftoneSky", () => {
     render(<HalftoneSky hidden onReady={onReady} />)
     await vi.waitFor(() => expect(screen.getByTestId("sky-fallback")).toBeTruthy())
     expect(onReady).toHaveBeenCalledTimes(1)
+  })
+
+  it("cannot be scrolled by the focus of a star that is out of the view: it clips instead of hiding", () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
+    const { container } = render(<HalftoneSky />)
+    expect((container.firstElementChild as HTMLElement).className).toContain("clip-overflow")
+    expect((container.firstElementChild as HTMLElement).className).not.toContain("overflow-hidden")
+  })
+
+  it("moves what hangs over it even without WebGL, each time it is told the sky moved", () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
+    const onLayerShift = vi.fn()
+    const sky = createRef<HalftoneSkyHandle>()
+    render(<HalftoneSky ref={sky} pan={() => ({ x: 30, y: -12 })} onLayerShift={onLayerShift} />)
+    expect(onLayerShift).not.toHaveBeenCalled()
+    sky.current!.moved()
+    expect(onLayerShift.mock.calls).toEqual([[0, 0, { x: 30, y: -12 }]])
   })
 
   it("renders its children inside the stage", () => {

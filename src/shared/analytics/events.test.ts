@@ -87,3 +87,10 @@ describe("sharing events", () => {
     expect(sanitizeProps(name, { token: "abc.def", id: "11111111-1111-4111-8111-111111111111", url: "https://x/m/abc", handle: "ana" })).toEqual({})
   })
 })
+
+describe("sky_explored", () => {
+  it("is recorded with no props: never where, how far or how", () => {
+    expect(EVENT_NAMES).toContain("sky_explored")
+    expect(sanitizeProps("sky_explored", { x: 120, y: -30, region: "far-left", pointerType: "touch", username: "ana" })).toEqual({})
+  })
+})

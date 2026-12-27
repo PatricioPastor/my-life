@@ -211,3 +211,23 @@ describe("the two-pass sky", () => {
     expect(cells).toMatch(/if \(dist > [\d.]+ \* halo\) continue;/)
   })
 })
+
+describe("the pan in the shaders", () => {
+  const cells = buildCellFragment()
+  const screen = buildScreenFragment()
+  const single = buildSkyFragment()
+
+  it("moves the whole picture as one: grid, gas, stars, sparkles and orb share one moved position", () => {
+    for (const src of [screen, single]) expect(src).toContain("vec2 css = gl_FragCoord.xy / uDpr - uPan;")
+    // Nothing after it goes back to the screen's own position but the vignette, which belongs to the screen.
+    const main = screen.slice(screen.indexOf("vec2 css ="))
+    expect(main.split("gl_FragCoord").length - 1).toBe(2)
+    expect(main).toContain("vec2 vu = gl_FragCoord.xy / uRes - 0.5;")
+  })
+
+  it("reads the cell the first pass drew for that place of the sky", () => {
+    expect(cells).toContain("cellLook(floor(gl_FragCoord.xy) + uCellFrom, uRes / uDpr)")
+    expect(screen).toContain("readCell(ivec2(cell - uCellFrom))")
+    expect(single).toContain("cellLook(cell, resCss)")
+  })
+})

@@ -34,6 +34,9 @@ uniform float uTime;
 uniform vec2 uPointer;
 uniform float uPointerOn;
 uniform vec2 uLook;
+// How far the sky was moved (CSS px, y up) and the first cell of its grid that shows. Positions are all the sky's own.
+uniform vec2 uPan;
+uniform vec2 uCellFrom;
 uniform int uSparkCount;
 uniform vec4 uSpark[16];
 uniform vec4 uSparkB[16];
@@ -278,14 +281,14 @@ float focusParticles(vec2 css, vec2 c, float T, float px){
 
 void main(){
   vec2 resCss = uRes / uDpr;
-  vec2 css = gl_FragCoord.xy / uDpr;
+  vec2 css = gl_FragCoord.xy / uDpr - uPan;
   float px = max(uPixel, 1.0);
   vec2 cell = floor(css / px);
   vec2 f = fract(css / px) - 0.5;
   float L = max(uLevels, 2.0);
   float dith = bayer4(cell);
 
-  CellLook look = ${source === "cells" ? "readCell(ivec2(cell))" : "cellLook(cell, resCss)"};
+  CellLook look = ${source === "cells" ? "readCell(ivec2(cell - uCellFrom))" : "cellLook(cell, resCss)"};
   float size = sqrt(min(look.level / L, 1.0));
   float radius = look.starKeep > 0.0 ? mix(uDotMin, uDotMax, size) : mix(0.2, 0.62, size);
   vec3 col = mix(look.bg, look.dots, step(length(f), radius));
@@ -463,7 +466,7 @@ export function buildCellFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM
   return `${declarations(slots)}out uvec4 frag;
 ${CELL_STRUCT}${CELL_LOOK}${WRITE_CELL}
 void main(){
-  frag = writeCell(cellLook(floor(gl_FragCoord.xy), uRes / uDpr));
+  frag = writeCell(cellLook(floor(gl_FragCoord.xy) + uCellFrom, uRes / uDpr));
 }`
 }
 

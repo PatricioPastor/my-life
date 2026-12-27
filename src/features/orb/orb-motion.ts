@@ -53,7 +53,7 @@ export function stepRate(rate: number, held: boolean, dt: number): number {
 }
 
 export interface OrbFrame {
-  /** Center in CSS px from the top-left of the sky. */
+  /** Center in CSS px from the top-left of the sky where it rests; a pan does not change it. */
   x: number
   y: number
   radius: number
@@ -74,6 +74,11 @@ export interface OrbFrame {
   summon: SummonPhase
 }
 
+export interface OrbView {
+  offset: Point
+  keepOut: readonly Rect[]
+}
+
 export type SummonPhase = "idle" | "flying" | "holding" | "returning" | "fading"
 
 export interface OrbMotion {
@@ -88,8 +93,10 @@ export interface OrbMotion {
       held: boolean
       active: boolean
       parked?: boolean
-      /** The cursor in CSS px from the top-left of the sky; null or missing before it has ever moved. */
+      /** The cursor in CSS px from the top-left of the screen; null or missing before it has ever moved. */
       pointer?: Point | null
+      /** How far the sky has been moved under the screen, and the boxes to float clear of where they are on it now. */
+      view?: OrbView | null
     },
   ) => OrbFrame
   /** Calls the orb to the cursor on the next step. Ignored while it is already on its way. */
@@ -127,17 +134,19 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
   let blend = { from: pos, v: 0, duration: RESUME_MIN_S }
   let fade = { stage: "out" as "out" | "in", t: 0, then: "hold" as "hold" | "idle", moving: false }
 
-  const landing = (pointer: Point | null | undefined): Point => {
+  // The cursor, the edges and the controls are the screen's, so the spot is found there and brought back to the sky.
+  const landing = (pointer: Point | null | undefined, view: OrbView): Point => {
     const m = orbMetrics(space.width, space.height)
-    return summonLanding({
+    const at = summonLanding({
       pointer: pointer ?? { x: space.width / 2, y: space.height / 2 },
       width: space.width,
       height: space.height,
-      keepOut: space.keepOut,
+      keepOut: view.keepOut,
       radius: baseRadius,
       clearance: m.clearance,
       margin: m.margin,
     })
+    return { x: at.x - view.offset.x, y: at.y - view.offset.y }
   }
 
   const fadeValue = () => {
@@ -195,7 +204,8 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
         if (fade.stage === "in") fadeOut("idle", false)
       }
     },
-    step(rawDt, { held, active, parked = false, pointer }) {
+    step(rawDt, { held, active, parked = false, pointer, view: moved }) {
+      const view = moved ?? { offset: { x: 0, y: 0 }, keepOut: space.keepOut }
       const dt = Math.min(Math.max(rawDt, 0), MAX_DT)
       const frozen = held || parked
       const summoned = phase === "flying" || phase === "holding" || phase === "fading"
@@ -215,7 +225,7 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
           // Already fading out toward a spot: the same fade carries on and reads the cursor when it gets there.
           if (!(phase === "fading" && fade.stage === "out" && fade.then === "hold")) fadeOut("hold", phase === "idle")
         } else if (phase !== "flying") {
-          const to = landing(pointer)
+          const to = landing(pointer, view)
           const from = phase === "idle" ? base : pos
           follow = { x: { x: to.x, v: 0 }, y: { x: to.y, v: 0 } }
           flight = { from, t: 0, duration: summonDuration(dist(from, to)) }
@@ -229,7 +239,7 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
           pos = base
           break
         case "flying": {
-          const to = landing(pointer)
+          const to = landing(pointer, view)
           follow = { x: stepFollow(follow.x, to.x, FOLLOW_OMEGA, dt), y: stepFollow(follow.y, to.y, FOLLOW_OMEGA, dt) }
           flight.t += dt
           const u = flight.t / flight.duration
@@ -273,7 +283,7 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
             if (fade.t >= FADE_OUT_S) {
               fade = { ...fade, stage: "in", t: 0 }
               if (fade.then === "hold") {
-                rest = landing(pointer)
+                rest = landing(pointer, view)
                 follow = { x: { x: rest.x, v: 0 }, y: { x: rest.y, v: 0 } }
                 pos = rest
               } else {
@@ -299,7 +309,9 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
       // A slow breath, so a held orb still reads as alive.
       const breath = 0.96 + 0.04 * Math.sin((2 * Math.PI * colorClock) / 7)
       // The lens may grow only as far as the room around the orb allows; it is continuous in position.
-      const scale = peekScale({ x: at.x, y: at.y, radius: baseRadius, ...space, reduced })
+      const { width, height } = space
+      const { offset, keepOut } = view
+      const scale = peekScale({ x: at.x + offset.x, y: at.y + offset.y, radius: baseRadius, width, height, keepOut, reduced })
       return {
         x: at.x,
         y: at.y,

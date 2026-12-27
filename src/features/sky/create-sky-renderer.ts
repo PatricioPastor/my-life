@@ -1,5 +1,6 @@
 import { hexToRgb } from "@/shared/lib/color"
-import { bufferDensity, cellGrid } from "./cell-grid"
+import { isTap } from "@/shared/lib/pan-physics"
+import { bufferDensity, cellGrid, firstCell, panStep, snapPan } from "./cell-grid"
 import { createCellTarget } from "./cell-target"
 import { sampleDrawCost } from "./draw-cost"
 import { driftPos } from "./drift"
@@ -10,6 +11,7 @@ import { QUALITY_LEVELS, UNCOVER_MS, frameDrawn, guessLevel, holdQuality, resize
 import { SKY_UNIFORM_SLOTS, buildCellFragment, buildScreenFragment, buildSkyFragment, uniformName } from "./shaders"
 import type { SkyParams } from "./sky-params"
 import { layoutSkySparkles, pickTint, pushSparkle, type Sparkle, type SparkleAnchor } from "./sparkles"
+import type { Offset } from "./world"
 
 export interface SkyRendererOptions {
   /** Read every frame, so param changes apply without restarting WebGL. */
@@ -20,8 +22,13 @@ export interface SkyRendererOptions {
   isHidden: () => boolean
   /** Whether a click on open sky may hang a new sparkle. */
   canDropSparkle: () => boolean
-  /** Parallax offset in CSS px (y already flipped to screen space), so labels ride with the sparkles. */
-  onLayerShift: (x: number, y: number) => void
+  /**
+   * Where the sky has been moved to (CSS px, y down), read on every frame. Without it the sky never moves; with it a press
+   * may turn into a drag, so a sparkle waits for the release, and a finger does not lean the sky it is moving.
+   */
+  getPan?: () => Offset
+  /** Parallax offset in CSS px (y already flipped to screen space), so labels ride with the sparkles, and the pan drawn. */
+  onLayerShift: (x: number, y: number, pan: Offset) => void
   /** Called once, when the shaders are linked and the first frame is drawn (also while hidden). */
   onReady: () => void
   /** Called once instead of `onReady` when the shaders turn out to be unavailable. */
@@ -39,9 +46,12 @@ export interface SkyRenderer {
   aim: (x: number, y: number) => void
   /** Focus one anchor (its index in `getAnchors`): the gas dims and the star reveals itself. null releases. */
   focus: (index: number | null) => void
+  /** The pan changed: under reduced motion, where no loop runs, this draws it on the next frame. */
+  moved: () => void
   stop: () => void
 }
 
+const NO_PAN: Offset = { x: 0, y: 0 }
 const MAX_SPARKS = 16
 const MAX_RIPPLES = 4
 const MAX_DPR = 1.5
@@ -57,7 +67,7 @@ function createPass(ctx: WebGL2RenderingContext, program: WebGLProgram) {
     tuned: SKY_UNIFORM_SLOTS.map(([key, kind]) => ({ at: loc(uniformName(key)), key, kind })),
     at: {
       res: loc("uRes"), dpr: loc("uDpr"), time: loc("uTime"),
-      pointer: loc("uPointer"), pointerOn: loc("uPointerOn"), look: loc("uLook"),
+      pointer: loc("uPointer"), pointerOn: loc("uPointerOn"), look: loc("uLook"), pan: loc("uPan"), cellFrom: loc("uCellFrom"),
       sparkCount: loc("uSparkCount"), spark: loc("uSpark"), sparkB: loc("uSparkB"),
       ripple: loc("uRipple"), planet: loc("uPlanet"), starTints: loc("uStarTints"),
       anchorCount: loc("uAnchorCount"), focusIndex: loc("uFocusIndex"), focusAmount: loc("uFocusAmount"),
@@ -72,9 +82,9 @@ type Pass = ReturnType<typeof createPass>
 /**
  * The living sky: raw WebGL2. The gas is drawn once per cell of the halftone grid into a small texture, then one screen
  * pass reads it and draws the stars over it; a GPU that cannot do that gets both in a single, slower pass. Coordinates in
- * and out are 0..1 with y up. The shaders link in the background (see `onReady`), and on a device that cannot keep up the
- * resolution steps down by itself (see quality.ts). Returns null when WebGL2 is unavailable so the caller can show a
- * fallback.
+ * and out are 0..1 of the resting view with y up (a panned sky shows more, see world.ts). The shaders link in the
+ * background (see `onReady`), and on a device that cannot keep up the resolution steps down by itself (see quality.ts).
+ * Returns null when WebGL2 is unavailable so the caller can show a fallback.
  */
 export function createSkyRenderer(
   canvas: HTMLCanvasElement,
@@ -126,6 +136,13 @@ export function createSkyRenderer(
   let lampOn = 0
   let inside = false
   let lastTouched = -1e9
+  /** What the light was last pointed at when that was a place of the sky, not the pointer: it moves with the sky. */
+  let aimedAt: Offset | null = null
+  /** Whether the hand on the sky also leans it. A finger that may be moving it does not: the stars would slip from under it. */
+  let leans = true
+  /** The press that will hang a sparkle if it ends as a tap. */
+  let pressed: { id: number; x: number; y: number } | null = null
+  let movedFrame = 0
   // Focus: `focusIndex` is the star shown (kept while it fades out); `focusAmount` ramps 0..1 linearly.
   let focusWant = 0
   let focusIndex = -1
@@ -150,32 +167,61 @@ export function createSkyRenderer(
       clamp01(1 - (e.clientY - r.top) / Math.max(r.height, 1)),
     ]
   }
+  const pan = () => opts.getPan?.() ?? NO_PAN
   const touch = (x: number, y: number) => {
     targetX = x
     targetY = y
+    aimedAt = null
     inside = true
     lastTouched = performance.now() / 1000
+  }
+  const aim = (x: number, y: number) => {
+    touch(x, y)
+    aimedAt = { x, y }
+    leans = true
   }
   const ripple = (x: number, y: number, now: number) => {
     ripples.set([x * cssW, y * cssH, now, reduced ? 0 : 1], rippleNext * 4)
     rippleNext = (rippleNext + 1) % MAX_RIPPLES
     if (reduced) paint()
   }
+  const point = (e: PointerEvent): [number, number] => {
+    const at = toUv(e)
+    touch(...at)
+    leans = !opts.getPan || e.pointerType !== "touch"
+    return at
+  }
   const onMove = (e: PointerEvent) => {
-    const [x, y] = toUv(e)
-    touch(x, y)
+    point(e)
+    if (pressed && !isTap(e.clientX - pressed.x, e.clientY - pressed.y, e.pointerType)) pressed = null
   }
   const onLeave = () => {
     inside = false
+    pressed = null
   }
   // A click on open sky hangs a new sparkle and sends a shock ring through the gas.
   const onDown = (e: PointerEvent) => {
-    if (e.button > 0) return
+    // A second finger makes it a pinch.
+    const second = pressed !== null && pressed.id !== e.pointerId
+    pressed = null
+    if (e.button > 0 || second) return
     if (opts.isHidden() || !opts.canDropSparkle()) return
     const target = e.target as Element | null
     if (target?.closest?.("a,button,input,textarea,select,label")) return
-    const [x, y] = toUv(e)
-    touch(x, y)
+    const at = point(e)
+    if (opts.getPan) pressed = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    else hang(...at)
+  }
+  const onUp = (e: PointerEvent) => {
+    const tap = pressed?.id === e.pointerId && isTap(e.clientX - pressed.x, e.clientY - pressed.y, e.pointerType)
+    pressed = null
+    if (tap && !opts.isHidden() && opts.canDropSparkle()) hang(...point(e))
+  }
+  /** Hangs a sparkle at a point of the screen (0..1, y up): on the place of the sky that is there now. */
+  const hang = (onX: number, onY: number) => {
+    const { x: panX, y: panY } = pan()
+    const x = onX - panX / cssW
+    const y = onY + panY / cssH
     const now = clock()
     const rand = Math.random()
     sparks = pushSparkle(
@@ -219,13 +265,27 @@ export function createSkyRenderer(
     // With no hand on it, the lamp wanders so the sky never sits dead.
     const idle = !inside || performance.now() / 1000 - lastTouched > 6
     const g = driftPos(t * 0.6)
+    // From here on y goes up.
+    const density = canvas.width / cssW
+    const step = panStep(density, window.devicePixelRatio || 1)
+    const moved = pan()
+    const panX = snapPan(moved.x, step)
+    const panY = -snapPan(moved.y, step) + 0
+    if (aimedAt) {
+      targetX = clamp01(aimedAt.x + panX / cssW)
+      targetY = clamp01(aimedAt.y + panY / cssH)
+    }
+    // The light and the lean belong to the screen, so the parallax stays as small wherever the sky is.
     const wantX = idle ? g[0] : targetX
     const wantY = idle ? g[1] : targetY
-    const k = reduced ? 1 : 1 - Math.exp(-dt * (idle ? 1.5 : 7))
+    const ease = (rate: number) => (reduced ? 1 : 1 - Math.exp(-dt * rate))
+    const k = ease(idle ? 1.5 : 7)
     lampX += (wantX - lampX) * k
     lampY += (wantY - lampY) * k
-    lookX += ((wantX - 0.5) * 2 - lookX) * k
-    lookY += ((wantY - 0.5) * 2 - lookY) * k
+    const free = idle || !leans
+    const lean = ease(free ? 1.5 : 7)
+    lookX += (((free ? g[0] : targetX) - 0.5) * 2 - lookX) * lean
+    lookY += (((free ? g[1] : targetY) - 0.5) * 2 - lookY) * lean
     const onTarget = reduced ? 0 : idle ? 0.55 : 1
     lampOn += (onTarget - lampOn) * (reduced ? 1 : 1 - Math.exp(-dt * 3))
 
@@ -239,7 +299,7 @@ export function createSkyRenderer(
     for (let i = 0; i < n; i++) {
       const s = sparks[i]
       const reach = s.reach * minSide
-      const d = Math.hypot((s.x - lampX) * cssW, (s.y - lampY) * cssH)
+      const d = Math.hypot((s.x - lampX) * cssW + panX, (s.y - lampY) * cssH + panY)
       const want = reduced ? 0 : Math.exp(-(d * d) / Math.max(reach * reach * 0.6, 400))
       flare[i] += (want - flare[i]) * (reduced ? 1 : 1 - Math.exp(-dt * 6))
       sparkA.set([s.x * cssW, s.y * cssH, reach, s.born], i * 4)
@@ -250,6 +310,7 @@ export function createSkyRenderer(
     opts.onLayerShift(
       Math.floor(lookX * p.parallax * 1.2 * 28),
       -Math.floor(lookY * p.parallax * 1.2 * 28),
+      { x: panX, y: -panY + 0 },
     )
 
     const o = orbUniforms(orbGlow, cssH)
@@ -269,9 +330,11 @@ export function createSkyRenderer(
         ctx.uniform3fv(U.starTints, tints)
       }
       ctx.uniform2f(U.res, canvas.width, canvas.height)
-      ctx.uniform1f(U.dpr, canvas.width / cssW)
+      ctx.uniform1f(U.dpr, density)
       ctx.uniform1f(U.time, t)
-      ctx.uniform2f(U.pointer, lampX * cssW, lampY * cssH)
+      ctx.uniform2f(U.pan, panX, panY)
+      ctx.uniform2f(U.cellFrom, firstCell(panX, p.pixel, density), firstCell(panY, p.pixel, density))
+      ctx.uniform2f(U.pointer, lampX * cssW - panX, lampY * cssH - panY)
       ctx.uniform1f(U.pointerOn, lampOn)
       ctx.uniform2f(U.look, lookX, lookY)
       ctx.uniform1i(U.sparkCount, n)
@@ -399,6 +462,7 @@ export function createSkyRenderer(
 
   stage.addEventListener("pointermove", onMove)
   stage.addEventListener("pointerdown", onDown)
+  stage.addEventListener("pointerup", onUp)
   stage.addEventListener("pointerleave", onLeave)
   stage.addEventListener("pointercancel", onLeave)
   canvas.addEventListener("webglcontextlost", onLost)
@@ -424,7 +488,14 @@ export function createSkyRenderer(
       // Reduced motion has no loop, so the orb's slow drift repaints on demand.
       if (reduced) paint()
     },
-    aim: (x, y) => touch(x, y),
+    aim,
+    moved: () => {
+      if (!reduced || movedFrame) return
+      movedFrame = requestAnimationFrame(() => {
+        movedFrame = 0
+        paint()
+      })
+    },
     focus: (index) => {
       const next = index !== null && index >= 0 && index < opts.getAnchors().length ? index : null
       if (next === null) {
@@ -439,18 +510,20 @@ export function createSkyRenderer(
       if (reduced) paint()
     },
     pulse: (x, y) => {
-      touch(x, y)
+      aim(x, y)
       ripple(x, y, clock())
     },
     stop: () => {
       alive = false
       cancelAnimationFrame(raf)
+      cancelAnimationFrame(movedFrame)
       raf = 0
       ro?.disconnect()
       io?.disconnect()
       document.removeEventListener("visibilitychange", wake)
       stage.removeEventListener("pointermove", onMove)
       stage.removeEventListener("pointerdown", onDown)
+      stage.removeEventListener("pointerup", onUp)
       stage.removeEventListener("pointerleave", onLeave)
       stage.removeEventListener("pointercancel", onLeave)
       canvas.removeEventListener("webglcontextlost", onLost)

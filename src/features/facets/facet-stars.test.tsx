@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { createRef } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { FACETS, WORK_FACETS } from "./content"
-import { FacetStars } from "./facet-stars"
+import { FacetStars, type StarLayer } from "./facet-stars"
 
 afterEach(() => {
   cleanup()
@@ -96,5 +97,64 @@ describe("FacetStars with stars turned off", () => {
     expect(button.dataset.cursorId).toBe("projects")
     fireEvent.click(button)
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "projects" }))
+  })
+})
+
+describe("FacetStars in a sky that moves", () => {
+  const SIZE = { width: 1440, height: 900 }
+  const REST = { x: 0, y: 0 }
+
+  function setupMoving(over: Partial<Parameters<typeof FacetStars>[0]> = {}) {
+    vi.stubGlobal("innerWidth", SIZE.width)
+    const layer = createRef<StarLayer>()
+    const onReach = vi.fn()
+    const aim = vi.fn()
+    render(
+      <FacetStars facets={FACETS} hovered={null} sky={{ current: { aim } as never }} onHover={() => {}} onOpen={() => {}} layerRef={layer} onReach={onReach} {...over} />,
+    )
+    const place = (parallax: typeof REST, pan: typeof REST) => act(() => layer.current!.place(parallax, pan, SIZE))
+    const label = (name: string) => screen.getByRole("button", { name }).querySelector("span")!
+    return { place, label, onReach, aim, moved: () => document.querySelector<HTMLElement>("[data-stars]")!.style.transform }
+  }
+
+  it("moves the stars and their names as one, by the pan and the parallax", () => {
+    const { place, moved } = setupMoving()
+    place({ x: 5, y: -3 }, { x: 100, y: 20 })
+    expect(moved()).toBe("translate(105px, 17px)")
+  })
+
+  it("turns a name to the other side of its star when the edge would cut it, and back", () => {
+    const { place, label } = setupMoving()
+    place(REST, { x: 252, y: 0 })
+    // At once, on the frame that moved it: never a frame with the old side and the new place.
+    expect([label("Proyectos").style.left, label("Proyectos").style.right]).toEqual(["auto", "2.75rem"])
+    expect(label("Historias").style.left).toBe("")
+    place(REST, REST)
+    expect([label("Proyectos").style.left, label("Proyectos").style.right]).toEqual(["", ""])
+    expect(label("Proyectos").className).toContain("left-11")
+  })
+
+  it("lets a name go with the star that leaves, and brings it back whole", () => {
+    const { place, label } = setupMoving()
+    place(REST, REST)
+    expect(label("Escritos").style.opacity).toBe("")
+    place({ x: 0, y: -30 }, { x: 0, y: -158 })
+    expect(Number(label("Escritos").style.opacity)).toBeLessThan(0.2)
+    expect(label("Historias").style.opacity).toBe("")
+    place(REST, REST)
+    expect(label("Escritos").style.opacity).toBe("")
+  })
+
+  it("asks for a star reached with the keyboard to be brought into the view, not for one that was clicked", () => {
+    const { onReach, aim } = setupMoving()
+    const star = screen.getByRole("button", { name: "Ahora" })
+    const matches = vi.spyOn(star, "matches").mockReturnValue(false)
+    fireEvent.focus(star)
+    expect(onReach).not.toHaveBeenCalled()
+    matches.mockReturnValue(true)
+    fireEvent.focus(star)
+    expect(matches).toHaveBeenLastCalledWith(":focus-visible")
+    expect(onReach).toHaveBeenCalledWith(expect.objectContaining({ id: "now" }))
+    expect(aim).toHaveBeenCalledTimes(2)
   })
 })

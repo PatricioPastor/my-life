@@ -534,3 +534,46 @@ describe("summon", () => {
     })
   })
 })
+
+describe("in a sky that was panned", () => {
+  // The first box is a control, still on the screen; the second hangs in the sky and moves with it.
+  const offset = { x: -180, y: 90 }
+  const moved = (b: Rect): Rect => ({ left: b.left + offset.x, right: b.right + offset.x, top: b.top + offset.y, bottom: b.bottom + offset.y })
+  const view = { offset, keepOut: [keepOut[0]!, moved(keepOut[1]!)] }
+  const run = (motion: OrbMotion, seconds: number, input: Partial<Parameters<OrbMotion["step"]>[1]> = {}) => {
+    let frame = motion.step(DT, { ...FREE, ...input })
+    for (let i = 1; i < seconds / DT; i++) frame = motion.step(DT, { ...FREE, ...input })
+    return frame
+  }
+
+  it("wanders the very same path in the sky, whatever part of it is in view", () => {
+    const [still, panned] = [make(), make()]
+    for (let i = 0; i < 600; i++) {
+      const [a, b] = [still.step(DT, FREE), panned.step(DT, { ...FREE, view })]
+      expect([b.x, b.y]).toEqual([a.x, a.y])
+    }
+  })
+
+  it.each([false, true])("comes to the cursor where the cursor is on the screen, clear of what is there now (reduced: %s)", (reduced) => {
+    for (const pointer of [{ x: 700, y: 450 }, { x: 30, y: 60 }, { x: 1430, y: 890 }, { x: 220, y: 460 }]) {
+      const motion = make(reduced)
+      run(motion, 1, { view })
+      motion.summon()
+      const frame = run(motion, 2, { view, pointer })
+      const at = { x: frame.x + offset.x, y: frame.y + offset.y }
+      expect(Math.hypot(at.x - pointer.x, at.y - pointer.y)).toBeLessThan(330)
+      const { clearance, margin } = orbMetrics(1440, 900)
+      expect(Math.min(at.x, at.y, 1440 - at.x, 900 - at.y)).toBeGreaterThanOrEqual(margin - 1)
+      for (const box of view.keepOut) expect(distanceToRect(at, box)).toBeGreaterThanOrEqual(clearance - 1)
+    }
+  })
+
+  it("opens its window only as far as the room on the screen allows", () => {
+    const motion = make()
+    const frame = run(motion, 2, { ...HELD })
+    const near = { offset: { x: 50 - frame.x, y: 450 - frame.y }, keepOut: [] }
+    const held = run(motion, 2, { ...HELD, view: near })
+    expect(held.lens).toBeLessThan(50)
+    expect(frame.lens).toBeGreaterThan(held.lens)
+  })
+})

@@ -67,6 +67,16 @@ Three things follow from that:
 
 `src/shared/ui/scrollbars.test.ts` enforces these rules.
 
+## Exploring the sky
+
+The sky is a little larger than the screen, and the visitor can move it: by dragging, with the trackpad or the arrow keys. `Home` or a double tap goes back.
+
+- It is 1.35 screens wide and tall, 1.6 on a side under 640 px. The resting view has everything that matters: nothing outside it is needed.
+- It moves as one picture, stays where it is left, and never moves by itself.
+- What hangs in the sky moves with it. What is a control stays, and a name fades before it touches one or the edge.
+- No arrows, minimap or marks. One hint, once. What is hidden in the empty ends (`src/features/sky/world.ts`) is never announced.
+- It holds still during a zoom, inside a place and under a dialog. The work galaxy does not move.
+
 ## Panels and pointer
 
 - A panel is the void color with a faint border. What is behind it stays faintly visible.

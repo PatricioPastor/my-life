@@ -142,14 +142,5 @@ export function isSummonKeyEvent(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "met
   return (e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !e.isComposing
 }
 
-const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])"
-// Anything that takes over the screen: a dialog (Radix sets role and aria-modal), or the intro layer replaying
-// over the sky, which marks itself with `data-blocks-shortcuts`.
-const MODAL = "[role='dialog'], [role='alertdialog'], [aria-modal='true'], dialog[open], [data-blocks-shortcuts]"
-
 /** True while the key must be left alone: the visitor is typing, or something modal is open. */
-export function summonBlocked(doc: Document): boolean {
-  const active = doc.activeElement
-  if (active && active !== doc.body && active.matches(EDITABLE)) return true
-  return doc.querySelector(MODAL) !== null
-}
+export { shortcutsBlocked as summonBlocked } from "@/shared/lib/shortcuts"

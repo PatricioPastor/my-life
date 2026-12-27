@@ -11,6 +11,8 @@ export interface FakeGl {
   textures: { width: number; height: number }[]
   /** Objects alive by kind: created minus deleted. */
   alive: Record<string, number>
+  /** The last value each uniform was given, by name (array uniforms without their index). */
+  uniforms: Record<string, number[]>
   /** Names of the queries that would have waited for the driver. */
   waits: string[]
   outcome: { parallel: boolean; linked: boolean; valid: (fragment: string) => boolean; framebuffer: boolean; lost: boolean; gpuMs: number }
@@ -27,6 +29,7 @@ export function fakeGl(): FakeGl {
   const textures: FakeGl["textures"] = []
   const alive: Record<string, number> = {}
   const waits: string[] = []
+  const uniforms: FakeGl["uniforms"] = {}
   let program: Res | null = null
   let framebuffer: Res | null = null
   let view = [0, 0]
@@ -39,7 +42,11 @@ export function fakeGl(): FakeGl {
   const drop = (kind: string) => (r: Res | null) => {
     if (r) alive[kind] -= 1
   }
+  const uniform = (at: { name: string }, ...v: (number | ArrayLike<number>)[]) => {
+    uniforms[at.name] = v.flatMap((x) => (typeof x === "number" ? [x] : Array.from(x)))
+  }
   const calls: Record<string, unknown> = {
+    uniform1f: uniform, uniform1i: uniform, uniform2f: uniform, uniform3f: uniform, uniform4f: uniform, uniform4fv: uniform,
     createShader: make("shader"), deleteShader: drop("shader"),
     createProgram: make("program"), deleteProgram: drop("program"),
     createTexture: make("texture"), deleteTexture: drop("texture"),
@@ -93,7 +100,7 @@ export function fakeGl(): FakeGl {
     // Constants answer with their own name; any other call is accepted and ignored.
     get: (target, name: string) => target[name] ?? (/^[A-Z0-9_]+$/.test(name) ? name : () => undefined),
   }) as unknown as WebGL2RenderingContext
-  return { gl, draws, compiled, textures, alive, waits, outcome }
+  return { gl, draws, compiled, textures, alive, uniforms, waits, outcome }
 }
 
 /** A canvas of a given CSS size whose WebGL2 context is the fake one. */

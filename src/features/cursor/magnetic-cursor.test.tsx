@@ -395,3 +395,62 @@ describe("MagneticCursor behind a modal", () => {
     expect(state(container)).toBe("captured")
   })
 })
+
+describe("MagneticCursor on a sky that is being moved", () => {
+  const setup = () => {
+    mockMedia(true)
+    const onActivate = vi.fn()
+    const onCapture = vi.fn()
+    const { container } = render(<Stage onCapture={onCapture} onActivate={onActivate} />)
+    const main = container.querySelector("main")!
+    const state = () => container.querySelector(".mc")?.getAttribute("data-state")
+    fireEvent.pointerMove(main, { clientX: 260, clientY: 224, pointerType: "mouse" })
+    runFrames(2)
+    expect(state()).toBe("captured")
+    return { main, onActivate, onCapture, state }
+  }
+
+  it("lets go of the star while a hand drags the sky, and catches it again after", () => {
+    const { main, state, onCapture } = setup()
+    fireEvent.pointerDown(main, { clientX: 260, clientY: 224, pointerType: "mouse", button: 0 })
+    main.dataset.panning = "drag"
+    fireEvent.pointerMove(main, { clientX: 262, clientY: 224, pointerType: "mouse" })
+    runFrames(2)
+    expect(state()).toBe("free")
+    expect(onCapture).toHaveBeenLastCalledWith(null)
+    delete main.dataset.panning
+    fireEvent.pointerUp(main, { clientX: 262, clientY: 224, pointerType: "mouse" })
+    runFrames(2)
+    expect(state()).toBe("captured")
+  })
+
+  it("does not turn the end of a drag into a click on the star beside it", () => {
+    const { main, onActivate } = setup()
+    main.dataset.panning = "drag"
+    fireEvent.click(main, { clientX: 260, clientY: 224, detail: 1 })
+    expect(onActivate).not.toHaveBeenCalled()
+  })
+
+  it("wakes when the sky starts to move under a still pointer", async () => {
+    const { main } = setup()
+    runFrames(200)
+    expect(frames).toHaveLength(0)
+    main.dataset.panning = "glide"
+    await Promise.resolve()
+    expect(frames.length).toBeGreaterThan(0)
+  })
+
+  it("leaves alone what is out of the view or stepped back under a control, so the pointer never vanishes after it", () => {
+    const { main, state } = setup()
+    const star = main.querySelector("button")!
+    star.closest("main")!.querySelector("button")!.setAttribute("data-covered", "true")
+    fireEvent.pointerMove(main, { clientX: 262, clientY: 224, pointerType: "mouse" })
+    runFrames(2)
+    expect(state()).toBe("free")
+    star.removeAttribute("data-covered")
+    vi.stubGlobal("innerWidth", 190)
+    fireEvent.pointerMove(main, { clientX: 189, clientY: 224, pointerType: "mouse" })
+    runFrames(2)
+    expect(state()).toBe("free")
+  })
+})

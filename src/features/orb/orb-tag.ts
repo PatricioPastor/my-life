@@ -70,9 +70,10 @@ const SIDES: readonly OrbTagSide[] = ["right", "left", "below", "above"]
 /**
  * Where the label that names the orb for visitors with no hover (touch) sits: beside the orb, else below or above it, on
  * the first spot that touches no keep-out box and no edge. Null when there is none: then nothing is drawn, because a
- * tag on top of a facet's label would make both unreadable.
+ * tag on top of a facet's label would make both unreadable. Nor when the orb itself is out of the view: they go together.
  */
 export function orbTagLayout({ x, y, reach, width: vw, height: vh, copies, keepOut, previous }: OrbTagInput): OrbTagLayout | null {
+  if (x < 0 || y < 0 || x > vw || y > vh) return null
   const out = reach + TAG_GAP_PX
 
   const touches = (a: Rect, b: Rect) =>

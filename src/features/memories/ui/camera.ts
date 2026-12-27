@@ -1,4 +1,5 @@
 import { summonEase } from "@/features/orb/orb-summon"
+import { inertiaStep, relaxAxis, resistAxis } from "@/shared/lib/pan-physics"
 import type { Box } from "./point-layout"
 
 /**
@@ -60,18 +61,7 @@ export function panBy(cam: Camera, dx: number, dy: number): Camera {
 
 // ---- inertia ------------------------------------------------------------------------------------------------
 
-/** Velocity decay per second: about 0.2 s to lose half of it, so a flick glides a little and stops. */
-const INERTIA_DECAY_PER_S = 3.4
-/** Below this (screen px per second) the glide is over. */
-const INERTIA_STOP = 8
-
-/** One decay step of a drag velocity (screen px per second). Exact for any frame rate; ends at exactly zero. */
-export function inertiaStep(v: Point, dt: number): Point {
-  const k = Math.exp(-INERTIA_DECAY_PER_S * dt)
-  const x = v.x * k
-  const y = v.y * k
-  return Math.hypot(x, y) < INERTIA_STOP ? { x: 0, y: 0 } : { x, y }
-}
+export { inertiaStep }
 
 /** Moves the camera as if the world followed a finger moving at `v` screen px per second for `dt` seconds. */
 export function applyVelocity(cam: Camera, v: Point, dt: number): Camera {
@@ -85,20 +75,6 @@ export function clampCamera(cam: Camera, bounds: Bounds): Camera {
   return { x: clamp(cam.x, bounds.left, bounds.right), y: clamp(cam.y, bounds.top, bounds.bottom), zoom: cam.zoom }
 }
 
-/** One axis of a pan: free inside `[lo, hi]`, stiffer and stiffer outside it, and never more than `slack` out. */
-function resistAxis(value: number, delta: number, lo: number, hi: number, slack: number): number {
-  const next = value + delta
-  if (next >= lo && next <= hi) return next
-  const dir = next < lo ? -1 : 1
-  const edge = dir < 0 ? lo : hi
-  const depthNow = Math.max(dir * (value - edge), 0)
-  // Coming back toward the world is never resisted.
-  if (dir * delta <= 0) return next
-  const wanted = dir * (next - edge) - depthNow
-  const resisted = Math.max(wanted, 0) * (1 - Math.min(depthNow / slack, 1)) ** 2
-  return edge + dir * Math.min(depthNow + resisted, slack)
-}
-
 /** A drag that may go a little past the world's edge, with growing resistance (the soft edge). */
 export function panWithResistance(cam: Camera, dx: number, dy: number, bounds: Bounds, slack: number): Camera {
   return {
@@ -108,16 +84,11 @@ export function panWithResistance(cam: Camera, dx: number, dy: number, bounds: B
   }
 }
 
-const RELAX_PER_S = 8
-const RELAX_SNAP = 0.01
-
 /** Eases a camera that was dragged past the edge back inside it. Returns the same object when nothing is to do. */
 export function relaxCamera(cam: Camera, bounds: Bounds, dt: number): Camera {
   const target = clampCamera(cam, bounds)
   if (target.x === cam.x && target.y === cam.y) return cam
-  const k = 1 - Math.exp(-RELAX_PER_S * dt)
-  const ease = (from: number, to: number) => (Math.abs(to - from) < RELAX_SNAP ? to : from + (to - from) * k)
-  return { x: ease(cam.x, target.x), y: ease(cam.y, target.y), zoom: cam.zoom }
+  return { x: relaxAxis(cam.x, bounds.left, bounds.right, dt), y: relaxAxis(cam.y, bounds.top, bounds.bottom, dt), zoom: cam.zoom }
 }
 
 // ---- the world ----------------------------------------------------------------------------------------------
