@@ -37,7 +37,7 @@ export function EntryNotFound(galaxy: Galaxy) {
 
   if (facet && reader && foundFor === reader) return <EntryExperience {...galaxy} openEntry={{ facet, slug }} />
   return (
-    <main className="ui flex min-h-svh flex-col justify-center gap-6 bg-void px-6 py-24 text-ink md:px-12" style={themeVars(resolveSkyParams("ember"))}>
+    <main className="ui flex min-h-svh flex-col justify-center gap-6 bg-void px-6 py-24 text-ink md:px-12" style={themeVars(resolveSkyParams())}>
       <h1 className="m-0 max-w-[640px] font-display text-[clamp(36px,5vw,64px)] leading-none font-black tracking-[-0.01em]">No hay nada aquí</h1>
       <p className="m-0 max-w-[640px] font-serif text-[length:var(--type-2)] leading-[1.5] text-ink-muted">
         Esta página no existe o no está disponible. Revisa el enlace o vuelve al inicio.

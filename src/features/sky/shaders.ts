@@ -1,9 +1,9 @@
 import type { SkyParams } from "./sky-params"
 
-export type SkyUniformKind = "f" | "c"
+export type SkyUniformKind = "f" | "c" | "k"
 export type SkyUniformSlot = readonly [key: keyof SkyParams, kind: SkyUniformKind]
 
-/** The tunable params fed to the shader: `f` is a float, `c` a hex color sent as vec3. */
+/** The tunable params fed to the shader: `f` is a float, `c` a hex color sent as vec3, `k` one sent in OKLab. */
 export const SKY_UNIFORM_SLOTS: readonly SkyUniformSlot[] = [
   ["pixel", "f"], ["dotMin", "f"], ["dotMax", "f"], ["levels", "f"],
   ["scale", "f"], ["warp", "f"], ["drift", "f"], ["density", "f"], ["threshold", "f"], ["softness", "f"],
@@ -11,8 +11,10 @@ export const SKY_UNIFORM_SLOTS: readonly SkyUniformSlot[] = [
   ["stars", "f"], ["twinkle", "f"], ["starDrift", "f"], ["spikeWidth", "f"],
   ["parallax", "f"], ["lens", "f"], ["lensRadius", "f"], ["lensPush", "f"], ["rippleSpeed", "f"],
   ["vignette", "f"], ["grain", "f"],
-  ["voidColor", "c"], ["hazeColor", "c"], ["duskColor", "c"], ["wineColor", "c"],
-  ["crimsonColor", "c"], ["hotColor", "c"], ["starColor", "c"],
+  ["voidColor", "c"], ["starColor", "c"],
+  ["filmTurn", "f"], ["filmZones", "f"], ["filmBands", "f"], ["filmWhiteFrom", "f"], ["filmWhiteTo", "f"],
+  ["filmDim", "f"], ["filmRise", "f"], ["filmGlow", "f"],
+  ["filmSkyColor", "k"], ["filmLeafColor", "k"], ["filmRoseColor", "k"], ["filmPearlColor", "k"],
 ]
 
 export const uniformName = (key: string) => "u" + key[0].toUpperCase() + key.slice(1)
@@ -58,7 +60,9 @@ uniform vec4 uOrb;
 uniform vec3 uOrbColor;
 uniform float uOrbFringe;
 uniform vec4 uOrbLens;
-${slots.map(([key, kind]) => `uniform ${kind === "c" ? "vec3" : "float"} ${uniformName(key)};`).join("\n")}
+// The density of the gas that gives half of its light right now (gas-body.ts).
+uniform float uBody;
+${slots.map(([key, kind]) => `uniform ${kind === "f" ? "float" : "vec3"} ${uniformName(key)};`).join("\n")}
 
 float hash12(vec2 p){
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -109,19 +113,14 @@ float fbm(vec2 p){
   return s / 0.96875;
 }
 const int MAX_RIPPLES = 4;
-vec3 ramp(float d, vec3 haze){
-  vec3 c = mix(uVoidColor, haze, smoothstep(0.0, 0.22, d));
-  c = mix(c, uWineColor, smoothstep(0.18, 0.44, d));
-  c = mix(c, uCrimsonColor, smoothstep(0.42, 0.72, d));
-  return mix(c, uHotColor, smoothstep(0.7, 0.96, d));
-}
+// The gas at a place: its density, the haze around it, and which part of the cloud it is, for its hue.
 vec3 field(vec2 pos, vec2 resCss){
   float minSide = min(resCss.x, resCss.y);
   vec2 uv = (pos - 0.5 * resCss) / minSide;
   vec2 p = uv * uScale + uLook * uParallax * 0.05;
 
   // A peeking orb holds the cursor light back around itself: the pointer sits on the orb while it is
-  // captured, and that warm lamp would brighten the ember gas right behind it and dull its cool preview.
+  // captured, and that lamp would brighten the white gas right behind it and dull its preview.
   vec2 toO = pos - uOrb.xy;
   float shield = uOrbLens.w * (1.0 - smoothstep(uOrbLens.y * 1.35, max(uOrbLens.z, uOrbLens.y * 1.35 + 1.0), length(toO)));
   vec2 toP = pos - uPointer;
@@ -158,6 +157,8 @@ vec3 field(vec2 pos, vec2 resCss){
   // Focusing a star dims the gas (not the stars) by up to 40%.
   // The gas also thins around a peeking orb, so the window reads against the dark.
   float gasDim = (1.0 - 0.4 * uFocusAmount) * (1.0 - 0.8 * shield);
+  // The gas is as cool as the orb, so it parts around it, as it does around a star: the orb keeps its own dark.
+  gasDim *= 1.0 - uOrb.w * 0.92 * (1.0 - smoothstep(uOrb.z * 0.9, uOrb.z * 2.1 + 1.0, length(toO)));
   d *= gasDim;
 
   for (int i = 0; i < 16; i++) {
@@ -176,7 +177,35 @@ vec3 field(vec2 pos, vec2 resCss){
 
   float hz = smoothstep(0.25, 0.75, n + river * 0.25) * uHaze * gasDim;
   float tone = fbm(p * 0.45 + vec2(11.0, -3.0) + t * 0.2);
-  return vec3(clamp(d, 0.0, 1.0), hz, tone);
+  // Broad and slow, and mostly out of noise the gas already paid for.
+  return vec3(clamp(d, 0.0, 1.0), hz, tone - 0.5 + (q2.y - 0.5) * 0.6);
+}
+
+// OKLab to the screen's sRGB. What a screen cannot show is cut to the nearest it can.
+vec3 srgbOf(vec3 lab){
+  vec3 c = vec3(
+    lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z,
+    lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z,
+    lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z);
+  c = c * c * c;
+  c = clamp(vec3(
+    dot(c, vec3(4.0767416621, -3.3077115913, 0.2309699292)),
+    dot(c, vec3(-1.2684380046, 2.6097574011, -0.3413193965)),
+    dot(c, vec3(-0.0041960863, -0.7034186147, 1.7076147010))), 0.0, 1.0);
+  return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+// Gas as a thin film that splits the light. Along turn the hue goes light blue, green, pink and round again, holding each
+// one and crossing softly into the next. Green and pink would meet in beige, so some light blue takes them through a cold
+// pearl. The densest gas gives all of them back together, as white.
+// Its thickness is counted in bodies: 1 is as dense as the gas that gives half of the light right now.
+vec3 filmLab(float thick, float turn){
+  vec3 w = max(1.0 - abs(mod(turn * 3.0 - vec3(0.0, 1.0, 2.0) + 1.5, 3.0) - 1.5), 0.0);
+  w = w * w * (3.0 - 2.0 * w);
+  vec3 split = uFilmSkyColor * w.x + uFilmLeafColor * w.y + uFilmRoseColor * w.z;
+  split = mix(split, uFilmSkyColor, w.y * w.z * 1.6);
+  // No lighter than the color itself until it goes white: past that a screen has no light blue, only cyan.
+  vec3 color = split * (mix(uFilmDim, split.x, smoothstep(0.0, uFilmRise, thick)) / split.x);
+  return mix(color, vec3(uFilmPearlColor.x, uFilmPearlColor.yz + color.yz * 0.12), smoothstep(uFilmWhiteFrom, uFilmWhiteTo, thick));
 }
 
 // Which sparkles can change a pixel of this cell. Two reaches count: the thin rays, as long as they are, and around the
@@ -228,15 +257,18 @@ CellLook cellLook(vec2 cell, vec2 resCss){
   float dith = bayer4(cell);
 
   vec3 g = field(cellC, resCss);
-  vec3 hazeCol = mix(uHazeColor, uDuskColor, smoothstep(0.38, 0.62, g.z));
   CellLook look;
   look.level = floor(g.x * L + dith);
   look.sparks = sparksNear(cellC, px);
-  float dq = clamp(look.level / L, 0.0, 1.0);
   float hq = floor(g.y * 3.0 + dith) / 3.0;
-  look.bg = mix(uVoidColor, hazeCol, hq * 0.7);
-  look.bg = mix(look.bg, ramp(dq * 0.7, hazeCol) * 0.42, smoothstep(0.0, 0.3, dq));
-  look.dots = dq < 0.01 ? mix(uVoidColor, hazeCol, 0.35 + hq * 0.5) : ramp(min(dq + 0.1, 1.0), hazeCol);
+  // The density itself, not its dithered level: the level sizes the dot, and its color never jumps from a cell to the next.
+  float thick = g.x / uBody;
+  vec3 lab = filmLab(thick, uFilmTurn + g.z * uFilmZones + thick * uFilmBands);
+  // Where there is only haze it is a cold breath of light blue, whatever the gas beside it does. Thin gas is few dots,
+  // each one as light as its color is: dimmed, pink would go to wine and green to moss.
+  vec3 haze = vec3(0.115 + 0.075 * hq, uFilmSkyColor.yz * (0.1 + 0.08 * hq));
+  look.bg = max(uVoidColor, srgbOf(mix(haze * 0.85, lab * uFilmGlow, smoothstep(0.0, 0.3, g.x))));
+  look.dots = max(uVoidColor, srgbOf(look.level < 0.5 ? haze * 1.4 : lab));
   look.starKeep = 1.0 - g.x * 0.55;
   if (uPartCount > 0) {
     vec2 part = parted(cellC);
@@ -256,9 +288,10 @@ CellLook cellLook(vec2 cell, vec2 resCss){
       float surf = fbm(vec2(n2.x * 1.4 + uTime * 0.015, n2.y * 4.2) * 1.6 + 9.0);
       float pd = clamp(lit * 1.05 - smoothstep(0.55, 0.75, surf) * 0.45 * (1.0 - lit * 0.5) + 0.05, 0.0, 1.0);
       look.level = floor(pd * L + dith);
-      float pq = look.level / L;
-      look.bg = mix(mix(uVoidColor, uWineColor, 0.35), uWineColor, pq);
-      look.dots = ramp(min(pq * 0.85 + 0.25, 1.0), hazeCol);
+      // A pearl: its color slides across the ball and along its bands, and only its lit side is white.
+      vec3 pearl = filmLab(pd * uFilmWhiteTo * 1.1, uFilmTurn + 0.55 * surf + 0.22 * (n2.x - n2.y));
+      look.bg = max(uVoidColor, srgbOf(pearl * mix(0.3, 0.55, pd)));
+      look.dots = srgbOf(pearl);
       look.starKeep = 0.0;
     }
   }

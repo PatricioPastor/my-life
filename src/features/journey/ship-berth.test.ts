@@ -16,7 +16,7 @@ import { starCopy } from "./star-copy"
 
 /** The ship is the only menu of the sky: with the real stars, names, memory star and planet, it always has its place. */
 const VIEWS = [[1440, 900], [1024, 768], [390, 844], [360, 640]] as const
-const params = resolveSkyParams("ember")
+const params = resolveSkyParams()
 const planet = { x: params.planetX, y: params.planetY, radius: params.planetRadius }
 const star = starCopy({ status: "anonymous" })
 

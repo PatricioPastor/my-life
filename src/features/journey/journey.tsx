@@ -25,7 +25,7 @@ import { ORB_CURSOR_ID, ORB_PORTAL, Orb, type OrbPlace } from "@/features/orb"
 import { AsciiTunnel } from "@/features/portal/ascii-tunnel"
 import type { Project } from "@/features/projects"
 import { Ship, type Bell, type ShipAction, type ShipHandle, type ShipSky, type ShipTarget, type ShipView } from "@/features/ship"
-import { HalftoneSky, onScreen, resolveSkyParams, type HalftoneSkyHandle, type Offset, type SkyPresetName } from "@/features/sky"
+import { HalftoneSky, onScreen, resolveSkyParams, type HalftoneSkyHandle, type Offset } from "@/features/sky"
 import { track } from "@/shared/analytics"
 import { BAR_CONTROL, BAR_LEFT, BAR_TOP } from "@/shared/lib/top-bar"
 import { AccessNotice } from "./access-notice"
@@ -84,7 +84,6 @@ const readerOf = (visitor: Visitor): Reader =>
   visitor.status === "loading" ? undefined : visitor.status === "approved" ? visitor.username : null
 
 interface JourneyProps {
-  preset?: SkyPresetName
   /**
    * `story` (the default) is the whole journey, behind the portal until the visitor crosses. `work` is the public galaxy:
    * it opens on the sky, lights only Proyectos, hangs no memory orb, has no ship and offers "Mi historia" instead.
@@ -119,7 +118,6 @@ interface JourneyProps {
 }
 
 export function Journey({
-  preset = "ember",
   mode = "story",
   onReplayIntro,
   published = NOTHING_PUBLISHED,
@@ -171,7 +169,7 @@ export function Journey({
   // The sky had to lower itself: the ship, which matters less, does too.
   const [slow, setSlow] = useState(false)
 
-  const params = useMemo(() => resolveSkyParams(preset), [preset])
+  const params = useMemo(() => resolveSkyParams(), [])
   const planet = useMemo(
     () => (params.planet ? { x: params.planetX, y: params.planetY, radius: params.planetRadius } : undefined),
     [params],
@@ -542,7 +540,6 @@ export function Journey({
       >
         <HalftoneSky
           ref={skyRef}
-          preset={preset}
           anchors={anchors}
           hidden={skyPausedFor(screen)}
           allowSparkles={screen === "sky"}
@@ -598,7 +595,9 @@ export function Journey({
       {/* The page always has its heading; over the sky of "/" nothing is written in the corners. */}
       {screen === "sky" && !work && <h1 className="sr-only">patriciopastor</h1>}
       {screen === "sky" && work && (
-        <h1 className={`rise pointer-events-none absolute m-0 font-normal ${BAR_TOP} ${BAR_LEFT} ${BAR_CONTROL} ${SHADOW}`}>patriciopastor</h1>
+        <h1 className={`rise pointer-events-none absolute m-0 font-normal ${BAR_TOP} ${BAR_LEFT} ${BAR_CONTROL} ${SHADOW}`}>
+          <span className="name-ground">patriciopastor</span>
+        </h1>
       )}
 
       {screen === "place" && facet && (

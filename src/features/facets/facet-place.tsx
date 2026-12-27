@@ -2,11 +2,10 @@
 
 import { useId, useRef } from "react"
 import { useReducedMotion } from "@/features/onboarding/reader/use-reduced-motion"
-import { STAR_HEX } from "@/shared/lib/palette"
 import { cn } from "@/shared/lib/utils"
 import { GRID_X } from "@/shared/ui/grid"
 import { TITLE_LABEL, usePlaceTitle } from "@/shared/ui/place-title"
-import type { Facet, FacetEntry } from "./content"
+import { starInk, type Facet, type FacetEntry } from "./content"
 
 /** Whether what is listed is all there is: it may still be coming, or have failed to. */
 export type PlaceState = "ready" | "loading" | "failed"
@@ -56,16 +55,16 @@ export function FacetPlace({ facet, entries, state = "ready", onOpenEntry, onRet
   const id = useId()
   return (
     <>
-      {/* The list may fall on a bright cloud of the sky: the void behind its words, gone before the far side,
+      {/* The list may fall on a bright cloud of the sky: the void behind its words, thinning toward the far side,
           and under everything else in the place. */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 animate-in bg-(--scrim) fade-in duration-700 motion-reduce:animate-none md:bg-transparent md:bg-[linear-gradient(to_right,var(--scrim)_30%,transparent_75%)]" />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 animate-in bg-(--scrim) fade-in duration-700 motion-reduce:animate-none md:bg-transparent md:bg-[linear-gradient(to_right,var(--scrim)_52%,transparent)]" />
       <h1
         ref={titleRef}
         data-title={title.mode}
         data-fading={title.fading}
         // The same face in both states, so the FLIP scales the very word it started from.
         className={`place-title pointer-events-none absolute m-0 font-display font-black tracking-[-0.02em] ${title.mode === "hero" ? TITLE_HERO : TITLE_LABEL}`}
-        style={{ color: STAR_HEX[facet.color] }}
+        style={{ color: starInk(facet.color) }}
       >
         {/* The rise on arrival lives on the word, so it never fights the FLIP on the heading. */}
         <span className="rise-late inline-block">{facet.name}</span>

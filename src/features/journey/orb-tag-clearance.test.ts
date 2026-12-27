@@ -58,7 +58,7 @@ const drawnFacets = (width: number, height: number, shift: Shift): KeepOutRect[]
     ]
   })
 
-const params = resolveSkyParams("ember")
+const params = resolveSkyParams()
 const planet = { x: params.planetX, y: params.planetY, radius: params.planetRadius }
 const overlap = (a: KeepOutRect, b: KeepOutRect) => a.left < b.right - 1e-3 && a.right > b.left + 1e-3 && a.top < b.bottom - 1e-3 && a.bottom > b.top + 1e-3
 

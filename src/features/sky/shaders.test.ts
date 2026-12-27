@@ -8,7 +8,7 @@ const count = (haystack: string, needle: string) => haystack.split(needle).lengt
 describe("uniformName", () => {
   it("prefixes with u and capitalizes", () => {
     expect(uniformName("dotMin")).toBe("uDotMin")
-    expect(uniformName("hotColor")).toBe("uHotColor")
+    expect(uniformName("starColor")).toBe("uStarColor")
   })
 })
 
@@ -23,7 +23,7 @@ describe("buildSkyFragment", () => {
 
   it("declares every tunable uniform exactly once with the right type", () => {
     for (const [key, kind] of SKY_UNIFORM_SLOTS) {
-      const decl = `uniform ${kind === "c" ? "vec3" : "float"} ${uniformName(key)};`
+      const decl = `uniform ${kind === "f" ? "float" : "vec3"} ${uniformName(key)};`
       expect(count(src, decl), decl).toBe(1)
     }
   })
@@ -53,7 +53,6 @@ describe("buildSkyFragment", () => {
   })
 
   it("picks the sparkle tint by exact palette index, never by blending", () => {
-    expect(src).not.toContain("mix(uHotColor, uStarColor")
     expect(src).toContain("vec3 starTint(float idx)")
     expect(src).toContain("vec3 tint = starTint(b.x);")
   })
@@ -63,8 +62,7 @@ describe("buildSkyFragment", () => {
     const body = src.slice(src.indexOf("vec3 starTint(float idx)"), src.indexOf("vec2 shift("))
     expect(body).toContain("uStarTints[")
     expect(body).not.toContain("mix(")
-    expect(body).not.toContain("uHotColor")
-    expect(body).not.toContain("uCrimsonColor")
+    expect(body).not.toContain("uFilm")
     expect(src).toContain("starTint(floor(h2 * 4.0))")
   })
 
@@ -135,7 +133,7 @@ describe("buildSkyFragment", () => {
     expect(src).toMatch(/uniform vec4 uOrbLens;/)
   })
 
-  it("holds the cursor light and the gas back around a peeking orb, so no amber backdrop dulls it", () => {
+  it("holds the cursor light and the gas back around a peeking orb, so no bright backdrop dulls it", () => {
     const field = src.slice(src.indexOf("vec3 field("), src.indexOf("void main()"))
     // The lamp is attenuated by the orb's shield before it lights or pushes the gas.
     expect(field).toContain("uOrbLens.w")
@@ -229,5 +227,38 @@ describe("the pan in the shaders", () => {
     expect(cells).toContain("cellLook(floor(gl_FragCoord.xy) + uCellFrom, uRes / uDpr)")
     expect(screen).toContain("readCell(ivec2(cell - uCellFrom))")
     expect(single).toContain("cellLook(cell, resCss)")
+  })
+})
+
+describe("the film in the shaders", () => {
+  const cells = buildCellFragment()
+  const screen = buildScreenFragment()
+
+  it("splits the light in OKLab, and only in the cell pass", () => {
+    expect(count(cells, "vec3 filmLab(")).toBe(1)
+    expect(count(cells, "vec3 srgbOf(")).toBe(1)
+    expect(screen).not.toContain("filmLab(")
+    expect(screen).not.toContain("srgbOf(")
+  })
+
+  it("costs the screen pass no texture read, and the field no octave", () => {
+    expect(count(screen, "texelFetch(")).toBe(1)
+    expect(count(cells, "texelFetch(")).toBe(0)
+    // Its declaration, the two of the warp, the gas, the zone's tone and the planet's surface.
+    expect(count(cells, "fbm(")).toBe(6)
+  })
+
+  it("takes the hue from the gas itself, not from its dithered level, so neighbours never jump", () => {
+    const look = cells.slice(cells.indexOf("CellLook cellLook("), cells.indexOf("uvec4 writeCell("))
+    expect(look).toContain("float thick = g.x / uBody;")
+    expect(look).toContain("filmLab(thick,")
+    expect(cells).toContain("uniform float uBody;")
+    expect(look).not.toMatch(/filmLab\([^)]*level/)
+  })
+
+  it("sends its colours already in OKLab", () => {
+    for (const key of ["filmSkyColor", "filmLeafColor", "filmRoseColor", "filmPearlColor"]) {
+      expect(SKY_UNIFORM_SLOTS.find(([k]) => k === key)?.[1], key).toBe("k")
+    }
   })
 })

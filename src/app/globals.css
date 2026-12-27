@@ -203,8 +203,8 @@
 
 .dark {
   color-scheme: dark;
-  /* The portal's near-black, the same hex as PORTAL.deep in shared/lib/palette.ts. */
-  --background: #0A0600;
+  /* The site's near-black, the same hex as PALETTE.void in shared/lib/palette.ts. */
+  --background: #07070b;
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
   --card-foreground: oklch(0.985 0 0);
@@ -1159,7 +1159,7 @@
     z-index: 50;
     overflow: hidden;
     color: var(--ink);
-    background: #0a0600;
+    background: #07070b;
     /* Light text on dark: grayscale smoothing keeps the stems from blooming (macOS only), and legibility keeps kerning on. */
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -1724,7 +1724,7 @@
   opacity: 0;
   transition: opacity 160ms ease;
   --mc-ink: var(--ink, #f6e2e8);
-  --mc-edge: rgba(10, 6, 0, 0.9);
+  --mc-edge: rgba(7, 7, 11, 0.9);
 }
 .mc[data-visible="on"] {
   opacity: 1;
@@ -1815,7 +1815,7 @@
   line-height: 1.2;
   white-space: nowrap;
   color: var(--mc-ink);
-  background: rgba(10, 6, 0, 0.88);
+  background: rgba(7, 7, 11, 0.88);
   border: 1px solid var(--ink-faint, rgba(246, 226, 232, 0.24));
   opacity: 0;
   transition: opacity 140ms ease;
@@ -1863,7 +1863,7 @@
   font-size: 12px;
   letter-spacing: 0.08em;
   color: var(--ink, #f6e2e8);
-  background: rgba(10, 6, 0, 0.88);
+  background: rgba(7, 7, 11, 0.88);
   border: 1px solid var(--ink-faint, rgba(246, 226, 232, 0.24));
 }
 .cp-box p {
@@ -2017,7 +2017,7 @@
 
 /*
  * The entry portal (src/features/entry): the first screen, before the journey sets the sky's ink, so it carries its own
- * (the ember preset's). The CTAs never wait for the canvas: they fade in from the first paint (or once an unknown
+ * (the sky's). The CTAs never wait for the canvas: they fade in from the first paint (or once an unknown
  * session has had its moment) and stay clickable while the portal builds behind them.
  */
 @layer components {
@@ -2026,10 +2026,10 @@
     --ink-muted: rgba(251, 254, 249, 0.68);
     --ink-faint: rgba(251, 254, 249, 0.24);
     --signal: #ffc600;
-    background: #0a0600;
+    background: #07070b;
   }
   .entry-scrim {
-    background: radial-gradient(70% 75% at 50% 100%, rgba(10, 6, 0, 0.9), rgba(10, 6, 0, 0.55) 45%, transparent);
+    background: radial-gradient(70% 75% at 50% 100%, rgba(7, 7, 11, 0.9), rgba(7, 7, 11, 0.55) 45%, transparent);
   }
   .entry-ui {
     transition: opacity 500ms ease;
@@ -2059,10 +2059,10 @@
     animation: entry-in 420ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
   .entry .entry-primary {
-    background: rgba(10, 6, 0, 0.72);
+    background: rgba(7, 7, 11, 0.72);
   }
   .entry .entry-secondary {
-    background: rgba(10, 6, 0, 0.6);
+    background: rgba(7, 7, 11, 0.6);
   }
   @media (hover: hover) and (pointer: fine) {
     .entry .entry-primary:hover {
@@ -2073,11 +2073,20 @@
       border-color: var(--ink-muted);
     }
   }
-  /* No canvas at all: a still portal in CSS, the ring colors around a warm point, opening once. */
+  /* No canvas at all: a still portal in CSS, the ring colors around a white point, opening once. */
   .entry-fallback {
     background:
-      radial-gradient(circle at 50% 50%, rgba(255, 193, 94, 0.7) 0, rgba(247, 147, 76, 0.22) 5%, transparent 22%),
-      repeating-radial-gradient(circle at 50% 50%, transparent 0 26px, rgba(204, 88, 3, 0.32) 27px 29px, transparent 30px 52px);
+      radial-gradient(circle at 50% 50%, rgba(238, 242, 251, 0.7) 0, rgba(169, 219, 255, 0.22) 5%, transparent 22%),
+      repeating-radial-gradient(
+        circle at 50% 50%,
+        transparent 0 26px,
+        rgba(169, 219, 255, 0.34) 27px 29px,
+        transparent 30px 52px,
+        rgba(143, 221, 190, 0.3) 53px 55px,
+        transparent 56px 78px,
+        rgba(240, 155, 194, 0.3) 79px 81px,
+        transparent 82px 104px
+      );
     -webkit-mask-image: radial-gradient(circle at 50% 50%, black 15%, transparent 75%);
     mask-image: radial-gradient(circle at 50% 50%, black 15%, transparent 75%);
     animation: portal-in 1400ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -2100,7 +2109,7 @@
   }
 }
 /*
- * The sign-in panel (src/features/auth/ui): the old gate's language in a dialog. Ember ink on the deep void, square
+ * The sign-in panel (src/features/auth/ui): the old gate's language in a dialog. Porcelain ink on the void, square
  * frames, Silkscreen for the short labels and Spectral for anything to read, the field's signal bar, no rounded card.
  * It carries its own ink, so it reads the same over the portal (before the journey sets the sky's) and over the sky.
  */
@@ -2113,22 +2122,23 @@
   }
   .signin-panel {
     background:
-      radial-gradient(120% 70% at 50% 0%, rgba(204, 88, 3, 0.16), transparent 70%),
-      rgba(10, 6, 0, 0.95);
-    box-shadow: 0 0 0 1px rgba(10, 6, 0, 0.9), 0 24px 80px rgba(0, 0, 0, 0.6);
+      radial-gradient(70% 60% at 22% 0%, rgba(169, 219, 255, 0.1), transparent 70%),
+      radial-gradient(70% 60% at 82% 0%, rgba(255, 186, 217, 0.08), transparent 70%),
+      rgba(7, 7, 11, 0.95);
+    box-shadow: 0 0 0 1px rgba(7, 7, 11, 0.9), 0 24px 80px rgba(0, 0, 0, 0.6);
     animation: entry-in 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
   /* The submit is the one signal frame, like the portal's primary CTA. */
   .signin-submit {
-    background: rgba(10, 6, 0, 0.72);
+    background: rgba(7, 7, 11, 0.72);
   }
   .signin-scrim {
-    background: rgba(10, 6, 0, 0.8);
+    background: rgba(7, 7, 11, 0.8);
     animation: fade 240ms ease both;
   }
   /* Over the portal it is lighter: the portal keeps turning behind the panel, which carries its own ground. */
   .signin-scrim[data-source="portal"] {
-    background: rgba(10, 6, 0, 0.42);
+    background: rgba(7, 7, 11, 0.42);
   }
   /* The portal's own words and buttons step back meanwhile, so only the portal shows around the panel. */
   [data-panel="open"] .entry-ui {
@@ -2141,12 +2151,12 @@
   }
   .signin input:-webkit-autofill {
     -webkit-text-fill-color: var(--ink);
-    box-shadow: 0 0 0 40px #0a0600 inset;
+    box-shadow: 0 0 0 40px #07070b inset;
     caret-color: var(--signal);
   }
   /* The waiting notice over the sky: the same frame, smaller. */
   .access-notice {
-    background: rgba(10, 6, 0, 0.86);
+    background: rgba(7, 7, 11, 0.86);
   }
   @media (prefers-reduced-motion: reduce) {
     .signin-panel {
@@ -2154,6 +2164,15 @@
     }
   }
 
+  /* A few words over the gas: where it may be as light as their ink, they stand on a soft patch of void. Its color comes
+     from the sky (themeVars), and is none where they need none. */
+  .name-ground,
+  .orb-tag,
+  .ship-hint,
+  .ship-help {
+    background: var(--name-ground, transparent);
+    box-shadow: 0 0 8px 3px var(--name-ground, transparent);
+  }
   /* The memory star's touch tag: orb-tag.ts gives its box, from the orb's centre; the text hugs the orb's side. */
   .orb-tag {
     position: absolute;
@@ -2249,7 +2268,7 @@
     letter-spacing: 0.08em;
     white-space: nowrap;
     color: var(--ink);
-    text-shadow: 0 0 2px #0a0600, 0 0 5px rgba(10, 6, 0, 0.95), 0 1px 14px rgba(10, 6, 0, 0.95);
+    text-shadow: 0 0 2px #07070b, 0 0 5px rgba(7, 7, 11, 0.95), 0 1px 14px rgba(7, 7, 11, 0.95);
     animation: fade 640ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
   .ship-hint:is([data-side="above"], [data-side="below"]) {
@@ -2275,14 +2294,15 @@
     position: absolute;
     inset-inline: 24px;
     bottom: calc(var(--bar-bottom) + var(--bar-row));
-    margin: 0;
+    width: fit-content;
+    margin: 0 auto;
     font-family: var(--font-serif);
     font-size: 16px;
     line-height: 1.4;
     text-align: center;
     text-wrap: balance;
     color: var(--ink);
-    text-shadow: 0 0 2px #0a0600, 0 0 5px rgba(10, 6, 0, 0.95), 0 1px 14px rgba(10, 6, 0, 0.95);
+    text-shadow: 0 0 2px #07070b, 0 0 5px rgba(7, 7, 11, 0.95), 0 1px 14px rgba(7, 7, 11, 0.95);
     animation: fade 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
   /* The ring: everything on shared lines, on a ground of void that quiets what is behind. */
@@ -2296,7 +2316,7 @@
     margin: -56px -72px;
     padding: 56px 72px;
     box-sizing: content-box;
-    background: radial-gradient(closest-side, rgba(10, 6, 0, 0.95) 62%, rgba(10, 6, 0, 0.78) 78%, transparent);
+    background: radial-gradient(closest-side, rgba(7, 7, 11, 0.95) 62%, rgba(7, 7, 11, 0.78) 78%, transparent);
     animation: fade 180ms ease-out both;
   }
   .ship-ring-who {
@@ -2359,11 +2379,11 @@
     outline-offset: -4px;
   }
   .ship-scrim {
-    background: rgba(10, 6, 0, 0.8);
+    background: rgba(7, 7, 11, 0.8);
     animation: fade 240ms ease both;
   }
   .ship-panel {
-    background: rgba(10, 6, 0, 0.95);
+    background: rgba(7, 7, 11, 0.95);
     animation: entry-in 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
   /* The way out, while the ship is flown: rings of characters that turn, each its own way. */
@@ -2380,15 +2400,15 @@
   .ship-portal-ring {
     position: absolute;
     inset: 0;
-    color: #ffc15e;
+    color: #eef2fb;
     animation: spin calc(9s + var(--ring) * 5s) linear infinite;
   }
   .ship-portal-ring:nth-child(2) {
-    color: #f7934c;
+    color: #a9dbff;
     animation-direction: reverse;
   }
   .ship-portal-ring:nth-child(3) {
-    color: #cc5803;
+    color: #ffbad9;
   }
   .ship-portal-ring > i {
     position: absolute;
@@ -2510,7 +2530,7 @@
     color: var(--ink, #fbfef9);
     left: calc(var(--orb-d, 56px) * 0.32);
     top: calc(var(--orb-d, 56px) * -0.5);
-    filter: drop-shadow(0 0 3px #0a0600) drop-shadow(0 0 6px rgba(10, 6, 0, 0.9));
+    filter: drop-shadow(0 0 3px #07070b) drop-shadow(0 0 6px rgba(7, 7, 11, 0.9));
   }
 }
 @keyframes ship-float {

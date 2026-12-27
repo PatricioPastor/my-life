@@ -43,7 +43,7 @@ function start(over: Partial<SkyRendererOptions> = {}, width = 1200, height = 60
   const { canvas, size } = fakeCanvas(fake, width, height)
   const stage = document.createElement("div")
   const calls = { ready: vi.fn(), failed: vi.fn(), shift: vi.fn() }
-  const params = resolveSkyParams("ember")
+  const params = resolveSkyParams()
   const renderer = createSkyRenderer(canvas, stage, {
     getParams: () => params,
     getAnchors: () => [],

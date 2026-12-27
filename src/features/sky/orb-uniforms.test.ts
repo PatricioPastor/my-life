@@ -33,7 +33,7 @@ describe("orbUniforms", () => {
     expect(u.lens[3]).toBe(0)
   })
 
-  it("holds the cursor light back (the amber backdrop) once the orb peeks, over a wider area than the lens", () => {
+  it("holds the cursor light back (the bright backdrop) once the orb peeks, over a wider area than the lens", () => {
     const u = orbUniforms(orb({ peek: 1, lens: 72 }), 900)
     expect(u.lens[0]).toBe(1)
     expect(u.lens[1]).toBe(72)

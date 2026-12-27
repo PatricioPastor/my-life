@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { STAR_HEX } from "@/shared/lib/palette"
+import { STAR_TINT } from "@/shared/lib/palette"
 import { GRID, GRID_X } from "@/shared/ui/grid"
 import { TITLE_EASE, TITLE_FADE_OUT_MS, TITLE_HOLD_MS, TITLE_LABEL, TITLE_SHRINK_MS } from "@/shared/ui/place-title"
 import { FACETS, findFacet, type FacetEntry } from "./content"
@@ -48,7 +48,7 @@ describe("FacetPlace title", () => {
     show()
     expect(title().getAttribute("data-title")).toBe("hero")
     expect(classesOf(title())).toContain("font-display")
-    expect(title().style.color).toBe(hexToRgb(STAR_HEX[PROYECTOS.color]))
+    expect(title().style.color).toBe(`var(--star-${STAR_TINT[PROYECTOS.color]})`)
     act(() => vi.advanceTimersByTime(TITLE_HOLD_MS - 50))
     expect(title().getAttribute("data-title")).toBe("hero")
     act(() => vi.advanceTimersByTime(100))
@@ -260,8 +260,3 @@ describe("FacetPlace states", () => {
     expect(classesOf(scroller)).not.toContain("inset-0")
   })
 })
-
-function hexToRgb(hex: string): string {
-  const n = Number.parseInt(hex.slice(1), 16)
-  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`
-}

@@ -225,9 +225,12 @@ describe("SignInPanel over the portal", () => {
 
   it("keeps every text of the panel at AA over the brightest thing the portal can draw behind it", () => {
     const panel = rule(".signin-panel")
-    const [glow, base] = [...panel.matchAll(/rgba\([^)]*\)/g)].map((m) => rgba(m[0]))
+    // The first layer is on top: its glows, then the ground that nearly closes it.
+    const layers = [...panel.matchAll(/rgba\([^)]*\)/g)].map((m) => rgba(m[0]))
+    const base = layers.findIndex((layer) => layer.alpha > 0.9)
+    expect(base).toBeGreaterThan(0)
     const behind = over(rgba(rule('.signin-scrim[data-source="portal"]')), [255, 255, 255])
-    const ground = over(glow!, over(base!, behind))
+    const ground = layers.slice(0, base + 1).reduceRight((under, layer) => over(layer, under), behind)
     const tokens = rule(".signin")
     const muted = over(rgba(/--ink-muted: (rgba[^;]*)/.exec(tokens)![1]!), ground)
     for (const [name, ink] of [["ink", [251, 254, 249]], ["muted", muted], ["signal", [255, 198, 0]]] as [string, Rgb][]) {

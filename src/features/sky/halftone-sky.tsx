@@ -2,7 +2,7 @@
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
 import { createSkyRenderer, type SkyOrb, type SkyRenderer } from "./create-sky-renderer"
-import { resolveSkyParams, skyFallbackGradient, type SkyPresetName } from "./sky-params"
+import { resolveSkyParams, skyFallbackGradient } from "./sky-params"
 import type { SparkleAnchor } from "./sparkles"
 import type { Offset } from "./world"
 
@@ -25,7 +25,6 @@ export interface HalftoneSkyHandle {
 
 export interface HalftoneSkyProps {
   ref?: Ref<HalftoneSkyHandle>
-  preset?: SkyPresetName
   pixel?: number
   /** Facet star positions the bright sparkles hang on. */
   anchors?: readonly SparkleAnchor[]
@@ -55,7 +54,6 @@ const NO_ANCHORS: readonly SparkleAnchor[] = []
 
 export function HalftoneSky({
   ref,
-  preset = "ember",
   pixel,
   anchors = NO_ANCHORS,
   hidden = false,
@@ -74,7 +72,7 @@ export function HalftoneSky({
   const [failed, setFailed] = useState(false)
   const failedRef = useRef(false)
 
-  const params = useMemo(() => resolveSkyParams(preset, pixel === undefined ? {} : { pixel }), [preset, pixel])
+  const params = useMemo(() => resolveSkyParams(pixel === undefined ? {} : { pixel }), [pixel])
 
   // The render loop reads the latest props through this ref, so a prop change never restarts WebGL.
   const live = useRef({ params, anchors, hidden, allowSparkles, pan, onLayerShift, onQuality, onUnavailable, onReady })
