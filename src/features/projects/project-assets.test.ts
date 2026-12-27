@@ -10,10 +10,17 @@ import { svgHazards } from "./svg-guard"
 // Voltaicco is edited on the site now; the file it was imported from still names its pictures.
 const projects = loadProjects("src/features/studio/import/fixtures")
 
+/** Pictures for the projects written in the studio, which this test cannot read. */
+const forTheStudio = ["hashi/mark.svg", "moyo/logo.svg", "moyo/mark.svg"].map((name) => ({
+  slug: name.split("/")[0]!,
+  path: `/projects/${name}`,
+  file: `public/projects/${name}`,
+}))
+
 /** Every logo and mark the shipped case studies point at, with the file in public/ that serves it. */
 const pictures = projects.flatMap(({ meta }) =>
   [meta.logo, meta.mark].flatMap((path) => (path === undefined ? [] : [{ slug: meta.slug, path, file: `public${path}` }])),
-)
+).concat(forTheStudio)
 
 // A path that parses but points at nothing would ship a broken image: the build would not notice, so this does.
 describe("the case studies' logos and marks", () => {
