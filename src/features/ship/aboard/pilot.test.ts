@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest"
 import { createSkyPan } from "@/features/sky/pan-controller"
-import { createShip } from "../create-ship"
+import { createShip, type ShipEngine } from "../create-ship"
+import { shortest } from "../flight/flight"
 import { createChance } from "../particles/emitters"
+import { chooseShip, forgetForTests } from "../remembered"
+import { SHIP_IDS } from "../ships/catalog"
+import type { Bell } from "../shots/shots"
 import type { ShipSound } from "../sound/ship-sound"
 import { clearance, type Box } from "./calm-spot"
 import type { ShipTarget } from "./dwell"
@@ -18,12 +22,16 @@ let mover: HTMLElement
 let page: HTMLElement
 let pilot: Pilot | null
 let pan: ReturnType<typeof createSkyPan>
+let engine: ShipEngine
+/** The visitor turned on that the mouse leads. */
+let follows: boolean
+let sky: { part: Mock<() => { x: number; y: number }[]>; rang: Mock<(bell: Bell) => void> }
 let calls: { onNear: Mock<PilotOptions["onNear"]>; onEntered: Mock<PilotOptions["onEntered"]>; onLetGo: Mock<() => void> }
 let sound: ReturnType<typeof fakeSound>
 let size = { width: 1440, height: 900 }
 
 const fakeSound = () =>
-  ({ start: vi.fn(), update: vi.fn(), play: vi.fn(), choose: vi.fn(), hush: vi.fn(), stop: vi.fn(), dispose: vi.fn() }) satisfies ShipSound
+  ({ start: vi.fn(), update: vi.fn(), play: vi.fn(), ring: vi.fn(), choose: vi.fn(), hush: vi.fn(), stop: vi.fn(), dispose: vi.fn() }) satisfies ShipSound
 
 /** jsdom lays nothing out: every element says where it is in `data-at="left,top,width,height"`. */
 const rectOf = (el: HTMLElement) => {
@@ -34,6 +42,10 @@ const rectOf = (el: HTMLElement) => {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"] })
   size = { width: 1440, height: 900 }
+  follows = false
+  localStorage.clear()
+  forgetForTests()
+  sky = { part: vi.fn(() => []), rang: vi.fn() }
   stage = document.createElement("main")
   page = document.createElement("div")
   const ui = document.createElement("div")
@@ -71,10 +83,12 @@ function start(over: Partial<PilotOptions> = {}) {
     .map(([id, [x, y]]) => `<button data-cursor-id="${id}" data-cursor-label="${NAMES[id]}" data-at="${x - 24},${y - 24},48,48">${id}</button>`)
     .join("")
   pilot = createPilot({
-    stage, host, mover, create: createShip, view: SKY, reduced: false, slow: false, sound,
+    stage, host, mover, create: (...a) => (engine = createShip(...a)), view: SKY, reduced: false, slow: false, sound, followsMouse: () => follows,
     sky: {
       pan,
       drawn: () => [],
+      bells: () => Object.entries(STARS).map(([id, [x, y]]) => ({ id, x: x + pan.offset().x, y: y + pan.offset().y, radius: 22 })),
+      ...sky,
       targets: () =>
         Object.entries(STARS).map(([id, [x, y]]) => {
           const at = { x: x + pan.offset().x, y: y + pan.offset().y }
@@ -98,8 +112,11 @@ async function until(what: () => boolean, seconds = 10) {
   for (let i = 0; i < seconds * 20 && !what(); i++) await run(0.05)
   expect(what()).toBe(true)
 }
-const point = (x: number, y: number) =>
+/** The mouse, for who turned on that it leads the ship. */
+const point = (x: number, y: number) => {
+  follows = true
   stage.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, pointerType: "mouse", bubbles: true }))
+}
 const key = (code: string, type = "keydown") =>
   document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }))
 const RADIUS = 54
@@ -293,13 +310,77 @@ describe("the ship at rest", () => {
   })
 })
 
-describe("the ship in flight", () => {
-  const board = async (view = SKY) => {
-    start({ view })
-    await run(8)
-    pilot!.take()
+const board = async (view = SKY) => {
+  start({ view })
+  await run(8)
+  pilot!.take()
+}
+/** Turns the ship by hand until its nose points somewhere. */
+async function face(angle: number) {
+  for (let i = 0; i < 80 && Math.abs(shortest(engine.frame.angle, angle)) > 0.06; i++) {
+    const code = shortest(engine.frame.angle, angle) > 0 ? "KeyD" : "KeyA"
+    key(code)
+    await run(Math.min(Math.abs(shortest(engine.frame.angle, angle)) / 4, 0.12))
+    key(code, "keyup")
+    await run(0.25)
   }
+  expect(Math.abs(shortest(engine.frame.angle, angle))).toBeLessThan(0.07)
+}
 
+/** Someone who looks and presses keys every 120 ms, as a person does. Returns the seconds it took, or Infinity. */
+async function play(to: () => { x: number; y: number }, there: () => boolean, { enter = false, seconds = 8 } = {}) {
+  const down = new Set<string>()
+  const hold = (wanted: readonly string[]) => {
+    for (const code of [...down].filter((code) => !wanted.includes(code))) {
+      key(code, "keyup")
+      down.delete(code)
+    }
+    for (const code of wanted.filter((code) => !down.has(code))) {
+      key(code)
+      down.add(code)
+    }
+  }
+  let turning = false
+  for (let t = 0; t < seconds; t += 0.12) {
+    const { x, y } = to()
+    const { frame } = engine
+    const distance = Math.hypot(x - frame.x, y - frame.y)
+    const off = shortest(frame.angle, Math.atan2(y - frame.y, x - frame.x))
+    const wanted: string[] = []
+    // Beside it, they let go of everything, or press Enter.
+    if (distance > 58) {
+      turning = Math.abs(off) > (turning ? 0.3 : 0.16)
+      if (turning) wanted.push(off > 0 ? "KeyD" : "KeyA")
+      if (Math.abs(off) < 0.7 && distance > frame.speed * 0.3 + 50) wanted.push("KeyW")
+      else if (frame.speed > 160 && distance < frame.speed * 0.3) wanted.push("KeyS")
+    } else if (enter) key("Enter")
+    hold(wanted)
+    await run(0.12)
+    if (there()) {
+      hold([])
+      return t + 0.12
+    }
+  }
+  hold([])
+  return Infinity
+}
+
+describe.each(SHIP_IDS)("someone flying %s with the keys", (id) => {
+  it.each([["by staying", false], ["with Enter", true]])("gets to every star and into it within 8 s, %s", async (_how, enter) => {
+    chooseShip(id)
+    for (const [star, place] of Object.entries(STARS)) {
+      await board()
+      const opened = vi.fn()
+      page.querySelector(`[data-cursor-id=${star}]`)!.addEventListener("click", opened)
+      const took = await play(() => ({ x: place[0] + pan.offset().x, y: place[1] + pan.offset().y }), () => opened.mock.calls.length > 0, { enter })
+      expect(took, star).toBeLessThan(8)
+      expect(opened).toHaveBeenCalledTimes(1)
+      pilot!.dispose()
+    }
+  })
+})
+
+describe("the ship in flight", () => {
   it("says whether a hand or the keys lead it: only the keys need a mark for the focus", async () => {
     await board()
     point(700, 450)
@@ -370,16 +451,170 @@ describe("the ship in flight", () => {
     point(1380, 189)
     await run(5)
     expect(calls.onNear).toHaveBeenCalledWith("writing", "Escritos")
-    // Nor slowly, on the way to a place just past it, nor with a key held down.
+    // Nor slowly, on the way to a place just past it.
     point(562, 720)
     await run(6)
     point(562, 560)
     await run(6)
     expect(calls.onNear).toHaveBeenCalledWith("now", "Ahora")
-    key("ArrowDown")
-    await run(3)
-    key("ArrowDown", "keyup")
     expect(calls.onEntered).not.toHaveBeenCalled()
+  })
+
+  it("crossing over with the keys never goes in, and letting go beside one does", async () => {
+    await board()
+    // Over the star of Escritos and out the other side, all the way with the push held.
+    engine.place(560, 189, 0)
+    key("KeyW")
+    await run(2)
+    key("KeyW", "keyup")
+    expect(calls.onNear).toHaveBeenCalledWith("writing", "Escritos")
+    expect(calls.onEntered).not.toHaveBeenCalled()
+    engine.place(880, 189, Math.PI)
+    key("KeyW")
+    await run(0.15)
+    key("KeyW", "keyup")
+    await run(2)
+    expect(calls.onEntered.mock.calls).toEqual([["star"]])
+  })
+
+  it("comes apart beside a star, more the longer it stays, and is whole again if it leaves", async () => {
+    await board()
+    // As near as it ever parks by itself, nothing takes it.
+    engine.place(821 + 74, 189, Math.PI)
+    await run(3)
+    expect(calls.onEntered).not.toHaveBeenCalled()
+    const beside = engine.frame.loose
+    expect(beside).toBeGreaterThan(0)
+    engine.place(821 + 50, 189, Math.PI)
+    let most = 0
+    for (let i = 0; i < 40 && calls.onEntered.mock.calls.length === 0; i++) {
+      await run(0.02)
+      most = Math.max(most, engine.frame.loose)
+    }
+    expect(most).toBeGreaterThan(beside * 2)
+    pilot!.dispose()
+    calls.onEntered.mockClear()
+    await board()
+    engine.place(821 + 50, 189, 0)
+    await run(0.1)
+    expect(engine.frame.loose).toBeGreaterThan(0)
+    key("KeyW")
+    await run(1.2)
+    key("KeyW", "keyup")
+    expect(engine.frame.loose).toBe(0)
+    expect(calls.onEntered).not.toHaveBeenCalled()
+  })
+
+  it("goes on flying with the key that was held through the crossing, and is not taken again by what it came out of", async () => {
+    await board()
+    page.innerHTML = ""
+    key("KeyW")
+    pilot!.setView({ ...PLACE })
+    await run(1.05)
+    const { x, y } = engine.frame
+    await run(0.4)
+    expect(Math.hypot(engine.frame.x - x, engine.frame.y - y)).toBeGreaterThan(50)
+    key("KeyW", "keyup")
+    await run(3)
+    expect(engine.frame.speed).toBe(0)
+    pilot!.setView(SKY)
+    await run(6)
+    expect(calls.onEntered).not.toHaveBeenCalled()
+  })
+
+  it("the mouse does nothing to it, nor are the sky's own presses taken, unless it leads", async () => {
+    await board()
+    expect("led" in stage.dataset).toBe(false)
+    const before = at()
+    stage.dispatchEvent(new PointerEvent("pointermove", { clientX: 700, clientY: 450, pointerType: "mouse", bubbles: true }))
+    await run(2)
+    expect(at()).toEqual(before)
+    pilot!.release()
+    follows = true
+    pilot!.take()
+    expect("led" in stage.dataset).toBe(true)
+    pilot!.release()
+    expect("led" in stage.dataset).toBe(false)
+  })
+
+  it("goes into the star the visitor pressed, wherever it was", async () => {
+    await board()
+    const enter = vi.spyOn(engine, "enter")
+    pilot!.setView({ ...PLACE, id: "place projects", star: "projects" })
+    expect(enter).toHaveBeenCalledWith({ x: 1080, y: 495 })
+    await run(2)
+  })
+
+  describe("shooting", () => {
+    const shots = () => sound.play.mock.calls.filter(([name]) => name === "shot").length
+
+    it("rings a star and stirs the sky, and opens nothing", async () => {
+      await board()
+      const pressed = vi.fn()
+      stage.addEventListener("click", pressed)
+      engine.place(560, 189, 0)
+      key("Space")
+      key("Space", "keyup")
+      await run(1)
+      expect(shots()).toBe(1)
+      expect(sky.part).toHaveBeenCalledTimes(1)
+      expect(sky.rang.mock.calls.map(([bell]) => bell.id)).toEqual(["writing"])
+      expect(sound.ring).toHaveBeenCalledTimes(1)
+      expect(pressed).not.toHaveBeenCalled()
+      expect(calls.onEntered).not.toHaveBeenCalled()
+      expect(page.querySelectorAll("button")).toHaveLength(4)
+    })
+
+    it("inside a place it is the portal that rings, and the sky behind is left alone", async () => {
+      await board(PLACE)
+      page.innerHTML = `<div data-ship-back><button>Universo</button><i data-ship-portal data-at="150,28,48,48"></i></div>`
+      const back = vi.fn()
+      page.querySelector("button")!.addEventListener("click", back)
+      await run(0.5)
+      engine.place(420, 52, Math.PI)
+      key("Space")
+      key("Space", "keyup")
+      await run(1)
+      expect(sound.ring).toHaveBeenCalledTimes(1)
+      expect(sky.part).not.toHaveBeenCalled()
+      expect(sky.rang).not.toHaveBeenCalled()
+      expect(back).not.toHaveBeenCalled()
+    })
+
+    it("stops under a dialog, although the key is still down", async () => {
+      await board()
+      key("Space")
+      await run(1)
+      expect(shots()).toBeGreaterThan(2)
+      const dialog = document.createElement("div")
+      dialog.setAttribute("role", "dialog")
+      dialog.dataset.at = "600,300,240,240"
+      stage.append(dialog)
+      await run(0.4)
+      const before = shots()
+      await run(2)
+      expect(shots()).toBe(before)
+      key("Space", "keyup")
+      dialog.remove()
+      await run(1)
+      expect(shots()).toBe(before)
+    })
+
+    it("a finger's tap on the empty sky shoots there, and it asks for no frames after", async () => {
+      await board()
+      engine.place(700, 700, 0)
+      const touch = (type: string) => stage.dispatchEvent(new PointerEvent(type, { clientX: 700, clientY: 300, pointerType: "touch", pointerId: 3, bubbles: true }))
+      touch("pointerdown")
+      await run(0.06)
+      touch("pointerup")
+      await run(0.4)
+      expect(shots()).toBe(1)
+      expect(Math.hypot(engine.frame.x - 700, engine.frame.y - 700)).toBeLessThan(40)
+      await run(5)
+      const frames = vi.spyOn(window, "requestAnimationFrame")
+      await run(2)
+      expect(frames).not.toHaveBeenCalled()
+    })
   })
 
   it("lights the entry under it, and Enter opens it at once", async () => {
@@ -405,14 +640,21 @@ describe("the ship in flight", () => {
     expect(pan.offset().x).toBe(-252)
   })
 
-  it("takes the sky along with a key held although the mouse leaves the window", async () => {
+  it("takes the sky along while it is pushed that way, although the mouse leaves the window, and then leaves it there", async () => {
     await board()
-    key("ArrowRight")
+    await face(0)
+    key("ArrowUp")
     await until(() => pan.offset().x < -20)
     document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))
     await run(5)
     expect(pan.offset().x).toBe(-252)
-    key("ArrowRight", "keyup")
+    // Backwards, the sky follows its tail.
+    key("ArrowUp", "keyup")
+    await run(1)
+    expect(pan.offset().x).toBe(-252)
+    key("KeyS")
+    await until(() => pan.offset().x > 200)
+    key("KeyS", "keyup")
   })
 
   it("says whether it could be taken: not while something covers it", async () => {
@@ -480,7 +722,7 @@ describe("the ship in flight", () => {
 
   it.each([[900, 350], [560, 450], [200, 450], [720, 180]])("waits beside a memory star that stays closed, at %i,%i, where the panel it opens does not hide it", async (x, y) => {
     const orb: ShipTarget = { id: "memory-orb", kind: "memories", box: { left: x, right: x, top: y, bottom: y }, wake: 110, core: 36 }
-    start({ sky: { pan, drawn: () => [], targets: () => [orb] } })
+    start({ sky: { pan, drawn: () => [], bells: () => [], ...sky, targets: () => [orb] } })
     page.innerHTML = `<button data-cursor-id="memory-orb" data-cursor-label="Recuerdos"></button>`
     const panel = document.createElement("div")
     panel.setAttribute("role", "dialog")

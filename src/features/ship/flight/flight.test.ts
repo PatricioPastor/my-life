@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest"
 import { SHIP_IDS, SHIPS, type ShipId } from "../ships/catalog"
 import {
-  between, createStepper, isStill, kick, NO_INTENT, restAt, STEP_S, stepFlight, type FlightEvent, type Intent, type World,
+  between, createStepper, IDLE_HELM, isStill, kick, NO_INTENT, restAt, STEP_S, stepFlight, type FlightEvent, type Intent, type World,
 } from "./flight"
 
 const WORLD: World = { bounds: { left: 0, top: 0, right: 4000, bottom: 4000 }, stars: [] }
-const RIGHT: Intent = { ...NO_INTENT, move: { x: 1, y: 0 } }
-const DOWN: Intent = { ...NO_INTENT, move: { x: 0, y: 1 } }
+const press = (thrust: number, turn = 0): Intent => ({ ...NO_INTENT, helm: { thrust, turn } })
+const [AHEAD, BACK, TURN, NOTHING] = [press(1), press(-1), press(0, 1), { ...NO_INTENT, helm: IDLE_HELM }]
+/** Off to a side of the ship, for it to turn to. */
+const to = (x: number, y: number): Intent => ({ ...NO_INTENT, target: { x, y } })
 
 /** Flies for `seconds`, one step at a time. */
 function fly(id: ShipId, seconds: number, intent: Intent | ((t: number) => Intent), world = WORLD, s = restAt(2000, 2000, 0)) {
@@ -29,7 +31,7 @@ describe("the flight", () => {
       for (let i = 0; i < 2 * hz; i++) {
         stepper.advance(1 / hz, () => {
           t += STEP_S
-          stepFlight(s, t < 1 ? RIGHT : DOWN, WORLD, SHIPS.grillo.handling, [])
+          stepFlight(s, t < 0.6 ? AHEAD : t < 1.1 ? press(1, 1) : t < 1.4 ? BACK : NOTHING, WORLD, SHIPS.grillo.handling, [])
         })
       }
       return s
@@ -55,8 +57,8 @@ describe("the flight", () => {
 
   it.each(SHIP_IDS)("%s gathers speed, keeps to its limit and glides to a real stop", (id) => {
     const { handling } = SHIPS[id]
-    const early = speed(fly(id, 0.15, RIGHT).s)
-    const { s } = fly(id, 4, RIGHT)
+    const early = speed(fly(id, 0.15, AHEAD).s)
+    const { s } = fly(id, 4, AHEAD)
     expect(early).toBeGreaterThan(5)
     expect(early).toBeLessThan(speed(s) * 0.35)
     expect(speed(s)).toBeGreaterThan(handling.maxSpeed * 0.7)
@@ -67,28 +69,28 @@ describe("the flight", () => {
   })
 
   it("turns with inertia and leans into the turn, both ways", () => {
-    const { s } = fly("ballena", 1.5, RIGHT)
-    const { path } = fly("ballena", 1, DOWN, WORLD, s)
+    const { s } = fly("ballena", 1.5, AHEAD)
+    const { path } = fly("ballena", 1, to(s.x, s.y + 9000), WORLD, s)
     expect(path[2].turn).toBeLessThan(SHIPS.ballena.handling.turnRate * 0.3)
     expect(Math.max(...path.map((p) => p.turn))).toBeLessThanOrEqual(SHIPS.ballena.handling.turnRate + 1e-6)
     expect(Math.max(...path.map((p) => p.roll))).toBeGreaterThan(0.25)
     expect(s.angle).toBeCloseTo(Math.PI / 2, 1)
-    const left = fly("ballena", 1, RIGHT, WORLD, s)
+    const left = fly("ballena", 1, to(s.x + 9000, s.y), WORLD, s)
     expect(Math.min(...left.path.map((p) => p.roll))).toBeLessThan(-0.25)
-    expect(Math.abs(fly("ballena", 3, RIGHT, WORLD, s).s.roll)).toBeLessThan(0.01)
+    expect(Math.abs(fly("ballena", 3, NO_INTENT, WORLD, s).s.roll)).toBeLessThan(0.01)
   })
 
   it("lifts its nose when pushed and drops it when braking", () => {
-    const { s, path } = fly("aro", 0.4, RIGHT)
+    const { s, path } = fly("aro", 0.4, AHEAD)
     expect(Math.max(...path.map((p) => p.pitch))).toBeGreaterThan(0.05)
-    fly("aro", 2, RIGHT, WORLD, s)
+    fly("aro", 2, AHEAD, WORLD, s)
     const braked = fly("aro", 0.5, { ...NO_INTENT, brake: true }, WORLD, s)
     expect(Math.min(...braked.path.map((p) => p.pitch))).toBeLessThan(-0.05)
   })
 
   it("brakes with weight: not at once, never backwards, and later the heavier it is", () => {
     const stop = (id: ShipId) => {
-      const { s } = fly(id, 3, RIGHT)
+      const { s } = fly(id, 3, AHEAD)
       const from = speed(s)
       const { path, events } = fly(id, 2, { ...NO_INTENT, brake: true }, WORLD, s)
       expect(speed(path[3])).toBeGreaterThan(from * 0.9)
@@ -134,7 +136,7 @@ describe("the flight", () => {
     expect(pass([star]).y).toBeGreaterThan(2003)
     expect(pass([star]).y).toBeLessThan(2060)
     expect(pass([{ ...star, y: 2200 }]).y).toBe(2000)
-    const away = fly("aro", 1, { ...NO_INTENT, move: { x: 0, y: -1 } }, { ...WORLD, stars: [star] }).s
+    const away = fly("aro", 1, AHEAD, { ...WORLD, stars: [star] }, restAt(2000, 2000, -Math.PI / 2)).s
     expect(away.y).toBeLessThan(1950)
     // A ship at rest stays at rest: standing near a star costs nothing.
     expect(isStill(fly("aro", 1, NO_INTENT, { ...WORLD, stars: [star] }).s, NO_INTENT)).toBe(true)
@@ -149,5 +151,93 @@ describe("the flight", () => {
     expect(kicked("grillo").vx).toBeLessThan(kicked("mula").vx)
     expect(kicked("mula").vx).toBeLessThan(0)
     expect(kicked("mula").pitchRate).toBeGreaterThan(0)
+  })
+})
+
+describe("the ship's own controls", () => {
+  const DEG = Math.PI / 180
+
+  it.each(SHIP_IDS)("%s goes where its nose points, and turning takes the way with it", (id) => {
+    for (const angle of [0, 1.2, -2.4]) {
+      const { s } = fly(id, 1, AHEAD, WORLD, restAt(2000, 2000, angle))
+      expect(Math.atan2(s.y - 2000, s.x - 2000)).toBeCloseTo(angle, 5)
+    }
+    const { s } = fly(id, 1.2, AHEAD)
+    fly(id, 0.5, press(1, 1), WORLD, s)
+    const slip = () => Math.atan2(s.vy, s.vx) - s.angle
+    // A little of the old way is still there in the turn, and it settles.
+    expect(Math.abs(slip())).toBeGreaterThan(4 * DEG)
+    expect(Math.abs(slip())).toBeLessThan(45 * DEG)
+    fly(id, 0.9, AHEAD, WORLD, s)
+    expect(Math.abs(slip())).toBeLessThan(4 * DEG)
+  })
+
+  it.each(SHIP_IDS)("%s goes back slower and softer than ahead, without turning round", (id) => {
+    const [ahead, back] = [fly(id, 2, AHEAD).s, fly(id, 2, BACK).s]
+    expect(back.vx).toBeLessThan(-60)
+    expect(back.angle).toBe(0)
+    expect(-back.vx).toBeLessThan(ahead.vx * 0.6)
+    expect(-fly(id, 0.3, BACK).s.vx).toBeLessThan(fly(id, 0.3, AHEAD).s.vx * 0.75)
+    // Going ahead it is a brake first.
+    const { path } = fly(id, 1, BACK, WORLD, { ...ahead })
+    const glides = fly(id, 1, NO_INTENT, WORLD, { ...ahead }).path
+    expect(path[59].vx).toBeLessThan(glides[59].vx * 0.75)
+  })
+
+  it.each(SHIP_IDS)("%s turns a little with a tap and steadily while held, leaning into it", (id) => {
+    const tap = fly(id, 1.5, (t) => (t < 0.08 ? TURN : NOTHING)).s
+    expect(tap.angle).toBeGreaterThan(3 * DEG)
+    expect(tap.angle).toBeLessThan(16 * DEG)
+    expect(isStill(tap, NOTHING)).toBe(true)
+    const { path } = fly(id, 1.4, TURN)
+    const rates = path.slice(60).map((p) => p.turn)
+    expect(path[2].turn).toBeLessThan(rates[0] * 0.3)
+    expect(Math.max(...rates) - Math.min(...rates)).toBeLessThan(0.02)
+    expect(Math.min(...rates)).toBeGreaterThan(1.8)
+    expect(Math.max(...rates)).toBeLessThan(4.2)
+    const flown = fly(id, 1, press(1, -1)).path
+    expect(Math.min(...flown.map((p) => p.roll))).toBeLessThan(-0.2)
+    // Let go, it stops turning soon.
+    const { s } = fly(id, 1, TURN)
+    const from = s.angle
+    fly(id, 0.6, NOTHING, WORLD, s)
+    expect(s.angle - from).toBeLessThan(22 * DEG)
+    expect(Math.abs(s.turn)).toBeLessThan(0.02)
+  })
+
+  it.each(SHIP_IDS)("%s glides when nothing is pressed, and is still fairly soon", (id) => {
+    const { s } = fly(id, 2, AHEAD)
+    const [x, from] = [s.x, speed(s)]
+    fly(id, 0.1, NOTHING, WORLD, s)
+    expect(speed(s)).toBeGreaterThan(from * 0.55)
+    fly(id, 2.4, NOTHING, WORLD, s)
+    expect(speed(s)).toBe(0)
+    expect(s.x - x).toBeGreaterThan(60)
+    expect(s.x - x).toBeLessThan(190)
+  })
+
+  it.each(SHIP_IDS)("%s settles sooner beside a star, and stays right on it", (id) => {
+    const star = { x: 2090, y: 2030, span: 0, reach: 120, hold: 74 }
+    const { s, path } = fly(id, 2, NOTHING, { ...WORLD, rests: [star] }, { ...restAt(2000, 2000, 0), vx: 260 })
+    expect(Math.hypot(s.x - star.x, s.y - star.y)).toBeLessThan(2)
+    expect(isStill(s, NOTHING)).toBe(true)
+    expect(path.findIndex((p) => Math.hypot(p.x - star.x, p.y - star.y) < 34) * STEP_S).toBeLessThan(0.9)
+    // Pressing anything takes it out, and only somebody who flies it is brought in.
+    const out = fly(id, 0.8, press(1), { ...WORLD, rests: [star] }, s).s
+    expect(out.x).toBeGreaterThan(star.x + 60)
+    expect(fly(id, 1, NO_INTENT, { ...WORLD, rests: [star] }, restAt(2060, 2010, 0)).s.x).toBe(2060)
+  })
+
+  it("over an entry it only settles sooner, wherever along it, and is not drawn back into it", () => {
+    const row = { x: 2000, y: 2040, span: 300, reach: 36, hold: 0 }
+    const slide = (rests: World["rests"], x = 1800) =>
+      fly("mula", 2, NOTHING, { ...WORLD, rests }, { ...restAt(x, 2020, Math.PI / 2), vy: 120 }).s
+    const [on, off] = [slide([row]), slide([])]
+    expect(on.x).toBeCloseTo(1800, 5)
+    expect(on.y).toBeGreaterThan(2025)
+    expect(on.y).toBeLessThan(2040)
+    expect(off.y).toBeGreaterThan(on.y + 8)
+    expect(isStill(on, NOTHING)).toBe(true)
+    expect(slide([row], 1650).y).toBeCloseTo(off.y, 5)
   })
 })

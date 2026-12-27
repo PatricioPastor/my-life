@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { chooseShip, chosenShip, forgetForTests, setSoundOn, SHIP_KEY, SOUND_KEY, soundOn, subscribeShip, subscribeSoundOn } from "./remembered"
+import {
+  chooseShip, chosenShip, followsMouse, forgetForTests, MOUSE_KEY, setFollowsMouse, setSoundOn, SHIP_KEY, SOUND_KEY, soundOn, subscribeShip, subscribeSoundOn,
+} from "./remembered"
 
 beforeEach(() => {
   localStorage.clear()
@@ -37,6 +39,14 @@ describe("what the device remembers of the ship", () => {
     expect(localStorage.getItem(SOUND_KEY)).toBe("off")
     forgetForTests()
     expect(soundOn()).toBe(false)
+  })
+
+  it("the mouse does not lead the ship until that is turned on, and it is kept", () => {
+    expect(followsMouse()).toBe(false)
+    setFollowsMouse(true)
+    expect(localStorage.getItem(MOUSE_KEY)).toBe("on")
+    forgetForTests()
+    expect(followsMouse()).toBe(true)
   })
 
   it("with storage blocked, the choice lasts the visit", () => {

@@ -35,11 +35,30 @@ export function nearestTarget(targets: readonly ShipTarget[], at: Point): Near |
   return best && { target: best, on: least <= best.core }
 }
 
+/** How much of the ship comes loose for being beside something it may go into, and how much more for staying. */
+const LOOSE_NEAR = 0.34
+const LOOSE_STAYING = 0.34
+const LOOSE_OVER_ENTRY = 0.5
+
+/** How far apart (0 to 1) the ship comes, by how near it is and how much of its stay is done (`share`). Whole only goes in. */
+export function loosening(near: Near | null, at: Point, share: number): number {
+  if (!near) return 0
+  const { kind, box, wake, core } = near.target
+  // A list is nothing but entries: flying over them says nothing, staying on one does.
+  if (kind === "entry") return share * LOOSE_OVER_ENTRY
+  const close = Math.min(Math.max((wake - distanceTo(at, box)) / (wake - core), 0), 1)
+  return close * LOOSE_NEAR + share * LOOSE_STAYING
+}
+
 export interface Dwell {
   /** Where the ship is now; answers with what it has just gone into. */
   update(near: Near | null, speed: number, now: number): ShipTarget | null
   /** When what it is on takes it, if it stays: a ship at rest asks for no frames. Null when it is on nothing. */
   wait(): number | null
+  /** How much of its stay is done, 0 to 1. */
+  share(now: number): number
+  /** What it has come out of and is still beside. */
+  left(): string | null
   /** The ship comes out of this one: it is not taken back until it has gone away from it. */
   leave(id: string): void
 }
@@ -62,6 +81,8 @@ export function createDwell(): Dwell {
       return target
     },
     wait: () => on && on.since + on.stay,
+    share: (now) => (on ? Math.min((now - on.since) / Math.max(on.stay, 1), 1) : 0),
+    left: () => left,
     leave(id) {
       left = id
       on = null

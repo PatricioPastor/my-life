@@ -61,6 +61,63 @@ function start(over: Partial<SkyRendererOptions> = {}, width = 1200, height = 60
 const onScreen = () => fake.draws.filter((d) => !d.offscreen)
 const offScreen = () => fake.draws.filter((d) => d.offscreen)
 
+describe("a shot through the sky", () => {
+  const parts = () => fake.uniforms.uPartCount?.[0]
+
+  it("parts the dust along its way, for about a second and a half, and asks the shader for nothing otherwise", () => {
+    const { renderer } = start()
+    vi.advanceTimersByTime(100)
+    expect(parts()).toBe(0)
+    renderer!.part({ x: 200, y: 100 }, { x: 700, y: 400 }, 0.5)
+    vi.advanceTimersByTime(50)
+    expect(parts()).toBe(1)
+    // Places of the sky: y up.
+    expect(fake.uniforms.uPart.slice(0, 4)).toEqual([200, 500, 700, 200])
+    expect(fake.uniforms.uPartAt[1]).toBeCloseTo(0.5)
+    vi.advanceTimersByTime(1700)
+    expect(parts()).toBe(0)
+  })
+
+  it("belongs to the sky that is there, also once it has been moved", () => {
+    const { renderer } = start({ getPan: () => ({ x: 60, y: -30 }) })
+    vi.advanceTimersByTime(100)
+    renderer!.part({ x: 200, y: 100 }, { x: 700, y: 100 }, 0.5)
+    vi.advanceTimersByTime(50)
+    expect(fake.uniforms.uPart.slice(0, 4)).toEqual([140, 470, 640, 470])
+  })
+
+  it("answers with the loose stars beside it, on the screen, and never keeps more ways than it can draw", () => {
+    const { renderer } = start()
+    vi.advanceTimersByTime(100)
+    const stars = renderer!.part({ x: 0, y: 300 }, { x: 1200, y: 300 }, 0.5)
+    expect(stars.length).toBeGreaterThan(3)
+    for (const { y } of stars) expect(Math.abs(y - 300)).toBeLessThan(18)
+    for (let i = 0; i < 30; i++) renderer!.part({ x: 0, y: 10 * i }, { x: 1200, y: 10 * i }, 0.5)
+    vi.advanceTimersByTime(50)
+    expect(parts()).toBe(10)
+  })
+
+  it("does nothing with less motion", () => {
+    reduced = true
+    const { renderer } = start()
+    vi.advanceTimersByTime(100)
+    expect(renderer!.part({ x: 0, y: 300 }, { x: 1200, y: 300 }, 0.5)).toEqual([])
+    expect(parts()).toBe(0)
+  })
+
+  it("a star that is reached sends a small ring through the gas, and the light stays where it was", () => {
+    const { renderer } = start()
+    vi.advanceTimersByTime(100)
+    const lamp = fake.uniforms.uPointer
+    renderer!.ring({ x: 300, y: 200 })
+    vi.advanceTimersByTime(17)
+    expect(fake.uniforms.uRipple.slice(0, 2)).toEqual([300, 400])
+    expect(fake.uniforms.uRipple[3]).toBeGreaterThan(0)
+    expect(fake.uniforms.uRipple[3]).toBeLessThan(0.6)
+    expect(Math.abs(fake.uniforms.uPointer[0] - lamp[0])).toBeLessThan(20)
+  })
+})
+
 describe("the two passes", () => {
   it("draws the gas once per cell off screen, then the screen, which never runs the field", () => {
     start()

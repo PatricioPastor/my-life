@@ -1,18 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { attachHand, type HandOptions } from "./hand"
+import { attachHand, type Hand, type HandOptions } from "./hand"
 
 let stage: HTMLElement
-let detach: () => void
+let hand: Hand
+let follows: boolean
 let calls: Required<{ [K in keyof Omit<HandOptions, "stage">]: ReturnType<typeof vi.fn> }>
+const IDLE = { thrust: 0, turn: 0 }
 beforeEach(() => {
+  follows = false
   stage = document.createElement("main")
   stage.innerHTML = `<button id="star">Historias</button><div data-ship-ui><button id="ship">Nave</button></div><p id="sky"></p>`
   document.body.append(stage)
-  calls = { steer: vi.fn(), letGo: vi.fn(), enter: vi.fn(() => false), entering: vi.fn(() => false), touched: vi.fn() }
-  detach = attachHand({ stage, ...calls } as unknown as HandOptions)
+  calls = {
+    steer: vi.fn(), letGo: vi.fn(), enter: vi.fn(() => false), entering: vi.fn(() => false), touched: vi.fn(), fire: vi.fn(), shootAt: vi.fn(),
+    followsMouse: vi.fn(() => follows),
+  }
+  hand = attachHand({ stage, ...calls } as unknown as HandOptions)
 })
 afterEach(() => {
-  detach()
+  hand.detach()
   stage.remove()
   document.body.innerHTML = ""
 })
@@ -29,23 +35,43 @@ const pointer = (type: string, x: number, y: number, init: PointerEventInit = {}
 const last = () => calls.steer.mock.calls.at(-1)?.[0]
 
 describe("the keys of the ship", () => {
-  it("flies with the arrows and with WASD, diagonals no faster than the rest", () => {
-    key("ArrowRight")
-    expect(last()).toMatchObject({ move: { x: 1, y: 0 }, target: null })
-    key("KeyW")
-    expect(last().move.x).toBeCloseTo(Math.SQRT1_2)
-    expect(last().move.y).toBeCloseTo(-Math.SQRT1_2)
-    key("ArrowRight", "keyup")
-    expect(last()).toMatchObject({ move: { x: 0, y: -1 } })
-    key("KeyW", "keyup")
-    expect(last()).toMatchObject({ move: null })
+  it.each([
+    ["ArrowUp", "KeyW", { thrust: 1, turn: 0 }], ["ArrowDown", "KeyS", { thrust: -1, turn: 0 }],
+    ["ArrowLeft", "KeyA", { thrust: 0, turn: -1 }], ["ArrowRight", "KeyD", { thrust: 0, turn: 1 }],
+  ])("%s and %s are the ship's own controls", (arrow, letter, helm) => {
+    for (const code of [arrow, letter]) {
+      key(code)
+      expect(last()).toMatchObject({ helm, target: null, brake: false })
+      expect(hand.helm()).toEqual(helm)
+      key(code, "keyup")
+      expect(last()).toMatchObject({ helm: IDLE })
+    }
   })
 
-  it("brakes with the space bar, held", () => {
+  it("pushes and turns at once, two ways to say the same are one, and opposite ones cancel out", () => {
+    key("ArrowUp")
+    key("KeyA")
+    expect(last().helm).toEqual({ thrust: 1, turn: -1 })
+    key("KeyW")
+    expect(last().helm).toEqual({ thrust: 1, turn: -1 })
+    key("ArrowUp", "keyup")
+    expect(last().helm).toEqual({ thrust: 1, turn: -1 })
+    key("KeyD")
+    expect(last().helm).toEqual({ thrust: 1, turn: 0 })
+    // A key held down repeats itself: it says nothing new.
+    const { length } = calls.steer.mock.calls
+    key("KeyD", "keydown", { repeat: true })
+    expect(calls.steer.mock.calls).toHaveLength(length)
+  })
+
+  it("space is the trigger, held or tapped, and brakes nothing", () => {
     key("Space")
-    expect(last()).toMatchObject({ brake: true })
-    key("Space", "keyup")
-    expect(last()).toMatchObject({ brake: false })
+    key("Space", "keydown", { repeat: true })
+    expect(calls.fire.mock.calls).toEqual([[true]])
+    expect(calls.steer).not.toHaveBeenCalled()
+    expect(calls.touched).not.toHaveBeenCalled()
+    expect(key("Space", "keyup").defaultPrevented).toBe(true)
+    expect(calls.fire).toHaveBeenLastCalledWith(false)
   })
 
   it("keeps what it uses from the sky, and leaves the rest alone", () => {
@@ -73,36 +99,82 @@ describe("the keys of the ship", () => {
     expect(key("Enter").defaultPrevented).toBe(true)
   })
 
+  it("Enter too soon does not press the ship, which would let go of it", () => {
+    stage.querySelector<HTMLElement>("#ship")!.focus()
+    expect(key("Enter").defaultPrevented).toBe(true)
+    expect(calls.letGo).not.toHaveBeenCalled()
+  })
+
   it("does nothing under a dialog or while typing", () => {
     const dialog = document.createElement("div")
     dialog.setAttribute("role", "dialog")
     document.body.append(dialog)
     expect(key("ArrowLeft").defaultPrevented).toBe(false)
+    expect(key("Space").defaultPrevented).toBe(false)
+    expect(calls.fire).not.toHaveBeenCalled()
     expect(key("Escape").defaultPrevented).toBe(false)
     expect(calls.letGo).not.toHaveBeenCalled()
     dialog.remove()
   })
 
-  it("forgets the keys when the window loses them", () => {
+  it.each<[string, () => void]>([
+    ["the window loses them", () => window.dispatchEvent(new Event("blur"))],
+    ["the tab is hidden", () => {
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true)
+      document.dispatchEvent(new Event("visibilitychange"))
+      hidden.mockRestore()
+    }],
+    // A Mac never tells that a key was let go while Command was down.
+    ["Command goes down", () => key("MetaLeft", "keydown", { key: "Meta", metaKey: true })],
+  ])("no key is stuck when %s", (_what, lose) => {
     key("ArrowRight")
-    window.dispatchEvent(new Event("blur"))
-    expect(last()).toMatchObject({ move: null })
+    key("ArrowUp")
+    key("Space")
+    lose()
+    expect(last()).toMatchObject({ helm: IDLE, target: null })
+    expect(hand.helm()).toEqual(IDLE)
+    expect(calls.fire).toHaveBeenLastCalledWith(false)
+  })
+
+  it("a key let go under a dialog is let go", () => {
+    key("ArrowUp")
+    const dialog = document.createElement("div")
+    dialog.setAttribute("role", "dialog")
+    document.body.append(dialog)
+    key("ArrowUp", "keyup")
+    expect(hand.helm()).toEqual(IDLE)
+    dialog.remove()
   })
 })
 
 describe("the pointer of the ship", () => {
-  it("is a place to fly to: the mouse just by moving", () => {
+  it("the mouse never leads the ship: over the sky it is what it always was", () => {
+    const pressed = vi.fn()
+    stage.addEventListener("pointerdown", pressed)
+    pointer("pointermove", 300, 200)
+    pointer("pointerdown", 300, 200)
+    pointer("pointerup", 300, 200)
+    document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))
+    expect(calls.steer).not.toHaveBeenCalled()
+    expect(calls.touched).not.toHaveBeenCalled()
+    expect(calls.shootAt).not.toHaveBeenCalled()
+    expect(pressed).toHaveBeenCalledTimes(1)
+  })
+
+  it("leads just by moving if the visitor turned that on", () => {
+    follows = true
     pointer("pointermove", 300, 200)
     expect(last()).toMatchObject({ target: { x: 300, y: 200 }, brake: false })
     expect(calls.touched).toHaveBeenCalled()
   })
 
-  it("a key takes over from the mouse until it moves again", () => {
+  it("a key takes over from a mouse that leads, until it moves again", () => {
+    follows = true
     pointer("pointermove", 300, 200)
     key("ArrowLeft")
-    expect(last()).toMatchObject({ target: null, move: { x: -1, y: 0 } })
+    expect(last()).toMatchObject({ target: null, helm: { thrust: 0, turn: -1 } })
     key("ArrowLeft", "keyup")
-    expect(last()).toMatchObject({ target: null, move: null })
+    expect(last()).toMatchObject({ target: null, helm: IDLE })
     pointer("pointermove", 310, 200)
     expect(last()).toMatchObject({ target: { x: 310, y: 200 } })
   })
@@ -118,7 +190,8 @@ describe("the pointer of the ship", () => {
     expect(last()).toMatchObject({ target: null, brake: true })
   })
 
-  it("a press never reaches the sky, but a click on a star is still a click", () => {
+  it("a press of a mouse that leads never reaches the sky, but a click on a star is still a click", () => {
+    follows = true
     const pressed = vi.fn()
     const clicked = vi.fn()
     stage.addEventListener("pointerdown", pressed)
@@ -129,6 +202,42 @@ describe("the pointer of the ship", () => {
     star.click()
     expect(pressed).not.toHaveBeenCalled()
     expect(clicked).toHaveBeenCalledTimes(1)
+  })
+
+  describe("a finger's quick tap", () => {
+    const tap = (on: Element, ms = 60, to = 10) => {
+      const clock = vi.spyOn(performance, "now").mockReturnValue(1000)
+      pointer("pointerdown", 10, 20, { pointerType: "touch", pointerId: 2 }, on)
+      if (to !== 10) pointer("pointermove", to, 20, { pointerType: "touch", pointerId: 2 }, on)
+      clock.mockReturnValue(1000 + ms)
+      pointer("pointerup", to, 20, { pointerType: "touch", pointerId: 2 }, on)
+      clock.mockRestore()
+    }
+
+    it("shoots there, over the empty sky", () => {
+      tap(stage.querySelector("#sky")!)
+      expect(calls.shootAt.mock.calls).toEqual([[{ x: 10, y: 20 }]])
+      expect(last()).toMatchObject({ target: null, brake: true })
+    })
+
+    it("does not on a star, nor when it led the ship, nor under a dialog", () => {
+      tap(stage.querySelector("#star")!)
+      tap(stage.querySelector("#sky")!, 600)
+      tap(stage.querySelector("#sky")!, 60, 90)
+      tap(stage.querySelector("#ship")!)
+      const dialog = document.createElement("div")
+      dialog.setAttribute("role", "dialog")
+      document.body.append(dialog)
+      tap(stage.querySelector("#sky")!)
+      dialog.remove()
+      expect(calls.shootAt).not.toHaveBeenCalled()
+    })
+
+    it("does not when the browser took the finger for itself", () => {
+      pointer("pointerdown", 10, 20, { pointerType: "touch", pointerId: 2 })
+      pointer("pointercancel", 10, 20, { pointerType: "touch", pointerId: 2 })
+      expect(calls.shootAt).not.toHaveBeenCalled()
+    })
   })
 
   it("a finger that steered from a star did not choose it", () => {
@@ -250,7 +359,7 @@ describe("the pointer of the ship", () => {
   })
 
   it("gives everything back when it is detached", () => {
-    detach()
+    hand.detach()
     key("ArrowRight")
     pointer("pointermove", 1, 1)
     expect(calls.steer).not.toHaveBeenCalled()

@@ -24,9 +24,24 @@ export interface Star extends Point {
   radius: number
 }
 
-/** What the pilot wants. `move` is a direction up to length 1; `target` is a place to fly to and hold. */
+/** The ship's own controls: `thrust` along its nose (1 ahead, -1 back) and `turn` (1 to its right). */
+export interface Helm {
+  thrust: number
+  turn: number
+}
+
+/** A place where a ship that nobody pushes comes to rest: a point, or a line `span` px to each side of it. */
+export interface Rest extends Point {
+  span: number
+  /** Within this many px it settles sooner. */
+  reach: number
+  /** Within these it is brought in, and stays. With 0 it only settles, where it is. */
+  hold: number
+}
+
+/** What the pilot wants. `helm` flies it as a ship, also with nothing pressed; `target` is a place to fly to and hold. */
 export interface Intent {
-  move: Point | null
+  helm: Helm | null
   target: Point | null
   brake: boolean
   /** Share of the ship's speed to use: 1 when flown, less when it drifts on its own. */
@@ -37,11 +52,14 @@ export interface Intent {
   face?: number
 }
 
-export const NO_INTENT: Intent = { move: null, target: null, brake: false, pace: 1 }
+export const NO_INTENT: Intent = { helm: null, target: null, brake: false, pace: 1 }
+/** The visitor has the controls and presses nothing. */
+export const IDLE_HELM: Helm = { thrust: 0, turn: 0 }
 
 export interface World {
   bounds: Bounds
   stars: readonly Star[]
+  rests?: readonly Rest[]
 }
 
 export interface FlightState {
@@ -56,11 +74,13 @@ export interface FlightState {
   rollRate: number
   pitch: number
   pitchRate: number
-  /** How hard the engines and the brake are actually working, 0 to 1: neither starts at once. */
+  /** How hard the engines (below 0, in reverse) and the brake are actually working: neither starts at once. */
   thrust: number
   braking: number
   /** Close enough to its target to hold there. */
   holding: boolean
+  /** A place to rest is bringing it in. */
+  drawn: boolean
   /** The edges it is past right now, one bit each, so a hit is told once. */
   touching: number
 }
@@ -70,7 +90,7 @@ export type FlightEvent =
   | { type: "brake"; strength: number }
 
 export const restAt = (x: number, y: number, angle = -0.6): FlightState => ({
-  x, y, vx: 0, vy: 0, angle, turn: 0, roll: 0, rollRate: 0, pitch: 0, pitchRate: 0, thrust: 0, braking: 0, holding: false, touching: 0,
+  x, y, vx: 0, vy: 0, angle, turn: 0, roll: 0, rollRate: 0, pitch: 0, pitchRate: 0, thrust: 0, braking: 0, holding: false, drawn: false, touching: 0,
 })
 
 /** It holds inside the first distance from its target and leaves again past the second, so a still hand never shakes it. */
@@ -86,6 +106,22 @@ const PULL = 150
 const WALL_SPRING = 110
 const WALL_DAMPING = 9
 const BUMP_SPEED = 40
+/** By hand it turns at this share of its fastest, and takes and leaves a turn at these shares of its quickness. */
+const HELM_TURN = 0.78
+const HELM_TAKES = 0.75
+const HELM_LEAVES = 1.3
+/** Back is slower and softer than ahead, and going ahead it is first of all a brake. */
+const REVERSE_SPEED = 0.45
+const REVERSE_PUSH = 0.6
+const REVERSE_BRAKE = 0.7
+/** By hand the hull holds its course better: the slip of a turn is seen, and settles. */
+const HELM_GRIP = 3
+/** With nothing pushing it loses speed this much faster than its own drag, and faster still beside a place to rest. */
+const COAST_DRAG = 1.9
+const REST_DRAG = 4.5
+/** How fast it is brought in, and when it is there. */
+const REST_SPEED = 130
+const REST_PX = 1.5
 /** The hull's lean and lift are springs: they arrive with weight and settle once. */
 const LEAN = { stiffness: 70, damping: 12.5 }
 const LIFT = { stiffness: 60, damping: 11 }
@@ -93,7 +129,7 @@ const MAX_LIFT = 0.3
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
 /** The shortest way round from one angle to another. */
-const shortest = (from: number, to: number) => {
+export const shortest = (from: number, to: number) => {
   const d = (to - from) % (Math.PI * 2)
   return d > Math.PI ? d - Math.PI * 2 : d < -Math.PI ? d + Math.PI * 2 : d
 }
@@ -102,18 +138,28 @@ const shortest = (from: number, to: number) => {
 function wantedVelocity(s: FlightState, intent: Intent, h: Handling): Point | null {
   if (intent.brake) return null
   const top = h.maxSpeed * intent.pace
-  if (intent.move) {
-    const length = Math.hypot(intent.move.x, intent.move.y)
-    if (length < 0.05) return null
-    const speed = (top * Math.min(length, 1)) / length
-    return { x: intent.move.x * speed, y: intent.move.y * speed }
-  }
   if (!intent.target || s.holding) return null
   const [dx, dy] = [intent.target.x - s.x, intent.target.y - s.y]
   const distance = Math.hypot(dx, dy) || 1
   // As fast as the brakes can still undo before arriving.
   const speed = Math.min(top, Math.sqrt(2 * h.brake * 0.42 * intent.pace * distance))
   return { x: (dx / distance) * speed, y: (dy / distance) * speed }
+}
+
+/** How hard the engines have to push for a speed along the nose, 0 to 1. */
+const pushFor = (speed: number, forward: number, h: Handling) =>
+  clamp((speed - forward) / (h.maxSpeed * 0.16) + (speed * h.drag) / h.thrust, 0, 1)
+
+/** The nearest place to rest within reach of a ship that nobody pushes, and the way to it. */
+function restBeside(s: FlightState, rests: readonly Rest[] | undefined) {
+  let best: { dx: number; dy: number; distance: number; rest: Rest } | null = null
+  for (const rest of rests ?? []) {
+    const dx = clamp(s.x, rest.x - rest.span, rest.x + rest.span) - s.x
+    const dy = rest.y - s.y
+    const distance = Math.hypot(dx, dy)
+    if (distance <= rest.reach && distance < (best?.distance ?? Infinity)) best = { dx, dy, distance, rest }
+  }
+  return best
 }
 
 /** One fixed step, in place. What happened during it is added to `events`. */
@@ -125,6 +171,7 @@ export function stepFlight(s: FlightState, intent: Intent, world: World, h: Hand
   } else s.holding = false
 
   const parking = intent.exact === true && s.holding
+  const helm = intent.brake ? null : intent.helm
   const wanted = wantedVelocity(s, intent, h)
   const speed = Math.hypot(s.vx, s.vy)
   const [nx, ny] = [Math.cos(s.angle), Math.sin(s.angle)]
@@ -133,23 +180,33 @@ export function stepFlight(s: FlightState, intent: Intent, world: World, h: Hand
   // Turning: a steering torque with inertia. The nose follows what is asked, never faster than the ship can.
   const facing = parking && intent.face !== undefined ? shortest(s.angle, intent.face) : 0
   const error = wanted ? shortest(s.angle, Math.atan2(wanted.y, wanted.x)) : facing
-  const turnWanted = clamp(error * 6.5, -h.turnRate, h.turnRate)
-  s.turn += clamp((turnWanted - s.turn) * 14, -h.turnAccel, h.turnAccel) * dt
+  if (helm) {
+    const turnWanted = helm.turn * h.turnRate * HELM_TURN
+    const quickness = h.turnAccel * (helm.turn === 0 || helm.turn * s.turn < 0 ? HELM_LEAVES : HELM_TAKES)
+    s.turn += clamp((turnWanted - s.turn) * 12, -quickness, quickness) * dt
+  } else {
+    const turnWanted = clamp(error * 6.5, -h.turnRate, h.turnRate)
+    s.turn += clamp((turnWanted - s.turn) * 14, -h.turnAccel, h.turnAccel) * dt
+  }
   s.angle += s.turn * dt
 
   // Engines: they push along the nose, and only once it points more or less the right way.
   const wantedSpeed = wanted ? Math.hypot(wanted.x, wanted.y) : 0
   const aligned = wanted ? Math.max(Math.cos(error), 0) : 0
-  const needed = clamp((wantedSpeed - forward) / (h.maxSpeed * 0.16) + (wantedSpeed * h.drag) / h.thrust, 0, 1)
-  const thrust = wanted ? aligned * needed : 0
-  s.thrust += (thrust - s.thrust) * (1 - Math.exp(-dt * (thrust > s.thrust ? 14 : 7)))
-  if (s.thrust < 0.002) s.thrust = 0
+  const reversing = helm !== null && helm.thrust < 0
+  const thrust =
+    reversing ? helm.thrust * REVERSE_PUSH * pushFor(h.maxSpeed * REVERSE_SPEED, -forward, h)
+    : helm ? helm.thrust * pushFor(h.maxSpeed, forward, h)
+    : wanted ? aligned * pushFor(wantedSpeed, forward, h) : 0
+  s.thrust += (thrust - s.thrust) * (1 - Math.exp(-dt * (Math.abs(thrust) > Math.abs(s.thrust) ? 14 : 7)))
+  if (Math.abs(s.thrust) < 0.002) s.thrust = 0
 
   // The brake: asked for, holding a place, arriving too fast, or still flying away from where it now wants to go.
   const excess = wanted ? forward - wantedSpeed : 0
   const away = wanted ? -(s.vx * wanted.x + s.vy * wanted.y) / (wantedSpeed * h.maxSpeed) : 0
   const brake =
     intent.brake || (intent.target && s.holding && !parking) ? 1
+    : reversing ? clamp(forward / 80, 0, REVERSE_BRAKE)
     : intent.target && excess > 12 ? clamp(excess / 90, 0, 1)
     : clamp(away * 1.4, 0, TURN_BRAKE)
   const wasBraking = s.braking
@@ -162,10 +219,13 @@ export function stepFlight(s: FlightState, intent: Intent, world: World, h: Hand
   s.vy += ny * s.thrust * h.thrust * dt
   // Sliding sideways fades faster than gliding ahead: that is what makes it go where it points.
   const side = s.vy * nx - s.vx * ny
-  const kept = side * (1 - Math.exp(-h.grip * dt))
+  const kept = side * (1 - Math.exp(-(h.grip + (helm ? HELM_GRIP : 0)) * dt))
   s.vx += ny * kept
   s.vy -= nx * kept
-  const glide = Math.exp(-h.drag * dt)
+  const pushed = helm !== null && helm.thrust !== 0
+  const beside = helm && !pushed && helm.turn === 0 ? restBeside(s, world.rests) : null
+  const held = beside !== null && beside.distance < beside.rest.hold
+  const glide = Math.exp(-(h.drag + (helm && !pushed ? COAST_DRAG : 0) + (beside && !held ? REST_DRAG : 0)) * dt)
   s.vx *= glide
   s.vy *= glide
   const moving = Math.hypot(s.vx, s.vy)
@@ -195,19 +255,33 @@ export function stepFlight(s: FlightState, intent: Intent, world: World, h: Hand
   }
   bounce(s, world.bounds, h, events)
   if (parking && intent.target) park(s, intent.target)
+  s.drawn = held && bringIn(s, beside)
   // At rest it is really still, or it would never stop costing.
-  if (!wanted && !parking && Math.hypot(s.vx, s.vy) < 1.5) s.vx = s.vy = 0
+  if (!wanted && !pushed && !parking && !s.drawn && Math.hypot(s.vx, s.vy) < 1.5) s.vx = s.vy = 0
   s.x += s.vx * dt
   s.y += s.vy * dt
 
   // Lean with the turn, in proportion to the speed it is taken at; lift with the push.
   const accel = ((s.vx - beforeX) * nx + (s.vy - beforeY) * ny) / dt
-  const lean = (s.turn / h.turnRate) * h.bank * (0.35 + 0.65 * Math.min(now / (h.maxSpeed * 0.6), 1))
+  const lean = (s.turn / (h.turnRate * (helm ? HELM_TURN : 1))) * h.bank * (0.35 + 0.65 * Math.min(now / (h.maxSpeed * 0.6), 1))
   const lift = clamp(accel / h.thrust, -1, 1) * MAX_LIFT
   s.rollRate += ((lean - s.roll) * LEAN.stiffness - s.rollRate * LEAN.damping) * dt
   s.roll += s.rollRate * dt
   s.pitchRate += ((lift - s.pitch) * LIFT.stiffness - s.pitchRate * LIFT.damping) * dt
   s.pitch += s.pitchRate * dt
+}
+
+/** The place it was let go beside takes it, softly; false once it is there. */
+function bringIn(s: FlightState, { dx, dy, distance }: { dx: number; dy: number; distance: number }): boolean {
+  if (distance < REST_PX && Math.hypot(s.vx, s.vy) < 4) {
+    s.vx = s.vy = 0
+    return false
+  }
+  const settle = 1 - Math.exp(-STEP_S * 16)
+  const speed = Math.min(distance * 5, REST_SPEED) / Math.max(distance, 0.01)
+  s.vx += (dx * speed - s.vx) * settle
+  s.vy += (dy * speed - s.vy) * settle
+  return true
 }
 
 /** The last few px into a place, as if it were moored: no engines, no overshoot. */
@@ -257,9 +331,9 @@ export function kick(s: FlightState, dx: number, dy: number, h: Handling): void 
 /** Nothing left to move: the loop can stop. */
 export function isStill(s: FlightState, intent: Intent): boolean {
   return (
-    s.vx === 0 && s.vy === 0 && s.thrust < 0.01 && Math.abs(s.turn) < 0.01 && Math.abs(s.roll) < 0.004 &&
+    s.vx === 0 && s.vy === 0 && !s.drawn && Math.abs(s.thrust) < 0.01 && Math.abs(s.turn) < 0.01 && Math.abs(s.roll) < 0.004 &&
     Math.abs(s.rollRate) < 0.02 && Math.abs(s.pitch) < 0.004 && Math.abs(s.pitchRate) < 0.02 &&
-    !intent.move && (!intent.target || s.holding) &&
+    !(intent.helm && (intent.helm.thrust || intent.helm.turn)) && (!intent.target || s.holding) &&
     (intent.face === undefined || !intent.exact || Math.abs(shortest(s.angle, intent.face)) < 0.03)
   )
 }

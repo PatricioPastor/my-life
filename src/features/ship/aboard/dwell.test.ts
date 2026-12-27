@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { createDwell, nearestTarget, STAY_MS, type ShipTarget } from "./dwell"
+import { createDwell, loosening, nearestTarget, STAY_MS, type ShipTarget } from "./dwell"
 
 const star = (id: string, x: number, y: number, over: Partial<ShipTarget> = {}): ShipTarget => ({
   id, kind: "star", box: { left: x, right: x, top: y, bottom: y }, wake: 120, core: 34, ...over,
@@ -62,6 +62,36 @@ describe("getting into a star", () => {
     dwell.update(null, 0, 5100)
     dwell.update(on, 0, 5200)
     expect(dwell.update(on, 0, 5600)?.id).toBe("a")
+  })
+
+  it("tells how much of the stay is done, and what it has come out of", () => {
+    const dwell = createDwell()
+    const on = nearestTarget([A], { x: 500, y: 300 })
+    expect(dwell.share(0)).toBe(0)
+    dwell.update(on, 0, 1000)
+    expect(dwell.share(1000 + STAY_MS.star / 2)).toBeCloseTo(0.5)
+    dwell.update(on, 400, 1200)
+    expect(dwell.share(1200)).toBe(0)
+    dwell.leave("a")
+    expect(dwell.left()).toBe("a")
+    dwell.update(null, 0, 1300)
+    expect(dwell.left()).toBeNull()
+  })
+
+  it("the ship comes apart by how near it is and how long it has stayed, never whole", () => {
+    const at = (x: number, share = 0) => loosening(nearestTarget([A], { x, y: 300 }), { x, y: 300 }, share)
+    expect(at(700)).toBe(0)
+    expect(at(615)).toBeLessThan(0.02)
+    const away = [610, 580, 550, 530].map((x) => at(x))
+    expect(away).toEqual([...away].sort((a, b) => a - b))
+    expect(at(505)).toBeGreaterThan(0.1)
+    expect(at(505, 1)).toBeGreaterThan(at(505, 0.4))
+    expect(at(505, 1)).toBeLessThan(0.7)
+    const row: ShipTarget = { id: "row", kind: "entry", box: { left: 50, right: 600, top: 100, bottom: 172 }, wake: 0, core: 0 }
+    const over = (share: number) => loosening(nearestTarget([row], { x: 300, y: 140 }), { x: 300, y: 140 }, share)
+    // A list is full of entries: only staying on one starts it.
+    expect(over(0)).toBe(0)
+    expect(over(0.6)).toBeGreaterThan(0.2)
   })
 
   it("a portal takes the ship the moment it is flown into, at any speed", () => {

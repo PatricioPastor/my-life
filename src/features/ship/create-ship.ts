@@ -1,13 +1,16 @@
+import { createLooseCells, type LooseCells } from "./crossing/loose-cells"
 import {
-  between, createStepper, isStill, kick, NO_INTENT, restAt, STEP_S, stepFlight,
+  between, createStepper, IDLE_HELM, isStill, kick, NO_INTENT, restAt, shortest, STEP_S, stepFlight,
   type FlightEvent, type Intent, type Point, type World,
 } from "./flight/flight"
 import { createPool } from "./particles/particles"
-import { createTrail, type Nozzle } from "./particles/emitters"
+import { createChance, createTrail, type Nozzle } from "./particles/emitters"
 import { createParticleLayer } from "./particles/particle-layer"
 import { chosenShip } from "./remembered"
 import { SHIPS, type ShipId } from "./ships/catalog"
 import { shipModel } from "./ships/models"
+import { createTrigger, GUNS } from "./shots/gun"
+import { createShots, type Range } from "./shots/shots"
 import { headingFor, project, viewMatrix } from "./solid/projection"
 import { createShipPainter, shipSheet, type ShipPainter } from "./solid/ship-painter"
 import type { GlyphSheet } from "./solid/glyph-sheet"
@@ -28,6 +31,8 @@ export interface ShipFrame {
   /** The star it is within reach of, and how near: 0 at the rim, 1 on it. */
   near: { id: string; share: number } | null
   particles: number
+  /** Characters of the ship that are away from it, on their way into something or back. */
+  loose: number
 }
 
 export interface ShipOptions {
@@ -37,6 +42,8 @@ export interface ShipOptions {
   /** Less motion: it appears where it belongs, and leaves no trail. */
   reduced?: boolean
   sound?: ShipSound
+  /** What there is to shoot at. Without it a shot only stirs some dust. */
+  range?: Range
   onFrame?: (frame: Readonly<ShipFrame>) => void
   onEvent?: (event: ShipEvent) => void
 }
@@ -61,9 +68,17 @@ export interface ShipEngine {
   show(on: boolean): void
   /** Coarser turns and a shorter trail, for a slow device. It also finds out by itself. */
   setSimple(on: boolean): void
-  /** Flies into a point and disappears. The place can open at once: nothing has to wait for the promise. */
+  /** The trigger: a press is a shot, and held it goes on in short bursts. Only while the visitor has the controls. */
+  fire(on: boolean): void
+  /** One shot toward a point: it turns there, and the shot leaves almost at once. */
+  shootAt(point: Point): void
+  /** It is beside something it may go into: it starts to come apart toward it, `amount` (0 to 1) of the way. Null: whole again. */
+  loosen(toward: Point | null, amount: number): void
+  /** The sky moved under it: what it left there goes along. */
+  slide(dx: number, dy: number): void
+  /** Comes apart into a point and disappears. The place can open at once: nothing has to wait for the promise. */
   enter(point: Point): Promise<void>
-  /** Comes out of a point, along an angle. */
+  /** Comes out of a point, putting itself together, along an angle. */
   leave(point: Point, angle?: number): Promise<void>
   /** Silent while an entry's audio plays. */
   hush(on: boolean): void
@@ -75,11 +90,19 @@ const DRIFT_PACE = 0.3
 const HURRY_PACE = 0.8
 /** This near a stop of its route it turns to the next one. */
 const STOP_PX = 26
-const ENTER_S = 0.46
-const LEAVE_S = 0.42
-/** How small it looks at the far end of a portal. */
-const FAR = 0.12
-const POOL = 240
+const ENTER_S = 0.45
+const LEAVE_S = 0.45
+/** With less motion it only fades. */
+const FADE_S = 0.16
+/** Going in, what is left of it moves this far at most: its characters do the rest of the way. */
+const LUNGE_PX = 60
+const POOL = 360
+/** Asked to shoot at a point, it turns to it for this long at most before the shot leaves, and a little more after. */
+const AIM_S = 0.2
+const AIMED = 0.18
+const AFTER_AIM_S = 0.5
+/** With less motion a shot gets this share of the way. */
+const SHORT_SHOT = 0.55
 /**
  * The ship moves on every frame, but its characters are chosen again at most this often: more pictures of a turn only
  * shimmer, and cost twice.
@@ -98,13 +121,15 @@ interface Warp {
   turn: number
   age: number
   length: number
+  /** Only fades, where it is. */
+  fades: boolean
   done: () => void
 }
 
 /** The ship inside `host`, an element that covers the area it flies over. Two canvases are added to it. */
 export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEngine {
   const doc = host.ownerDocument
-  const { onFrame, onEvent, sound = createShipSound() } = options
+  const { onFrame, onEvent, range, sound = createShipSound() } = options
   let id = options.ship ?? chosenShip()
   let size = options.size ?? 108
   let reduced = options.reduced ?? false
@@ -124,6 +149,9 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   const pool = createPool(POOL)
   const trail = createTrail(pool)
   const particles = createParticleLayer(trailCanvas)
+  const shots = createShots(pool, createChance(11))
+  const trigger = createTrigger()
+  const flying = [pool, shots]
   const stepper = createStepper()
 
   let world: World = { bounds: { left: 0, top: 0, right: host.clientWidth, bottom: host.clientHeight }, stars: [] }
@@ -136,10 +164,15 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   let pace = DRIFT_PACE
   let face: number | undefined
   let warp: Warp | null = null
+  /** A shot asked for at a point, and for how long it still turns there. */
+  let aim: { at: Point; left: number; shot: boolean } | null = null
   let visible = false
   let dpr = 1
   let sheet: GlyphSheet | null = null
   let painter: ShipPainter | null = null
+  let loose: LooseCells | null = null
+  /** The ship's characters without their ground, for those that are away from it: made the first time one is. */
+  let looseSheet: GlyphSheet | null = null
   let raf = 0
   let last: number | null = null
   /** When its characters were last chosen while flying. */
@@ -149,17 +182,27 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   let disposed = false
   const events: FlightEvent[] = []
   const nozzles: Nozzle[] = []
-  const frame: ShipFrame = { x: state.x, y: state.y, vx: 0, vy: 0, speed: 0, angle: state.angle, visible, near: null, particles: 0 }
+  const frame: ShipFrame = { x: state.x, y: state.y, vx: 0, vy: 0, speed: 0, angle: state.angle, visible, near: null, particles: 0, loose: 0 }
+  const away = {
+    get alive() {
+      return loose?.away ?? 0
+    },
+    each: (draw: (x: number, y: number, glyph: number, tone: number) => void) => loose?.each(shown, draw),
+  }
 
   function intent(): Intent {
+    if (aim) return { ...NO_INTENT, helm: { thrust: 0, turn: Math.min(Math.max(offAim(aim.at) * 5, -1), 1) } }
     if (piloted) return hand
     return drift.length > 0 ? { ...NO_INTENT, target: drift[0], pace, exact: true, face: drift.length === 1 ? face : undefined } : NO_INTENT
   }
-  const pose = () => ({ heading: headingFor(Math.cos(shown.angle), Math.sin(shown.angle)), pitch: shown.pitch, roll: shown.roll })
+  const offAim = ({ x, y }: Point) => shortest(state.angle, Math.atan2(y - state.y, x - state.x))
+  const poseOf = (s: typeof state) => ({ heading: headingFor(Math.cos(s.angle), Math.sin(s.angle)), pitch: s.pitch, roll: s.roll })
 
   function rebuild() {
     painter = sheet && createShipPainter(hull, sheet, shipModel(id), size)
     painter?.setCoarse(simple)
+    loose = painter && createLooseCells(painter.cells, painter.frame)
+    looseSheet = null
   }
   function measure() {
     dpr = Math.min(window.devicePixelRatio || 1, 3)
@@ -173,7 +216,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
 
   /** Where the engines are now, relative to the ship, and which way they blow. */
   function aimNozzles() {
-    const matrix = viewMatrix(pose())
+    const matrix = viewMatrix(poseOf(shown))
     const { engines } = shipModel(id)
     const unit = size / 2
     nozzles.length = 0
@@ -193,7 +236,10 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       if (!reduced && piloted && visible) {
         trail.step(STEP_S, state, nozzles, size)
       }
+      if (piloted && visible) stepGun()
+      if (loose?.busy) loose.step(STEP_S, state)
     }
+    shots.step(STEP_S)
     const speed = Math.hypot(state.vx, state.vy) / SHIPS[id].handling.maxSpeed
     pool.step(STEP_S, visible ? { x: state.x, y: state.y, speed: Math.min(speed, 1) } : null)
     for (const event of events) {
@@ -209,21 +255,75 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     events.length = 0
   }
 
+  function stepGun() {
+    if (trigger.step(STEP_S, GUNS[id])) shoot(null)
+    if (!aim) return
+    aim.left -= STEP_S
+    const off = Math.abs(offAim(aim.at))
+    if (!aim.shot && (off < AIMED || aim.left <= 0)) {
+      aim.shot = true
+      aim.left = AFTER_AIM_S
+      shoot(aim.at)
+    } else if (aim.shot && (off < AIMED / 2 || aim.left <= 0)) aim = null
+  }
+
+  /** From the nose and along it, or to a point the nose may not have got to yet. */
+  function shoot(to: Point | null) {
+    const gun = GUNS[id]
+    const unit = size / 2
+    const tip = project(viewMatrix(poseOf(state)), shipModel(id).nose)
+    let from = { x: state.x + tip.x * unit, y: state.y + tip.y * unit }
+    let [dx, dy] = [Math.cos(state.angle), Math.sin(state.angle)]
+    if (to) {
+      const [tx, ty] = [to.x - state.x, to.y - state.y]
+      const distance = Math.hypot(tx, ty) || 1
+      if (Math.abs(offAim(to)) > AIMED * 2) from = { x: state.x + (tx / distance) * unit, y: state.y + (ty / distance) * unit }
+      // Right on the ship there is no way to it: it goes where the nose points.
+      if (distance > unit) {
+        const left = Math.hypot(to.x - from.x, to.y - from.y) || 1
+        ;[dx, dy] = [(to.x - from.x) / left, (to.y - from.y) / left]
+      }
+    }
+    const reach = reduced ? gun.speed * gun.life * SHORT_SHOT : undefined
+    const ring: Range | null = range
+      ? {
+          bells: range.bells,
+          part: range.part,
+          rang(bell) {
+            sound.ring(range.bells().findIndex((b) => b.id === bell.id))
+            range.rang(bell)
+          },
+        }
+      : null
+    for (const side of gun.twin > 0 ? [-1, 1] : [0]) {
+      const aside = side * gun.twin * size
+      const muzzle = { x: from.x - dy * aside, y: from.y + dx * aside, dx, dy, vx: state.vx, vy: state.vy }
+      // Two at once open one way through the dust.
+      shots.fire(gun, muzzle, ring && side > 0 ? { ...ring, part: () => [] } : ring, reach)
+      if (!reduced) trail.muzzle(state, muzzle.x, muzzle.y, dx, dy)
+    }
+    if (!reduced) kick(state, -dx * gun.recoil, -dy * gun.recoil, SHIPS[id].handling)
+    sound.play("shot", 0.8)
+  }
+
   function stepWarp(w: Warp) {
     w.age += STEP_S
     const share = Math.min(w.age / w.length, 1)
-    const eased = w.way === "in" ? share * share : 1 - (1 - share) ** 3
-    state.x = w.from.x + (w.to.x - w.from.x) * eased
-    state.y = w.from.y + (w.to.y - w.from.y) * eased
-    state.thrust = w.way === "in" ? 1 : 1 - share
-    const turned = Math.min(share * 2, 1)
+    if (!w.fades) {
+      const [dx, dy] = [w.to.x - w.from.x, w.to.y - w.from.y]
+      const eased = w.way === "in" ? share * share * Math.min(LUNGE_PX / Math.max(Math.hypot(dx, dy), 1), 1) : 1 - (1 - share) ** 3
+      state.x = w.from.x + dx * eased
+      state.y = w.from.y + dy * eased
+    }
+    state.thrust = w.way === "in" || w.fades ? 0 : 1 - share
+    const turned = w.fades ? 0 : Math.min(share * 2, 1)
     state.angle = w.angle + w.turn * turned * (2 - turned)
     if (share < 1) return
     warp = null
     if (w.way === "in") {
       visible = false
-      trail.warp(w.to.x, w.to.y, "out")
-    } else kick(state, Math.cos(state.angle) * 150, Math.sin(state.angle) * 150, SHIPS[id].handling)
+      loose?.clear()
+    } else if (!w.fades) kick(state, Math.cos(state.angle) * 150, Math.sin(state.angle) * 150, SHIPS[id].handling)
     w.done()
   }
 
@@ -231,18 +331,22 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   function render(now?: number) {
     hull.style.visibility = visible ? "visible" : "hidden"
     if (visible && painter) {
-      const { way, age, length } = warp ?? { way: "out", age: 1, length: 1 }
-      const share = Math.min(age / length, 1)
-      const distance = way === "in" ? 1 - (1 - FAR) * share ** 2 : FAR + (1 - FAR) * (1 - (1 - share) ** 2)
       if (now === undefined || now - picturedAt >= PICTURE_MS) {
-        if (painter.draw(pose(), shown.thrust, distance) && now !== undefined) picturedAt = now
+        // In reverse the engines only glow.
+        if (painter.draw(poseOf(shown), shown.thrust < 0 ? 0.2 : shown.thrust) && now !== undefined) picturedAt = now
       }
+      const share = warp ? Math.min(warp.age / warp.length, 1) : 1
+      const opacity = warp?.fades ? (warp.way === "in" ? 1 - share : share) : 1
+      hull.style.opacity = String(Math.round(opacity * 100) / 100)
+      if (warp && !warp.fades) loose?.cross(warp.way === "in" ? warp.to : warp.from, warp.way, share)
+      painter.hold(loose && loose.away > 0 ? loose.held : null)
       const { width, height } = painter.frame
       // On whole device pixels, or the characters would blur while it glides.
       const snap = (v: number) => Math.round(v * dpr) / dpr
       hull.style.transform = `translate3d(${snap(shown.x - width / 2)}px, ${snap(shown.y - height / 2)}px, 0)`
     }
-    particles.draw(pool)
+    if (away.alive > 0) looseSheet ??= shipSheet(doc, size, dpr, true)
+    particles.draw(flying, visible ? away : undefined, looseSheet)
     report()
   }
 
@@ -255,6 +359,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     frame.angle = shown.angle
     frame.visible = visible
     frame.particles = pool.alive
+    frame.loose = away.alive
     frame.near = null
     for (const star of world.stars) {
       const share = 1 - Math.hypot(star.x - shown.x, star.y - shown.y) / star.radius
@@ -273,11 +378,12 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     render(now)
     if (piloted) {
       sound.update({
-        thrust: state.thrust, speed: Math.min(frame.speed / SHIPS[id].handling.maxSpeed, 1), near: frame.near?.share ?? 0,
+        thrust: Math.abs(state.thrust), speed: Math.min(frame.speed / SHIPS[id].handling.maxSpeed, 1), near: frame.near?.share ?? 0,
       })
     }
     onFrame?.(frame)
-    if (warp || pool.alive > 0 || (visible && !isStill(state, intent()))) wake()
+    const playing = pool.alive > 0 || shots.alive > 0 || (piloted && visible && (trigger.busy || aim !== null))
+    if (warp || playing || loose?.busy || (visible && !isStill(state, intent()))) wake()
     else rest()
   }
   function wake() {
@@ -331,6 +437,21 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     warp = null
     ended?.done()
   }
+  /** Through a portal, one way or the other: drawn at once, and told when it is done. */
+  function cross(through: Pick<Warp, "way" | "from" | "to" | "angle" | "turn">): Promise<void> {
+    return new Promise((done) => {
+      const length = reduced ? FADE_S : through.way === "in" ? ENTER_S : LEAVE_S
+      warp = { ...through, age: 0, length, fades: reduced, done }
+      render()
+      wake()
+    })
+  }
+  /** What is under way stops, and the ship is whole. */
+  function settleDown() {
+    trigger.hold(false)
+    aim = null
+    loose?.clear()
+  }
 
   return {
     frame,
@@ -356,7 +477,10 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     },
     setReduced(next) {
       reduced = next
-      if (reduced) pool.clear()
+      if (reduced) {
+        pool.clear()
+        loose?.clear()
+      }
       wake()
     },
     place(x, y, angle = state.angle) {
@@ -370,7 +494,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       if (piloted) return
       piloted = true
       drift = []
-      hand = NO_INTENT
+      hand = { ...NO_INTENT, helm: IDLE_HELM }
       sound.start(SHIPS[id].timbre)
       wake()
     },
@@ -378,13 +502,21 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       if (!piloted) return
       piloted = false
       hand = NO_INTENT
+      trigger.hold(false)
+      aim = null
+      loose?.pull(null, 0)
       sound.stop()
       wake()
     },
     steer(next) {
       if (!piloted) return
       hand = { ...hand, ...next, pace: 1 }
-      if (!isStill(state, hand) || (hand.target && Math.hypot(hand.target.x - state.x, hand.target.y - state.y) > 20)) wake()
+      // It is led to a place or flown, never both.
+      if (next.target) hand.helm = null
+      else if (next.helm) hand.target = null
+      if (next.target || next.helm?.thrust || next.helm?.turn) aim = null
+      // Let go beside something, it has to be brought in, however still it is.
+      if (next.helm || !isStill(state, hand) || (hand.target && Math.hypot(hand.target.x - state.x, hand.target.y - state.y) > 20)) wake()
     },
     driftTo(way, { hurry = false, face: nose } = {}) {
       if (piloted) return
@@ -402,48 +534,60 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       if (on === visible) return
       endWarp()
       visible = on
-      if (!on) pool.clear()
+      if (!on) {
+        pool.clear()
+        shots.clear()
+        settleDown()
+      }
       render()
     },
     setSimple: simplify,
+    fire(on) {
+      trigger.hold(on && piloted && visible && !warp)
+      if (trigger.busy) wake()
+    },
+    shootAt(at) {
+      if (!piloted || !visible || warp) return
+      aim = { at, left: AIM_S, shot: false }
+      wake()
+    },
+    loosen(toward, amount) {
+      if (reduced || warp || !visible) return
+      loose?.pull(toward, amount)
+      if (loose?.busy) wake()
+    },
+    slide(dx, dy) {
+      pool.slide(dx, dy)
+      shots.slide(dx, dy)
+    },
     enter(point) {
       endWarp()
       drift = []
+      trigger.hold(false)
+      aim = null
       sound.play("enter", 1)
-      if (reduced || !visible) {
-        visible = false
+      if (!visible) {
         put(point.x, point.y, state.angle)
         render()
         return Promise.resolve()
       }
-      trail.warp(point.x, point.y, "in")
       const [dx, dy] = [point.x - state.x, point.y - state.y]
+      const distance = Math.hypot(dx, dy)
       const off = Math.atan2(dy, dx) - state.angle
       // Already on it, there is nothing to turn toward.
-      const turn = Math.hypot(dx, dy) > 24 ? Math.atan2(Math.sin(off), Math.cos(off)) : 0
+      const turn = distance > 24 ? Math.atan2(Math.sin(off), Math.cos(off)) : 0
       state.vx = state.vy = state.turn = 0
-      return new Promise((done) => {
-        warp = { way: "in", from: { x: state.x, y: state.y }, to: point, angle: state.angle, turn, age: 0, length: ENTER_S, done }
-        wake()
-      })
+      return cross({ way: "in", from: { x: state.x, y: state.y }, to: point, angle: state.angle, turn })
     },
     leave(point, angle = state.angle) {
       endWarp()
+      settleDown()
       sound.play("leave", 1)
       put(point.x, point.y, angle)
       visible = true
-      if (reduced) {
-        render()
-        return Promise.resolve()
-      }
-      trail.warp(point.x, point.y, "out")
       const reach = size * 0.7
-      return new Promise((done) => {
-        const to = { x: point.x + Math.cos(angle) * reach, y: point.y + Math.sin(angle) * reach }
-        warp = { way: "out", from: { ...point }, to, angle, turn: 0, age: 0, length: LEAVE_S, done }
-        render()
-        wake()
-      })
+      const to = { x: point.x + Math.cos(angle) * reach, y: point.y + Math.sin(angle) * reach }
+      return cross({ way: "out", from: { ...point }, to, angle, turn: 0 })
     },
     hush: (on) => sound.hush(on),
     dispose() {
@@ -458,6 +602,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       particles.dispose()
       hull.width = hull.height = 0
       if (sheet) sheet.canvas.width = 0
+      if (looseSheet) looseSheet.canvas.width = 0
       hull.remove()
       trailCanvas.remove()
       sound.dispose()

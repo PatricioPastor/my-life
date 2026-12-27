@@ -9,7 +9,12 @@ export const FADE_S = 0.3
 /** How long a chosen ship's two notes keep the context open when nobody is flying. */
 const CHIME_S = 1.4
 
-export type ShipNoise = "brake" | "bump" | "enter" | "leave"
+export type ShipNoise = "brake" | "bump" | "enter" | "leave" | "shot"
+/** The notes of what a shot can ring, as ratios of the first: whichever two are heard together go together. */
+const NOTES = [1, 1.125, 1.25, 1.5, 1.6667, 2] as const
+const FIRST_NOTE = 440
+/** Two notes never start nearer than this. */
+const NOTE_GAP_S = 0.09
 
 export interface ShipSound {
   /** The visitor took the controls. Call it from their gesture: browsers allow sound from there only. */
@@ -17,6 +22,8 @@ export interface ShipSound {
   /** How the flight is going, each from 0 to 1: engines, speed, and how near a star is. */
   update(flight: { thrust: number; speed: number; near: number }): void
   play(noise: ShipNoise, strength?: number): void
+  /** Something of the sky rang: `note` says which one it is, and always sounds the same. */
+  ring(note: number): void
   /** Two notes in the voice of a ship just chosen (also a gesture). */
   choose(timbre: Timbre): void
   /** Silent while an entry's audio plays. */
@@ -64,6 +71,7 @@ export function createShipSound({
   let chiming = false
   let hushed = false
   let disposed = false
+  let rangAt = -Infinity
   let ending: ReturnType<typeof setTimeout> | undefined
   let chimeEnd: ReturnType<typeof setTimeout> | undefined
 
@@ -156,6 +164,14 @@ export function createShipSound({
     play(noise, strength = 1) {
       const now = heard()
       if (now) NOISES[noise](now, Math.min(Math.max(strength, 0.1), 1), flying)
+    },
+    ring(note) {
+      const now = heard()
+      if (!now || Math.abs(now.context.currentTime - rangAt) < NOTE_GAP_S) return
+      rangAt = now.context.currentTime
+      const pitch = FIRST_NOTE * NOTES[note % NOTES.length]
+      tonePulse(now, { wave: "sine", from: pitch, to: pitch, level: 0.3, attack: 0.008, length: 0.9 })
+      tonePulse(now, { wave: "sine", from: pitch * 2.76, to: pitch * 2.76, level: 0.07, attack: 0.004, length: 0.34 })
     },
     choose(timbre) {
       if (disposed || !enabled()) return
@@ -311,6 +327,13 @@ const NOISES: Record<ShipNoise, (session: Session, strength: number, timbre: Tim
     const pitch = (timbre?.base ?? 60) * 2.4
     tonePulse(s, { wave: "sine", from: pitch, to: pitch * 0.42, level: 0.9 * k, attack: 0.006, length: 0.24 })
     airPulse(s, { band: "lowpass", from: 900, to: 160, level: 0.5 * k, attack: 0.004, length: 0.12 })
+  },
+  // Short and soft, in each ship's own voice: a knock with a little air.
+  shot: (s, k, timbre) => {
+    const { base, wave, tone, air } = timbre ?? { base: 60, wave: "triangle" as const, tone: 500, air: 0.4 }
+    const pitch = base * 9
+    tonePulse(s, { wave: wave === "sawtooth" ? "triangle" : wave, from: pitch, to: pitch * 0.32, level: (wave === "square" ? 0.1 : 0.24) * k, attack: 0.004, length: 0.13 })
+    airPulse(s, { band: "bandpass", from: tone * 5, to: tone * 1.4, level: (0.12 + 0.2 * air) * k, attack: 0.003, length: 0.07 })
   },
   enter: (s) => {
     tonePulse(s, { wave: "sine", from: 130, to: 780, level: 0.42, attack: 0.12, length: 0.62 })

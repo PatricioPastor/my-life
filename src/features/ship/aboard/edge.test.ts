@@ -31,6 +31,13 @@ describe.each(VIEWS)("the sky following the ship at $width x $height", (size) =>
     expect(edgePan(ship, { move: { x: -1, y: 0 }, target: null }, pan, reach, size, 1 / 60).x).toBeGreaterThan(0)
   })
 
+  it("goes slower the less the ship is sent that way", () => {
+    const step = (x: number) => edgePan({ x: 30, y: size.height / 2 }, { move: { x, y: 0.5 }, target: null }, { x: 0, y: 0 }, reach, size, 1 / 60).x
+    expect(step(-0.1)).toBeGreaterThan(0)
+    expect(step(-0.1)).toBeLessThan(step(-0.4))
+    expect(step(-0.8)).toBe(step(-1))
+  })
+
   it("shows what is past each edge, and stops at the end of the sky", () => {
     expect(hold({ x: 30, y: size.height / 2 }, 6)).toEqual({ x: reach.x, y: 0 })
     expect(hold({ x: size.width - 30, y: size.height / 2 }, 6)).toEqual({ x: -reach.x, y: 0 })

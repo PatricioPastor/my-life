@@ -36,9 +36,9 @@ export function shipFrame(size: number): ShipFrameSize & { fontPx: number } {
   return { cols, rows, cellW, cellH, width: cols * cellW, height: rows * cellH, fontPx: CELL.font * scale }
 }
 
-/** The characters of a ship of this size. Shared by every ship drawn at it. */
-export function shipSheet(doc: Document, size: number, dpr: number): GlyphSheet | null {
-  return createGlyphSheet(doc, { glyphs: GLYPHS, tones: ALL_TONES, ...shipFrame(size), ground: PORTAL.deep }, dpr)
+/** The characters of a ship of this size. Shared by every ship drawn at it. Those away from the hull are only ink. */
+export function shipSheet(doc: Document, size: number, dpr: number, away = false): GlyphSheet | null {
+  return createGlyphSheet(doc, { glyphs: GLYPHS, tones: ALL_TONES, ...shipFrame(size), ground: away ? undefined : PORTAL.deep }, dpr)
 }
 
 /** Below these steps a turn cannot be seen in characters, so nothing is drawn again. */
@@ -50,11 +50,10 @@ const BLANK_LOOK = 65535
 export interface ShipPainter {
   readonly cells: GlyphCells
   readonly frame: ShipFrameSize
-  /**
-   * Draws the ship if it looks different from the last time; returns whether it did. `glow` is the engines' thrust and
-   * `distance` how far along a portal it is: 1 is here, smaller is farther away.
-   */
-  draw(pose: Pose, glow: number, distance?: number): boolean
+  /** Draws the ship if it looks different from the last time; returns whether it did. `glow` is the engines' thrust. */
+  draw(pose: Pose, glow: number): boolean
+  /** Leaves out the characters that are not in their cells (0 in `held`); null draws them all. */
+  hold(held: Uint8Array | null): void
   /** Coarser turns, for a slow device. */
   setCoarse(coarse: boolean): void
 }
@@ -78,19 +77,17 @@ export function createShipPainter(canvas: HTMLCanvasElement, sheet: GlyphSheet, 
   const painted = new Uint16Array(cols * rows).fill(BLANK_LOOK)
   let drawn = ""
   let coarse = 1
+  let held: Uint8Array | null = null
 
-  function draw({ heading, pitch, roll }: Pose, glow: number, distance = 1) {
+  function draw({ heading, pitch, roll }: Pose, glow: number) {
     const lean = LEAN_STEP * coarse
     const turn = TURN_STEP * coarse
-    const steps = [
-      Math.round(heading / turn), Math.round(pitch / lean), Math.round(roll / lean), Math.round(glow * GLOW_STEPS),
-      Math.round(distance * 40),
-    ]
+    const steps = [Math.round(heading / turn), Math.round(pitch / lean), Math.round(roll / lean), Math.round(glow * GLOW_STEPS)]
     const wanted = steps.join()
     if (wanted === drawn) return false
     drawn = wanted
     const pose = { heading: steps[0] * turn, pitch: steps[1] * lean, roll: steps[2] * lean }
-    const unit = (size / 2) * (steps[4] / 40)
+    const unit = size / 2
     rasterizer.draw(raster, pose, (unit * SAMPLES_X) / cellW, (unit * SAMPLES_Y) / cellH)
     readCells(raster, cells, steps[3] / GLOW_STEPS)
     paint()
@@ -106,7 +103,7 @@ export function createShipPainter(canvas: HTMLCanvasElement, sheet: GlyphSheet, 
     const { glyphs, tones } = cells
     for (let row = 0, i = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++, i++) {
-        const look = glyphs[i] === BLANK ? BLANK_LOOK : glyphs[i] * 256 + tones[i]
+        const look = glyphs[i] === BLANK || (held && !held[i]) ? BLANK_LOOK : glyphs[i] * 256 + tones[i]
         if (look === painted[i]) continue
         painted[i] = look
         const x = xs[col], y = ys[row], w = xs[col + 1] - x, h = ys[row + 1] - y
@@ -124,6 +121,11 @@ export function createShipPainter(canvas: HTMLCanvasElement, sheet: GlyphSheet, 
     cells,
     frame,
     draw,
+    hold(next) {
+      if (!next && !held) return
+      held = next
+      paint()
+    },
     setCoarse(value) {
       coarse = value ? 2 : 1
     },

@@ -55,7 +55,12 @@ interface Item {
   el: HTMLElement
   target: MagnetTarget
   info: CursorTarget
+  /** `data-cursor-bare`: it has a shape of its own, drawn past what is pressed. It is named, and nothing frames it. */
+  bare: boolean
 }
+
+/** How far what is drawn there goes from its middle, as a share of the size of what is pressed. */
+const BARE_REACH = 0.9
 
 /** A pixel reticle that bends toward `data-magnetic` elements, frames the one it captures and names it. */
 export function MagneticCursor(props: MagneticCursorProps) {
@@ -105,6 +110,8 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
     let follow: FollowState = REST_FOLLOW
     let sw: SpringState = { x: FREE_SIZE, v: 0 }
     let sh: SpringState = { x: FREE_SIZE, v: 0 }
+    /** What the label says now; null when there is none. */
+    let told: CursorTarget | null = null
     let tipW = 0
     let tipH = 0
     let last = 0
@@ -136,9 +143,10 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
           },
           info: {
             id: el.dataset.cursorId ?? null,
-            label: el.dataset.cursorLabel ?? "",
+            label: el.dataset.cursorLabel?.trim() ?? "",
             context: el.dataset.cursorContext ?? null,
           },
+          bare: el.dataset.cursorBare !== undefined,
         })
       }
       targets = items.map((i) => i.target)
@@ -147,8 +155,8 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
     }
 
     // While a hand drags the sky the reticle is that hand: it catches nothing, and the release is not a click. While the
-    // visitor flies the ship the pointer is where it is going, and only one of the two may be drawn to a star.
-    const dragging = () => stage.dataset.panning === "drag" || stage.dataset.piloting !== undefined
+    // mouse leads the ship the pointer is where it is going, and only one of the two may be drawn to a star.
+    const dragging = () => stage.dataset.panning === "drag" || stage.dataset.led !== undefined
 
     const setShown = (on: boolean) => {
       if (on === shown) return
@@ -157,18 +165,23 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
       root.dataset.visible = on ? "on" : "off"
     }
 
+    /** The label is a text or nothing: what has none (an action already written there) gets no empty box. */
+    const tell = (info: CursorTarget | null) => {
+      const next = info?.label ? info : null
+      if (next?.label === told?.label && !next?.context === !told?.context) return
+      told = next
+      tip.dataset.tip = next ? "on" : "off"
+      // The last one stays written while it fades.
+      if (!next) return
+      label.textContent = next.label
+      key.hidden = !next.context
+      tipW = tip.offsetWidth
+      tipH = tip.offsetHeight
+    }
+
     const capture = (item: Item | null) => {
       capturedId = item ? item.target.id : null
-      root.dataset.state = item ? "captured" : "free"
-      if (item) {
-        label.textContent = item.info.label
-        key.hidden = !item.info.context
-        tip.dataset.tip = "on"
-        tipW = tip.offsetWidth
-        tipH = tip.offsetHeight
-      } else {
-        tip.dataset.tip = "off"
-      }
+      root.dataset.state = !item ? "free" : item.bare ? "bare" : "captured"
       onCaptureRef.current?.(item ? item.info : null)
     }
 
@@ -185,18 +198,21 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
       const res = active && !dragging() ? resolveMagnet(p, targets, capturedId) : null
       const item = res?.captured ? (items.find((i) => i.target.id === res.target?.id) ?? null) : null
       if ((item?.target.id ?? null) !== capturedId) capture(item)
+      tell(item?.info ?? null)
       setShown(!!active)
 
       let gw = FREE_SIZE
       let gh = FREE_SIZE
-      if (item) {
+      if (item && !item.bare) {
         const r = item.target.rect
         gw = Math.max(r.width + FRAME_PAD * 2, MIN_FRAME)
         gh = Math.max(r.height + FRAME_PAD * 2, MIN_FRAME)
       }
 
       const { omega } = springProfile(reduced)
-      const want = res ? res.point : (p ?? { x: 0, y: 0 })
+      // Nor is the pointer drawn to it: over a shape it stays where the hand is.
+      const bare = !!res?.target && (items.find((i) => i.target.id === res.target?.id)?.bare ?? false)
+      const want = res && !bare ? res.point : (p ?? { x: 0, y: 0 })
       let pos = p ?? want
       if (p) {
         const step = stepFollow(follow, p, want, dt, omega)
@@ -210,9 +226,11 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
       frame.style.height = `${sh.x.toFixed(1)}px`
       frame.style.transform = `translate3d(${(pos.x - sw.x / 2).toFixed(1)}px, ${(pos.y - sh.x / 2).toFixed(1)}px, 0)`
 
-      if (item) {
+      if (item && told) {
+        const { left, top, width, height } = item.target.rect
+        const [cx, cy, reach] = item.bare ? [left + width / 2, top + height / 2, height * BARE_REACH] : [pos.x, pos.y, sh.x / 2]
         const place = placeTooltip(
-          { cx: pos.x, top: pos.y - sh.x / 2, bottom: pos.y + sh.x / 2 },
+          { cx, top: cy - reach, bottom: cy + reach },
           { width: tipW, height: tipH },
           { width: window.innerWidth, height: window.innerHeight },
         )
@@ -307,7 +325,7 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
     const mo = new MutationObserver((records) => {
       if (records.some((r) => !root.contains(r.target))) wake()
     })
-    mo.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-magnetic", "disabled", "aria-hidden", "inert", "data-panning", "data-piloting"] })
+    mo.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-magnetic", "data-cursor-label", "disabled", "aria-hidden", "inert", "data-panning", "data-led"] })
 
     return () => {
       alive = false

@@ -5,6 +5,7 @@ import { createCellTarget } from "./cell-target"
 import { sampleDrawCost } from "./draw-cost"
 import { driftPos } from "./drift"
 import { easeFocus, focusFx, stepFocusAmount } from "./focus"
+import { looseStarsBeside } from "./loose-stars"
 import { orbUniforms, type SkyOrb } from "./orb-uniforms"
 import { linkPrograms } from "./programs"
 import { QUALITY_LEVELS, UNCOVER_MS, frameDrawn, guessLevel, holdQuality, resizedQuality, startQuality } from "./quality"
@@ -46,6 +47,13 @@ export interface SkyRenderer {
   pulse: (x: number, y: number) => void
   /** Move the lamp only. */
   aim: (x: number, y: number) => void
+  /**
+   * Something flies from one point of the screen to another (CSS px, y down) in `seconds`: the dust parts behind it and
+   * closes again. Answers with the loose stars it takes along, which are gone meanwhile. Nothing, under reduced motion.
+   */
+  part: (from: Offset, to: Offset, seconds: number) => Offset[]
+  /** A small shock ring from a point of the screen (CSS px, y down). The lamp stays. */
+  ring: (at: Offset) => void
   /** Focus one anchor (its index in `getAnchors`): the gas dims and the star reveals itself. null releases. */
   focus: (index: number | null) => void
   /** The pan changed: under reduced motion, where no loop runs, this draws it on the next frame. */
@@ -56,6 +64,11 @@ export interface SkyRenderer {
 const NO_PAN: Offset = { x: 0, y: 0 }
 const MAX_SPARKS = 16
 const MAX_RIPPLES = 4
+/** Ways through the dust at once, how long one takes to close, and how far from it a star is shaken. */
+const MAX_PARTS = 10
+const PART_CLOSES_S = 1.05
+const SHAKES_PX = 15
+const SMALL_RING = 0.4
 const MAX_DPR = 1.5
 
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1)
@@ -74,6 +87,7 @@ function createPass(ctx: WebGL2RenderingContext, program: WebGLProgram) {
       ripple: loc("uRipple"), planet: loc("uPlanet"), starTints: loc("uStarTints"),
       anchorCount: loc("uAnchorCount"), focusIndex: loc("uFocusIndex"), focusAmount: loc("uFocusAmount"),
       focusTime: loc("uFocusTime"), focusMotion: loc("uFocusMotion"), focusFx: loc("uFocusFx"), focusArms: loc("uFocusArms"),
+      partCount: loc("uPartCount"), part: loc("uPart"), partAt: loc("uPartAt"),
       orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"),
     },
   }
@@ -125,6 +139,9 @@ export function createSkyRenderer(
   const ripples = new Float32Array(MAX_RIPPLES * 4)
   const tints = new Float32Array(12)
   let rippleNext = 0
+  let parts: { way: readonly number[]; at: number; seconds: number }[] = []
+  const partWays = new Float32Array(MAX_PARTS * 4)
+  const partTimes = new Float32Array(MAX_PARTS * 2)
   const t0 = performance.now()
   // Reduced motion freezes the clock on a well-developed frame.
   const clock = () => (reduced ? 14 : (performance.now() - t0) / 1000)
@@ -182,8 +199,8 @@ export function createSkyRenderer(
     aimedAt = { x, y }
     leans = true
   }
-  const ripple = (x: number, y: number, now: number) => {
-    ripples.set([x * cssW, y * cssH, now, reduced ? 0 : 1], rippleNext * 4)
+  const ripple = (x: number, y: number, now: number, strength = 1) => {
+    ripples.set([x * cssW, y * cssH, now, reduced ? 0 : strength], rippleNext * 4)
     rippleNext = (rippleNext + 1) % MAX_RIPPLES
     if (reduced) paint()
   }
@@ -315,6 +332,14 @@ export function createSkyRenderer(
       { x: panX, y: -panY + 0 },
     )
 
+    if (parts.length > 0) {
+      parts = parts.filter((p) => t < p.at + p.seconds + PART_CLOSES_S)
+      parts.forEach(({ way, at, seconds }, i) => {
+        partWays.set(way, i * 4)
+        partTimes.set([at, seconds], i * 2)
+      })
+    }
+
     const o = orbUniforms(orbGlow, cssH)
     const feed = (pass: Pass) => {
       const { at: U } = pass
@@ -354,6 +379,11 @@ export function createSkyRenderer(
       ctx.uniform4fv(U.spark, sparkA)
       ctx.uniform4fv(U.sparkB, sparkB)
       ctx.uniform4fv(U.ripple, ripples)
+      ctx.uniform1i(U.partCount, parts.length)
+      if (parts.length > 0) {
+        ctx.uniform4fv(U.part, partWays)
+        ctx.uniform2fv(U.partAt, partTimes)
+      }
       ctx.uniform4f(U.planet, p.planetX * cssW, p.planetY * cssH, p.planetRadius * minSide, p.planet ? 1 : 0)
     }
 
@@ -514,6 +544,22 @@ export function createSkyRenderer(
       }
       // Reduced motion has no loop, so repaint on demand.
       if (reduced) paint()
+    },
+    part: (from, to, seconds) => {
+      if (reduced || !passes) return []
+      const p = opts.getParams()
+      const { x: panX, y: panY } = pan()
+      const placed = (at: Offset) => ({ x: at.x - panX, y: cssH - at.y + panY })
+      const [a, b] = [placed(from), placed(to)]
+      parts = [...parts.slice(1 - MAX_PARTS), { way: [a.x, a.y, b.x, b.y], at: clock(), seconds }]
+      const lean = (depth: number) =>
+        [Math.floor(lookX * p.parallax * depth * 28), Math.floor(lookY * p.parallax * depth * 28)] as const
+      return looseStarsBeside(a, b, SHAKES_PX, { pixel: p.pixel, stars: p.stars, starDrift: p.starDrift, time: clock(), shift: lean })
+        .map((star) => ({ x: star.x + panX, y: cssH - star.y + panY }))
+    },
+    ring: (at) => {
+      const { x: panX, y: panY } = pan()
+      ripple((at.x - panX) / cssW, (cssH - at.y + panY) / cssH, clock(), SMALL_RING)
     },
     pulse: (x, y) => {
       aim(x, y)

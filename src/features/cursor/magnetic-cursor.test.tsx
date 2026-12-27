@@ -340,6 +340,75 @@ describe("MagneticCursor", () => {
   })
 })
 
+describe("the label of the reticle", () => {
+  function Plain({ label, bare, cursorContext }: { label?: string; bare?: boolean; cursorContext?: string }) {
+    const ref = useRef<HTMLElement>(null)
+    return (
+      <main ref={ref}>
+        <button
+          type="button" data-magnetic="light" data-at="1" data-cursor-label={label} data-cursor-bare={bare ? "" : undefined} data-cursor-context={cursorContext}
+        >
+          Pilotar
+        </button>
+        <MagneticCursor stageRef={ref} />
+      </main>
+    )
+  }
+  const over = (props: Parameters<typeof Plain>[0]) => {
+    mockMedia(true)
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const [l, w] = this.dataset.at ? [200, 60] : [0, 0]
+      return { left: l, top: l, width: w, height: w, right: l + w, bottom: l + w, x: l, y: l } as DOMRect
+    })
+    const view = render(<Plain {...props} />)
+    const move = (x: number, y: number) => {
+      fireEvent.pointerMove(view.container.querySelector("button")!, { clientX: x, clientY: y, pointerType: "mouse" })
+      runFrames(40)
+    }
+    move(236, 226)
+    const tip = view.container.querySelector<HTMLElement>(".mc-tip")!
+    return { ...view, tip, move, state: () => view.container.querySelector<HTMLElement>(".mc")!.dataset.state }
+  }
+
+  it.each([[undefined], [""], ["  "]])("is not there without a text (%j): what is captured says it itself", (label) => {
+    const { tip, state } = over({ label })
+    expect(state()).toBe("captured")
+    expect(tip.dataset.tip).toBe("off")
+  })
+
+  it("is not there for a key alone either", () => {
+    expect(over({ cursorContext: "algo" }).tip.dataset.tip).toBe("off")
+  })
+
+  it("follows a text that changes, goes with it, and comes back", async () => {
+    const { tip, rerender } = over({ label: "Escuchar" })
+    const says = async (label?: string) => {
+      rerender(<Plain label={label} />)
+      await act(async () => {})
+      runFrames(2)
+      return [tip.dataset.tip, tip.querySelector("span")!.textContent]
+    }
+    expect(await says("Pausar")).toEqual(["on", "Pausar"])
+    expect((await says(undefined))[0]).toBe("off")
+    expect(await says("Escuchar")).toEqual(["on", "Escuchar"])
+  })
+
+  it("over something with a shape of its own it frames nothing, stays the pointer, and is named clear of it", () => {
+    const { container, tip, state, move } = over({ label: "Nave", bare: true })
+    const frame = container.querySelector<HTMLElement>(".mc-frame")!
+    expect(state()).toBe("bare")
+    expect(tip.dataset.tip).toBe("on")
+    expect(parseFloat(frame.style.width)).toBe(22)
+    expect(frame.style.transform).toBe("translate3d(225.0px, 215.0px, 0)")
+    move(216, 246)
+    expect(frame.style.transform).toBe("translate3d(205.0px, 235.0px, 0)")
+    // Over the middle of it, past what is drawn there: more than the 30 px of what is pressed.
+    const [, x, y] = /translate3d\((-?[\d.]+)px, (-?[\d.]+)px/.exec(tip.style.transform)!
+    expect(Number(x)).toBeCloseTo(230, 0)
+    expect(Number(y)).toBeLessThan(230 - 30 * 1.7)
+  })
+})
+
 describe("MagneticCursor behind a modal", () => {
   function Backdrop({ cover }: { cover: "none" | "aria-hidden" | "inert" }) {
     const ref = useRef<HTMLElement>(null)
@@ -424,16 +493,26 @@ describe("MagneticCursor on a sky that is being moved", () => {
     expect(state()).toBe("captured")
   })
 
-  it("catches nothing while the visitor flies the ship, which follows the pointer itself, and catches again after", async () => {
+  it("is as ever while the visitor flies the ship with the keys", async () => {
+    const { main, state, onActivate } = setup()
+    main.dataset.piloting = "keys"
+    await Promise.resolve()
+    runFrames(2)
+    expect(state()).toBe("captured")
+    fireEvent.click(main, { clientX: 260, clientY: 224, detail: 1 })
+    expect(onActivate).toHaveBeenCalledTimes(1)
+  })
+
+  it("catches nothing while the mouse leads the ship, and catches again after", async () => {
     const { main, state, onCapture, onActivate } = setup()
-    main.dataset.piloting = ""
+    main.dataset.led = ""
     await Promise.resolve()
     runFrames(2)
     expect(state()).toBe("free")
     expect(onCapture).toHaveBeenLastCalledWith(null)
     fireEvent.click(main, { clientX: 260, clientY: 224, detail: 1 })
     expect(onActivate).not.toHaveBeenCalled()
-    delete main.dataset.piloting
+    delete main.dataset.led
     await Promise.resolve()
     runFrames(2)
     expect(state()).toBe("captured")

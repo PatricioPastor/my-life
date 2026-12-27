@@ -95,17 +95,17 @@ The ship is the visitor inside the sky. It is a way to explore, never the only w
 - A smaller ship has smaller characters, not fewer. Its shadow side stays faintly lit in umber, so the outline always closes.
 - Its volumes are rounded and sturdy, never a needle. It leans into turns and shows its side.
 - The visitor chooses among a few ships that differ in silhouette, handling and voice, recognisable at their real size: Ballena, Grillo, Mula and Aro. All of them are in sight while choosing, with their names in text. The choice is remembered on that device.
-- It has weight: it gathers speed, slides a little in the turns, brakes over a distance and rebounds softly at the edges. Next to a still pointer it is completely still.
-- Particles answer to something that happened: thrust, braking, a bump, a crossing. Never decoration on a loop.
+- It has weight: it gathers speed, slides a little in the turns, brakes over a distance and rebounds softly at the edges. With nothing pressed it settles soon and is completely still.
+- Particles answer to something that happened: thrust, braking, a bump, a shot. Never decoration on a loop.
 - Its sound is quiet, made in the browser, starts only when the visitor takes the controls or chooses a ship, and is silenced from its own menu. It is silent while an entry's audio plays. Nothing depends on hearing it.
 - White hull, ember engine, one yellow light. The trail is embers that die out in under a second.
 - Touching it opens a ring with everything that is not a star: who is here above it, "Pilotar" under it in `--signal`, and the other actions in pairs that share a line, as far from the ship on one side as on the other. It is never cut by the screen.
-- It is flown like a ship: forward and back push along its nose, left and right turn it, space shoots. It does not follow the mouse unless the visitor turns that on. A finger leads it on touch.
-- Shots are play. They burst dust that comes back and make a star ring; they never open, close or remove anything.
-- It crosses a portal by coming apart into its own characters and putting itself together on the other side. The place opens at once; the show never delays it.
+- It is flown like a ship: forward and back push along its nose, left and right turn it, space shoots. The mouse stays the mouse of the sky, unless the visitor turns on in the ship's menu that it leads. A finger leads it on touch, and a quick tap on the empty sky shoots.
+- Shots are play: short bursts of characters from its nose. They burst dust and loose stars that come back, and make a star, the planet or a portal ring; they never open, close or remove anything.
+- It crosses a portal by coming apart into its own characters and putting itself together on the other side. Beside something it may go into it already loosens, more the longer it stays, and recovers if it leaves. The place opens at once; the show never delays it. With less motion it only fades.
 - It is flown only after taking the controls, and `Esc` or a press on the ship gives them back. Until then the pointer, the arrow keys and touch do what they always do.
-- Flying close to a star wakes it up; staying on it 0.3 s goes in. Passing over never does, however slowly. An entry asks for 0.7 s, because its title is read first; `Enter` opens it at once.
-- In flight the reticle is a small mark that only says where to: it frames nothing. The keyboard's mark is a thin round line around the ship.
+- Flying close to a star wakes it up; staying on it 0.3 s goes in. Letting go of the keys beside it is enough to stay. Passing over with a key held never goes in, however slowly. An entry asks for 0.7 s, because its title is read first; `Enter` opens it at once.
+- When the mouse leads the ship, the reticle is a small mark that only says where to: it frames nothing. The keyboard's mark is a thin round line around the ship; flown, the ship is its own mark, and the line fades.
 - It goes along: the ship that enters a place keeps flying there, and leaves through a portal drawn in that place.
 - Left alone, it drifts to the calmest free spot. It never covers or crosses a star, a title, a text or a control, and it moves away when one arrives. Without a free way it goes out of the screen and comes in where it is going. In the sky it is always there at its size; in a text that fills a phone it shrinks into the bar, and only with no room at all it goes away.
 - While someone reads or writes, it does not move on its own.
@@ -116,6 +116,7 @@ The ship is the visitor inside the sky. It is a way to explore, never the only w
 
 - A panel is the void color with a faint border. What is behind it stays faintly visible.
 - It opens where it was asked for, traps focus, closes with Escape, and gives focus back.
+- The reticle names what it catches only when there is something to say: never an empty box, nor what is already written there. Over the ship it is the name alone, clear of its shape, with no frame.
 - The reticle is always drawn above every panel. `src/features/cursor/cursor-layer.test.ts` enforces it.
 
 ## Words

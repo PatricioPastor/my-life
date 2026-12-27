@@ -98,7 +98,7 @@ describe("the ship's sound", () => {
     const s = sound()
     s.start(timbre)
     const [c] = contexts
-    for (const name of ["brake", "bump", "enter", "leave"] as const) {
+    for (const name of ["brake", "bump", "enter", "leave", "shot"] as const) {
       const from = c.nodes.length
       s.play(name, 1)
       const added = c.nodes.slice(from)
@@ -116,6 +116,41 @@ describe("the ship's sound", () => {
         expect(n.gain.calls.at(-1)!.value, name).toBeLessThanOrEqual(0.0001)
       }
     }
+  })
+
+  it("a shot sounds like its ship, softer than a bump, and what it rings always has the same note", () => {
+    const shot = (id: keyof typeof SHIPS) => {
+      const s = sound()
+      s.start(SHIPS[id].timbre)
+      const c = contexts.at(-1)!
+      const from = c.nodes.length
+      s.play("shot", 1)
+      const added = c.nodes.slice(from)
+      const loud = (kind: FakeNode[]) => Math.max(...kind.filter((n) => n.kind === "gain").flatMap((n) => n.gain.calls.map((k) => k.value)))
+      const quiet = loud(added)
+      const next = c.nodes.length
+      s.play("bump", 1)
+      expect(quiet, id).toBeLessThan(loud(c.nodes.slice(next)) * 0.5)
+      return JSON.stringify(added.filter((n) => n.kind === "oscillator").map((n) => [n.type, n.frequency.calls[0].value]))
+    }
+    expect(new Set((Object.keys(SHIPS) as (keyof typeof SHIPS)[]).map(shot)).size).toBe(4)
+    const s = sound()
+    s.start(timbre)
+    const c = contexts.at(-1)!
+    const pitches = (note: number) => {
+      c.currentTime += 1
+      const from = c.nodes.length
+      s.ring(note)
+      return c.nodes.slice(from).filter((n) => n.kind === "oscillator").map((n) => n.frequency.calls[0].value)
+    }
+    const first = pitches(0)
+    expect(first.length).toBeGreaterThan(0)
+    expect(pitches(1)).not.toEqual(first)
+    expect(pitches(0)).toEqual(first)
+    // Many at once are one.
+    const from = c.nodes.length
+    s.ring(2)
+    expect(c.nodes).toHaveLength(from)
   })
 
   it("fades out when released, then stops every source and closes", () => {

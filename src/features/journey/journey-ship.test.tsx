@@ -29,7 +29,7 @@ vi.mock("@/features/ship/aboard/launch", () => ({
 import type { Visitor } from "@/features/auth"
 import { PROJECT } from "@/features/projects/project-fixture"
 import type { ShipTarget, ShipView } from "@/features/ship"
-import { forgetForTests, soundOn } from "@/features/ship/remembered"
+import { followsMouse, forgetForTests, soundOn } from "@/features/ship/remembered"
 import { forgetSeenForTests } from "@/shared/lib/seen"
 import { Journey } from "./journey"
 import { ORB_EXIT_MS, ORB_WARP_MS } from "./portal-timing"
@@ -97,11 +97,11 @@ describe("the corners of the sky", () => {
 
 describe("the ring", () => {
   it.each<[string, Visitor, string | null, string[]]>([
-    ["nobody", ANON, "De incógnito", ["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Iniciar sesión"]],
-    ["an approved visitor", APPROVED, "@ana", ["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Cerrar sesión"]],
-    ["one waiting", { status: "pending", username: "ana" }, "@ana", ["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Cerrar sesión"]],
-    ["the owner", OWNER, "@patricio", ["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Cerrar sesión", "Escribir"]],
-    ["a session still unknown", { status: "loading" }, "", ["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí"]],
+    ["nobody", ANON, "De incógnito", ["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Seguir el mouse: no", "Iniciar sesión"]],
+    ["an approved visitor", APPROVED, "@ana", ["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Seguir el mouse: no", "Cerrar sesión"]],
+    ["one waiting", { status: "pending", username: "ana" }, "@ana", ["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Seguir el mouse: no", "Cerrar sesión"]],
+    ["the owner", OWNER, "@patricio", ["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Seguir el mouse: no", "Cerrar sesión", "Escribir"]],
+    ["a session still unknown", { status: "loading" }, "", ["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Seguir el mouse: no"]],
   ])("holds what %s can do", async (_who, visitor, who, expected) => {
     await toSky({ visitor, onReplayIntro: vi.fn() })
     fireEvent.click(ship())
@@ -151,7 +151,7 @@ describe("the ring", () => {
     await update({ visitor: ANON })
     expect(document.activeElement).toBe(item("Iniciar sesión"))
     press("ArrowUp")
-    expect(document.activeElement).toBe(item("Sonido: sí"))
+    expect(document.activeElement).toBe(item("Seguir el mouse: no"))
     press("ArrowDown")
     press("Escape")
     expect(screen.queryByRole("menu")).toBeNull()
@@ -204,6 +204,22 @@ describe("the ring", () => {
     expect(soundOn()).toBe(false)
     fireEvent.click(item("Sonido: no"))
     expect(soundOn()).toBe(true)
+  })
+
+  it("the mouse leads the ship only if that is turned on here, and where there is a mouse", async () => {
+    await toSky()
+    fireEvent.click(ship())
+    fireEvent.click(item("Seguir el mouse: no"))
+    expect(item("Seguir el mouse: sí")).toBeTruthy()
+    expect(followsMouse()).toBe(true)
+    expect(flight.options!.followsMouse!()).toBe(true)
+    fireEvent.click(item("Seguir el mouse: sí"))
+    expect(flight.options!.followsMouse!()).toBe(false)
+    cleanup()
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("pointer: coarse"), addEventListener() {}, removeEventListener() {} }))
+    await toSky()
+    fireEvent.click(ship())
+    expect(screen.queryByRole("menuitem", { name: /mouse/ })).toBeNull()
   })
 
   it("opens the hangar, whose choice reaches the ship, and gives the focus back", async () => {
@@ -321,11 +337,18 @@ describe("taking the controls", () => {
     await toSky()
     await board()
     const help = () => document.querySelector(".ship-help")
-    expect(help()!.textContent).toContain("Esc")
+    expect(help()!.textContent).toBe("Flechas o WASD para volar. Espacio dispara, Enter entra, Esc la suelta.")
     fireEvent.click(ship())
     expect(help()).toBeNull()
     await board()
     expect(help()).toBeNull()
+  })
+
+  it("says it for a finger where there is no mouse", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("pointer: coarse"), addEventListener() {}, removeEventListener() {} }))
+    await toSky()
+    await board()
+    expect(document.querySelector(".ship-help")!.textContent).toBe("Mantén el dedo para guiarla. Un toque en el cielo dispara, y en la nave la suelta.")
   })
 
   it("draws a portal beside the way back, at every level, only while flying", async () => {
@@ -367,6 +390,16 @@ describe("where the ship is", () => {
     expect(targets().find((t) => t.id === "projects")!.box.left).toBeCloseTo(before.left - 80, 0)
   })
 
+  it("knows what rings when a shot reaches it, planet and all, and where", async () => {
+    await toSky()
+    const { bells } = flight.options!.sky as unknown as { bells(): { id: string; x: number; y: number; radius: number }[] }
+    const [stars, planet] = [bells().slice(0, 4), bells().find((b) => b.id === "planet")!]
+    expect(bells().map((b) => b.id)).toEqual(["stories", "writing", "projects", "now", "memory-orb", "planet"])
+    expect(stars.map((b) => Math.round(b.x))).toEqual(targets().slice(0, 4).map((t) => Math.round(t.box.left)))
+    expect(stars.every((b) => b.radius < 34)).toBe(true)
+    expect([Math.round(planet.x), Math.round(planet.y), Math.round(planet.radius)]).toEqual([870, 640, 56])
+  })
+
   it("is told every screen, and what covers it", async () => {
     const { update } = await toSky({ onReplayIntro: vi.fn() })
     fireEvent.click(screen.getByRole("button", { name: "Ahora" }))
@@ -374,7 +407,7 @@ describe("where the ship is", () => {
     fireEvent.click(screen.getByRole("button", { name: "Universo" }))
     expect(lastView()).toMatchObject({ id: "sky", kind: "sky", covered: false })
     fireEvent.click(screen.getByRole("button", { name: "Agregar recuerdo" }))
-    expect(lastView()).toMatchObject({ covered: true })
+    expect(lastView()).toMatchObject({ covered: true, star: "memory-orb" })
     expect(root().hasAttribute("inert")).toBe(true)
     await advance(ORB_WARP_MS + ORB_EXIT_MS + 100)
     expect(lastView()).toMatchObject({ id: "memories", kind: "memories", star: "memory-orb", covered: false })
@@ -454,7 +487,7 @@ describe("while the ship is on its way", () => {
     expect(ship().textContent).toBe("Menú")
     expect(ship().getAttribute("aria-label")).toContain("Menú")
     fireEvent.click(ship())
-    expect(items()).toEqual(["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Iniciar sesión"])
+    expect(items()).toEqual(["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Seguir el mouse: no", "Iniciar sesión"])
     fireEvent.click(item("Ver intro"))
     expect(onReplayIntro).toHaveBeenCalledTimes(1)
     fireEvent.click(ship())
@@ -512,6 +545,19 @@ describe("while the ship is on its way", () => {
   })
 })
 
+describe("the name of the ship under the reticle", () => {
+  it("is said once: not while it is written there", async () => {
+    render(journey())
+    await advance(0)
+    expect(ship().textContent).toBe("Menú")
+    expect(ship().dataset.cursorLabel).toBeUndefined()
+    expect(ship().dataset.cursorBare).toBeUndefined()
+    await advance(600)
+    expect(ship().dataset.cursorLabel).toBe("Nave")
+    expect(ship().dataset.cursorBare).toBe("")
+  })
+})
+
 describe("the wheel", () => {
   it("does not move the sky under the hangar", async () => {
     await toSky()
@@ -534,7 +580,7 @@ describe("without the ship", () => {
     await toSky({ visitor: ANON, onReplayIntro })
     expect(ship().textContent).toBe("Nave")
     fireEvent.click(ship())
-    expect(items()).toEqual(["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Iniciar sesión"])
+    expect(items()).toEqual(["Pilotar", "Ver intro", "Cambiar nave", "Sonido: sí", "Seguir el mouse: no", "Iniciar sesión"])
     const ring = document.querySelector<HTMLElement>(".ship-ring")!.style
     expect(parseFloat(ring.left)).toBeGreaterThanOrEqual(0)
     expect(parseFloat(ring.left) + parseFloat(ring.width)).toBeLessThanOrEqual(W)

@@ -41,6 +41,10 @@ uniform int uSparkCount;
 uniform vec4 uSpark[16];
 uniform vec4 uSparkB[16];
 uniform vec4 uRipple[4];
+// The ways shots took through the dust: from and to, when each one left and how long it flew.
+uniform int uPartCount;
+uniform vec4 uPart[10];
+uniform vec2 uPartAt[10];
 uniform vec4 uPlanet;
 uniform vec3 uStarTints[4];
 uniform int uAnchorCount;
@@ -198,6 +202,25 @@ uint sparksNear(vec2 cellC, float px){
   return near;
 }
 
+// Behind a shot the dust stands aside and comes back: how open it is here, and how much is piled up on the edge.
+vec2 parted(vec2 pos){
+  vec2 found = vec2(0.0);
+  for (int i = 0; i < 10; i++) {
+    if (i >= uPartCount) break;
+    vec4 way = uPart[i];
+    vec2 d = way.zw - way.xy;
+    float along = clamp(dot(pos - way.xy, d) / max(dot(d, d), 1.0), 0.0, 1.0);
+    float age = uTime - uPartAt[i].x - along * uPartAt[i].y;
+    if (age < 0.0) continue;
+    float width = mix(8.0, 18.0, smoothstep(0.0, 0.3, age));
+    float dist = length(pos - way.xy - d * along);
+    float open = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.3, 1.05, age));
+    float edge = (dist - width) / 5.0;
+    found = max(found, vec2(open * (1.0 - smoothstep(width * 0.5, width, dist)), open * exp(-edge * edge)));
+  }
+  return found;
+}
+
 CellLook cellLook(vec2 cell, vec2 resCss){
   float px = max(uPixel, 1.0);
   vec2 cellC = (cell + 0.5) * px;
@@ -215,6 +238,12 @@ CellLook cellLook(vec2 cell, vec2 resCss){
   look.bg = mix(look.bg, ramp(dq * 0.7, hazeCol) * 0.42, smoothstep(0.0, 0.3, dq));
   look.dots = dq < 0.01 ? mix(uVoidColor, hazeCol, 0.35 + hq * 0.5) : ramp(min(dq + 0.1, 1.0), hazeCol);
   look.starKeep = 1.0 - g.x * 0.55;
+  if (uPartCount > 0) {
+    vec2 part = parted(cellC);
+    look.level = min(floor(look.level * (1.0 - part.x) + step(0.5, look.level) * part.y * 2.4), L);
+    look.bg = mix(look.bg, uVoidColor, part.x * 0.8);
+    look.starKeep = max(look.starKeep * (1.0 - part.x), 0.002);
+  }
 
   if (uPlanet.w > 0.5) {
     vec2 pc = uPlanet.xy + shift(0.8);

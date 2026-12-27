@@ -6,6 +6,8 @@ export interface ShipModel {
   mesh: Mesh
   /** The mouth of each engine: exhaust starts here. */
   engines: readonly Vec3[]
+  /** The tip of the nose: shots leave from here. */
+  nose: Vec3
 }
 
 /** Cross-sections of a body with a blunt nose and tail: `nose` and `tail` are how much of the length each one takes. */
@@ -97,6 +99,7 @@ function aro(m: MeshBuilder): readonly Vec3[] {
   return [[-1.06, -0.34, 0], [-1.06, 0.34, 0]]
 }
 
+const NOSES: Record<ShipId, Vec3> = { ballena: [1, 0, 0], grillo: [0.86, 0, 0], mula: [0.98, 0, 0.06], aro: [1, 0, 0] }
 const BUILD: Record<ShipId, (m: MeshBuilder) => readonly Vec3[]> = { ballena, grillo, mula, aro }
 const built = new Map<ShipId, ShipModel>()
 
@@ -106,7 +109,7 @@ export function shipModel(id: ShipId): ShipModel {
   if (known) return known
   const builder = createMeshBuilder()
   const engines = BUILD[id](builder)
-  const model = { mesh: builder.build(), engines }
+  const model = { mesh: builder.build(), engines, nose: NOSES[id] }
   built.set(id, model)
   return model
 }

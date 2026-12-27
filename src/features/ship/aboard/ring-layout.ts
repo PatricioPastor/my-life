@@ -21,7 +21,7 @@ export function arrange<T>([main, ...rest]: readonly T[]): RingRows<T> {
 export const NAME_LINE = 32
 export const ACTION_LINE = 44
 const SHIP_ROOM = { narrow: 104, wide: 128 }
-const WIDTH = { narrow: 344, wide: 440 }
+const WIDTH = { narrow: 344, wide: 492 }
 const NARROW_PX = 700
 /** Between the ring's box and the edge of the screen, for its words to be on the site's margin: 24 px, 48 on a wide one. */
 const MARGIN = { narrow: 8, wide: 31 }

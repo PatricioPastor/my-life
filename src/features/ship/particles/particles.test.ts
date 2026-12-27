@@ -21,11 +21,10 @@ describe("the particles", () => {
   it("all die, and are gone in under a second and a half", () => {
     const pool = createPool(300)
     const trail = createTrail(pool, createChance(1))
-    trail.warp(0, 0, "out")
-    trail.warp(0, 0, "in")
-    trail.bump(0, 0, 1, 0, 1)
+    for (let i = 0; i < 3; i++) trail.bump(0, 0, 1, 0, 1)
+    trail.muzzle(restAt(0, 0, 0), 0, 0, 1, 0)
     trail.brake({ ...restAt(0, 0, 0), vx: 300 }, 1, 100)
-    expect(pool.alive).toBeGreaterThan(100)
+    expect(pool.alive).toBeGreaterThan(80)
     for (let t = 0; t < 1; t += STEP_S) pool.step(STEP_S, null)
     expect(pool.alive).toBe(0)
     expect(list(pool)).toEqual([])
@@ -73,6 +72,38 @@ describe("the particles", () => {
     }
     full.step(0.1, null)
     expect(Math.max(...list(full).map((p) => p.x))).toBeLessThan(250)
+  })
+
+  it("in reverse it puffs ahead, from both sides of the nose, and the engines are out", () => {
+    const pool = createPool(500)
+    const trail = createTrail(pool)
+    for (let i = 0; i < 60; i++) trail.step(STEP_S, { ...restAt(300, 200, 0), thrust: -0.6 }, NOZZLES, 100)
+    const born = list(pool)
+    expect(born.length).toBeGreaterThan(8)
+    expect(born.every((p) => p.x > 330)).toBe(true)
+    expect(born.some((p) => p.y > 210) && born.some((p) => p.y < 190)).toBe(true)
+  })
+
+  it("a mote shaken off its place comes back to it, also when the sky moves meanwhile", () => {
+    const pool = createPool(4)
+    pool.emit("mote", 100, 100, 300, -200, 1.1)
+    let far = 0
+    for (let t = 0; t < 1; t += STEP_S) {
+      if (Math.abs(t - 0.3) < STEP_S / 2) pool.slide(40, 10)
+      pool.step(STEP_S, null)
+      const [p] = list(pool)
+      if (t < 0.29) far = Math.max(far, Math.hypot(p.x - 100, p.y - 100))
+    }
+    expect(far).toBeGreaterThan(18)
+    const [p] = list(pool)
+    expect(Math.hypot(p.x - 140, p.y - 110)).toBeLessThan(5)
+  })
+
+  it("a ring is drawn along its own round, not along its way out", () => {
+    const pool = createPool(4)
+    pool.emit("ring", 0, 0, 100, 0, 0.5)
+    pool.emit("ring", 0, 0, 0, 100, 0.5)
+    expect(list(pool).map((p) => p.glyph)).toEqual(["|", "-"])
   })
 
   it("dust appears along the way and parts as the ship passes", () => {

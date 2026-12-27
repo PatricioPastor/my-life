@@ -16,7 +16,10 @@ export function edgePull(at: number, from: number, to: number): number {
   return deep <= 0 ? 0 : deep ** 1.6 * (before > after ? -1 : 1)
 }
 
-/** What the pilot asks of one axis: a push (its sign), or a place to go to. */
+/** Pushed at least this much of the way toward an edge, the view goes at its full speed. */
+const FULL_PUSH = 0.6
+
+/** What the pilot asks of the view: a push (a direction up to length 1), or a place to go to. */
 export interface Ask {
   move: Point | null
   target: Point | null
@@ -26,8 +29,9 @@ export interface Ask {
 export function askedPull(axis: "x" | "y", ship: Point, { move, target }: Ask, from: number, to: number): number {
   const pull = edgePull(ship[axis], from, to)
   if (pull === 0) return 0
-  const wanted = target ? edgePull(target[axis], from, to) : (move?.[axis] ?? 0)
-  return wanted * pull > 0 ? pull : 0
+  if (target) return edgePull(target[axis], from, to) * pull > 0 ? pull : 0
+  const push = move?.[axis] ?? 0
+  return push * pull > 0 ? pull * Math.min(Math.abs(push) / FULL_PUSH, 1) : 0
 }
 
 /** The pan of a sky that follows the ship: near an edge it shows what is past it, up to the end of the sky. */

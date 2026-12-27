@@ -27,6 +27,7 @@ const spread = (chance: Chance, amount: number) => (chance() - 0.5) * 2 * amount
 
 /** Exhaust per second at full thrust, shared by the engines. */
 const EXHAUST_PER_S = 130
+const RETRO_PER_S = 70
 /** Dust appears along the way, not over time. */
 const DUST_EVERY_PX = 24
 const DUST_SPEED = 90
@@ -36,8 +37,8 @@ export interface Trail {
   step(dt: number, s: FlightState, nozzles: readonly Nozzle[], size: number): void
   brake(s: FlightState, strength: number, size: number): void
   bump(x: number, y: number, nx: number, ny: number, strength: number): void
-  /** Lines out of a point, or into it. */
-  warp(x: number, y: number, way: "in" | "out"): void
+  /** The nose lights up: a shot left it, along (dx, dy). */
+  muzzle(s: FlightState, x: number, y: number, dx: number, dy: number): void
   /** Share of the particles to use, for a slow device. */
   setDensity(share: number): void
 }
@@ -66,6 +67,19 @@ export function createTrail(pool: Pool, chance: Chance = createChance()): Trail 
             s.x + nozzle.x + spread(chance, width), s.y + nozzle.y + spread(chance, width),
             nozzle.dx * push + s.vx * 0.35 + spread(chance, 26), nozzle.dy * push + s.vy * 0.35 + spread(chance, 26),
             (0.22 + 0.4 * s.thrust) * (0.6 + 0.6 * chance()),
+          )
+        }
+      }
+      // In reverse the push comes out of both sides of the nose.
+      if (s.thrust < -0.04) {
+        owed += RETRO_PER_S * density * -s.thrust * dt
+        while (owed >= 1) {
+          owed--
+          const [nx, ny, side] = [Math.cos(s.angle), Math.sin(s.angle), engine++ % 2 ? 1 : -1]
+          const [on, out] = [90 + 90 * chance(), side * (40 + 50 * chance())]
+          pool.emit(
+            "puff", s.x + nx * size * 0.38 - ny * side * size * 0.17, s.y + ny * size * 0.38 + nx * side * size * 0.17,
+            s.vx + nx * on - ny * out, s.vy + ny * on + nx * out, 0.18 + 0.2 * chance(),
           )
         }
       }
@@ -104,22 +118,11 @@ export function createTrail(pool: Pool, chance: Chance = createChance()): Trail 
         pool.emit("spark", x, y, Math.cos(angle) * push, Math.sin(angle) * push, 0.22 + 0.38 * chance())
       }
     },
-    warp(x, y, way) {
-      const count = Math.round(64 * density)
+    muzzle(s, x, y, dx, dy) {
+      const count = Math.round(5 * density)
       for (let i = 0; i < count; i++) {
-        const angle = (i / count) * Math.PI * 2 + spread(chance, 0.08)
-        const [c, s] = [Math.cos(angle), Math.sin(angle)]
-        if (way === "out") {
-          const push = 260 + 520 * chance()
-          pool.emit("streak", x + c * 14, y + s * 14, c * push, s * push, 0.3 + 0.4 * chance())
-        } else {
-          // Placed so that each one reaches the point as it dies.
-          const life = 0.28 + 0.26 * chance()
-          const from = 90 + 130 * chance()
-          const drag = 1.4
-          const push = (from * drag) / (1 - Math.exp(-drag * life))
-          pool.emit("streak", x + c * from, y + s * from, -c * push, -s * push, life)
-        }
+        const [on, aside] = [30 + 130 * chance(), spread(chance, 80)]
+        pool.emit("flash", x, y, s.vx + dx * on - dy * aside, s.vy + dy * on + dx * aside, 0.05 + 0.06 * chance())
       }
     },
   }

@@ -4,6 +4,7 @@ import { DEFAULT_SHIP, isShipId, type ShipId } from "./ships/catalog"
 
 export const SHIP_KEY = "ship-style"
 export const SOUND_KEY = "ship-sound"
+export const MOUSE_KEY = "ship-mouse"
 
 interface Kept<T> {
   get(): T
@@ -48,6 +49,8 @@ function keep<T>(key: string, parse: (raw: string | null) => T, write: (value: T
 
 const ship = keep<ShipId>(SHIP_KEY, (raw) => (isShipId(raw) ? raw : DEFAULT_SHIP), (id) => id)
 const sound = keep<boolean>(SOUND_KEY, (raw) => raw !== "off", (on) => (on ? "on" : "off"))
+/** Whether the mouse leads the ship. Off until it is asked for. */
+const mouse = keep<boolean>(MOUSE_KEY, (raw) => raw === "on", (on) => (on ? "on" : "off"))
 
 export const chosenShip = ship.get
 export const chooseShip = ship.set
@@ -55,8 +58,12 @@ export const subscribeShip = ship.subscribe
 export const soundOn = sound.get
 export const setSoundOn = sound.set
 export const subscribeSoundOn = sound.subscribe
+export const followsMouse = mouse.get
+export const setFollowsMouse = mouse.set
+export const subscribeFollowsMouse = mouse.subscribe
 
 export function forgetForTests(): void {
   ship.forget()
   sound.forget()
+  mouse.forget()
 }

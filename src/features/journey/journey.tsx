@@ -24,7 +24,7 @@ import { useReducedMotion } from "@/features/onboarding/reader/use-reduced-motio
 import { ORB_CURSOR_ID, ORB_PORTAL, Orb, type OrbPlace } from "@/features/orb"
 import { AsciiTunnel } from "@/features/portal/ascii-tunnel"
 import type { Project } from "@/features/projects"
-import { Ship, type ShipAction, type ShipHandle, type ShipSky, type ShipTarget, type ShipView } from "@/features/ship"
+import { Ship, type Bell, type ShipAction, type ShipHandle, type ShipSky, type ShipTarget, type ShipView } from "@/features/ship"
 import { HalftoneSky, onScreen, resolveSkyParams, type HalftoneSkyHandle, type Offset, type SkyPresetName } from "@/features/sky"
 import { track } from "@/shared/analytics"
 import { BAR_CONTROL, BAR_LEFT, BAR_TOP } from "@/shared/lib/top-bar"
@@ -71,6 +71,9 @@ const STAR_REACH = { wide: { wake: 120, core: 34 }, narrow: { wake: 84, core: 28
 const NARROW_PX = 640
 const REPLAY: ShipAction = { id: "intro", label: "Ver intro" }
 const ORB_WAKE_PX = 62
+/** What a shot has to reach of a star for it to ring. */
+const STAR_BELL_PX = 22
+const PLANET_BELL = "planet"
 
 const ANONYMOUS: Visitor = { status: "anonymous" }
 const NOTHING_PUBLISHED = {}
@@ -315,36 +318,49 @@ export function Journey({
       case "memories":
       case "orbReturn":
         return { id: screen, kind: "memories", star: ORB_CURSOR_ID, covered }
+      case "orbWarp":
+        return { id: screen, kind: "sky", star: ORB_CURSOR_ID, covered }
       default:
         return { id: screen, kind: "sky", covered }
     }
   }, [screen, explorable, journey.facetId, journey.trail])
-  const shipSky = useMemo<ShipSky>(
-    () => ({
+  const shipSky = useMemo<ShipSky>(() => {
+    const targets = () => {
+      const { width, height } = pan.size()
+      const moved = pan.offset()
+      const { state } = parallaxRef.current
+      const reach = width < NARROW_PX ? STAR_REACH.narrow : STAR_REACH.wide
+      const point = (x: number, y: number) => ({ left: x, right: x, top: y, bottom: y })
+      const stars: ShipTarget[] = FACETS.map((f) => ({
+        id: f.id, kind: "star", box: point(f.x * width + state.x + moved.x, (1 - f.y) * height + state.y + moved.y), ...reach,
+      }))
+      const orb = orbPlace.current
+      if (orb && orb.shown > 0) {
+        stars.push({ id: ORB_CURSOR_ID, kind: "memories", box: point(orb.x, orb.y), wake: orb.lens + ORB_WAKE_PX, core: Math.max(orb.lens * 0.8, 28) })
+      }
+      return stars
+    }
+    return {
       pan,
+      targets,
+      bells: () => {
+        const bells: Bell[] = targets().map(({ id, kind, box, core }) => ({ id, x: box.left, y: box.top, radius: kind === "star" ? STAR_BELL_PX : core }))
+        if (planet) {
+          const { width, height } = pan.size()
+          const { left, right, top, bottom } = planetBox(planet, width, height, pan.offset())
+          bells.push({ id: PLANET_BELL, x: (left + right) / 2, y: (top + bottom) / 2, radius: (right - left) / 2 })
+        }
+        return bells
+      },
+      part: (from, to, seconds) => skyRef.current?.part(from, to, seconds) ?? [],
+      rang: (bell) => skyRef.current?.ring(bell),
       drawn: ({ width, height }) => [
         ...(planet ? [planetBox(planet, width, height, pan.offset())] : []),
         // Where the hint is about to be: the ship does not settle there to leave a moment later.
         ...(hintAhead() ? [hintBox(width, height)] : []),
       ],
-      targets: () => {
-        const { width, height } = pan.size()
-        const moved = pan.offset()
-        const { state } = parallaxRef.current
-        const reach = width < NARROW_PX ? STAR_REACH.narrow : STAR_REACH.wide
-        const point = (x: number, y: number) => ({ left: x, right: x, top: y, bottom: y })
-        const stars: ShipTarget[] = FACETS.map((f) => ({
-          id: f.id, kind: "star", box: point(f.x * width + state.x + moved.x, (1 - f.y) * height + state.y + moved.y), ...reach,
-        }))
-        const orb = orbPlace.current
-        if (orb && orb.shown > 0) {
-          stars.push({ id: ORB_CURSOR_ID, kind: "memories", box: point(orb.x, orb.y), wake: orb.lens + ORB_WAKE_PX, core: Math.max(orb.lens * 0.8, 28) })
-        }
-        return stars
-      },
-    }),
-    [pan, planet],
-  )
+    }
+  }, [pan, planet])
   // A star the ship is near lights up as under a pointer, and holds still for it.
   const onShipNear = useCallback((id: string | null) => {
     shipNear.current = id !== null

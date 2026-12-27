@@ -4,7 +4,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, u
 import { track } from "@/shared/analytics"
 import { markSeen, seen } from "@/shared/lib/seen"
 import type { Point } from "../flight/flight"
-import { setSoundOn, soundOn, subscribeSoundOn } from "../remembered"
+import { followsMouse, setFollowsMouse, setSoundOn, soundOn, subscribeFollowsMouse, subscribeSoundOn } from "../remembered"
 import { HangarPanel } from "./hangar-panel"
 import type { LabelSide, Pilot, ShipSky, ShipView } from "./pilot"
 import { useMenuPlace } from "./menu-place"
@@ -22,8 +22,8 @@ const HELP_STAYS_MS = 9000
 
 const HINT = "Toca la nave"
 const HELP = {
-  fine: "Vuela hacia el puntero o con las flechas. Espacio frena, Esc la suelta.",
-  coarse: "Mantén el dedo hacia donde quieras ir. Toca la nave para soltarla.",
+  fine: "Flechas o WASD para volar. Espacio dispara, Enter entra, Esc la suelta.",
+  coarse: "Mantén el dedo para guiarla. Un toque en el cielo dispara, y en la nave la suelta.",
 }
 
 export interface ShipHandle {
@@ -92,6 +92,8 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
   /** The last press gave the controls back: the second of a double click is still that one. */
   const freed = useRef(false)
   const sound = useSyncExternalStore(subscribeSoundOn, soundOn, () => true)
+  const mouse = useSyncExternalStore(subscribeFollowsMouse, followsMouse, () => false)
+  const [hasMouse] = useState(() => !isCoarse())
 
   // Another screen, or something over this one, closes the ring.
   if (ring && (ring.view !== view.id || view.covered)) setRing(null)
@@ -118,7 +120,11 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
         const now = live.current
         pilot.current = launch({
           stage, host: host.current, mover: mover.current, view: now.view, reduced: now.reduced, slow: now.slow,
-          sky: { pan: now.sky.pan, targets: () => live.current.sky.targets(), drawn: (space) => live.current.sky.drawn(space) },
+          sky: {
+            pan: now.sky.pan, targets: () => live.current.sky.targets(), drawn: (space) => live.current.sky.drawn(space),
+            bells: () => live.current.sky.bells(), part: (from, to, seconds) => live.current.sky.part(from, to, seconds), rang: (bell) => live.current.sky.rang(bell),
+          },
+          followsMouse,
           onNear: (id, name) => {
             setNear(name)
             live.current.onNear(id)
@@ -204,6 +210,7 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
     ...(first ? [first] : []),
     { id: "hangar", label: "Cambiar nave" },
     { id: "sound", label: sound ? "Sonido: sí" : "Sonido: no", stays: true },
+    ...(hasMouse ? [{ id: "mouse", label: mouse ? "Seguir el mouse: sí" : "Seguir el mouse: no", stays: true }] : []),
     ...rest,
   ]
   const onPress = ({ id, stays }: ShipAction) => {
@@ -212,6 +219,7 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
     if (id === "pilot") void board()
     else if (id === "hangar") setHangar(true)
     else if (id === "sound") setSoundOn(!sound)
+    else if (id === "mouse") setFollowsMouse(!mouse)
     else onAction(id)
   }
   const rows = arrange(actions)
@@ -305,7 +313,9 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
           aria-haspopup={flying ? undefined : "menu"}
           aria-expanded={flying ? undefined : open}
           data-magnetic={flying || open ? undefined : "light"}
-          data-cursor-label="Nave"
+          // While its name is written where it will be, the reticle does not say it again.
+          data-cursor-label={engine === "ready" ? "Nave" : undefined}
+          data-cursor-bare={engine === "ready" ? "" : undefined}
           className="ship-button"
           onClick={({ detail }) => {
             if (detail > 1 && freed.current) return

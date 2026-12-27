@@ -1792,8 +1792,8 @@
 .mc[data-state="captured"] .mc-v {
   opacity: 0;
 }
-/* The visitor flies the ship: the pointer is only where it is headed. */
-[data-piloting] .mc-body {
+/* The mouse leads the ship: it is only where that is headed. */
+[data-led] .mc-body {
   scale: 0.62;
   opacity: 0.7;
 }
@@ -2340,6 +2340,13 @@
   .ship-ring-item[data-side="right"] {
     left: calc(50% + var(--ship-room) / 2);
   }
+  /* One that does not fit beside the ship takes two lines. */
+  .ship-ring-item:is([data-side="left"], [data-side="right"]) {
+    max-width: calc(50% - var(--ship-room) / 2);
+    line-height: 1.3;
+    text-wrap: balance;
+    white-space: normal;
+  }
   .ship-ring-item:is([data-side="main"], [data-side="foot"]) {
     left: 50%;
     translate: -50% 0;
@@ -2389,7 +2396,7 @@
     top: 50%;
     font-style: normal;
   }
-  /* In flight the finger is the helm, and the pointer only says where to: a small mark, never a frame on a star. */
+  /* In flight the finger is the helm. */
   [data-piloting],
   [data-piloting] * {
     touch-action: none;
@@ -2397,7 +2404,12 @@
   [data-piloting] .ship-button {
     touch-action: manipulation;
   }
-  /* A hand on the pointer needs no mark: only the keys do. */
+  /* Taking the controls, the mark says who has the keyboard; then the ship answers to it, and is its own mark. */
+  .ui[data-piloting] .ship-button:focus-visible {
+    outline-color: transparent;
+    transition: outline-color 640ms cubic-bezier(0.23, 1, 0.32, 1) 900ms;
+  }
+  /* A hand on the pointer needs none. */
   .ui[data-piloting="pointer"] .ship-button:focus-visible {
     outline: none;
   }

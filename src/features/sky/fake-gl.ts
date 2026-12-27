@@ -47,6 +47,7 @@ export function fakeGl(): FakeGl {
   }
   const calls: Record<string, unknown> = {
     uniform1f: uniform, uniform1i: uniform, uniform2f: uniform, uniform3f: uniform, uniform4f: uniform, uniform4fv: uniform,
+    uniform2fv: uniform,
     createShader: make("shader"), deleteShader: drop("shader"),
     createProgram: make("program"), deleteProgram: drop("program"),
     createTexture: make("texture"), deleteTexture: drop("texture"),

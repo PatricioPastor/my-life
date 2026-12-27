@@ -15,6 +15,10 @@ export interface HalftoneSkyHandle {
   focus: (index: number | null) => void
   /** Hang the memory orb in the sky (CSS px, y down), or take it down with null. */
   orb: (glow: SkyOrb | null) => void
+  /** Something flies through the dust, which parts and closes again; answers with the loose stars it shakes (CSS px, y down). */
+  part: (from: Offset, to: Offset, seconds: number) => readonly Offset[]
+  /** A small shock ring from a point of the screen (CSS px, y down). */
+  ring: (at: Offset) => void
   /** Say that `pan` gives another answer now. While the sky animates it reads it anyway, and this costs nothing. */
   moved: () => void
 }
@@ -85,6 +89,8 @@ export function HalftoneSky({
       aim: (x, y) => rendererRef.current?.aim(x, y),
       focus: (index) => rendererRef.current?.focus(index),
       orb: (glow) => rendererRef.current?.orb(glow),
+      part: (from, to, seconds) => rendererRef.current?.part(from, to, seconds) ?? [],
+      ring: (at) => rendererRef.current?.ring(at),
       moved: () => {
         if (rendererRef.current && !failedRef.current) rendererRef.current.moved()
         // Nobody draws the fallback, so what hangs over it is moved here.

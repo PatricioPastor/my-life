@@ -1,5 +1,5 @@
 import { createGlyphSheet, type GlyphSheet } from "../solid/glyph-sheet"
-import { PARTICLE_GLYPHS, PARTICLE_TONES, type Pool } from "./particles"
+import { PARTICLE_GLYPHS, PARTICLE_TONES } from "./particles"
 
 /** For a ship of the desktop size; the trail of a smaller one is finer, down to a point. */
 const CELL = { cellW: 7, cellH: 9, fontPx: 10 }
@@ -8,10 +8,17 @@ const MIN_SCALE = 0.78
 /** The trail covers the whole view: past this density it costs memory and nobody sees it. */
 const MAX_DPR = 2
 
-/** The canvas the trail is drawn on. Without particles it is not in the page's picture at all. */
+/** Some characters to draw, each with its tone. */
+export interface Characters {
+  readonly alive: number
+  each(draw: (x: number, y: number, glyph: number, tone: number) => void): void
+}
+
+/** The canvas the trail is drawn on. With nothing alive it is not in the page's picture at all. */
 export interface ParticleLayer {
   resize(width: number, height: number, dpr: number, shipSize: number): void
-  draw(pool: Pool): void
+  /** `loose` are the ship's own, away from its hull, with the sheet they are in. */
+  draw(trail: readonly Characters[], loose?: Characters, looseSheet?: GlyphSheet | null): void
   dispose(): void
 }
 
@@ -52,13 +59,32 @@ export function createParticleLayer(canvas: HTMLCanvasElement): ParticleLayer {
     return ctx !== null && sheet !== null
   }
 
+  /** Copies some characters from their sheet, which may be of a finer screen than the layer. */
+  function stamp(target: CanvasRenderingContext2D, some: Characters, from: GlyphSheet) {
+    if (some.alive === 0) return
+    const { tileW, tileH, canvas: tiles } = from
+    const { dpr } = size
+    const [w, h] = [(tileW * dpr) / from.dpr, (tileH * dpr) / from.dpr]
+    some.each((x, y, glyph, tone) => {
+      const left = Math.round(x * dpr - w / 2)
+      const top = Math.round(y * dpr - h / 2)
+      if (left < -w || top < -h || left > canvas.width || top > canvas.height) return
+      from.ready(glyph, tone)
+      target.drawImage(tiles, glyph * tileW, tone * tileH, tileW, tileH, left, top, w, h)
+      dirty.left = Math.min(dirty.left, left)
+      dirty.top = Math.min(dirty.top, top)
+      dirty.right = Math.max(dirty.right, Math.ceil(left + w))
+      dirty.bottom = Math.max(dirty.bottom, Math.ceil(top + h))
+    })
+  }
+
   return {
     resize(width, height, dpr, shipSize) {
       const scale = Math.min(Math.max(shipSize / FULL_SHIP, MIN_SCALE), 1)
       size = { width, height, dpr: Math.min(dpr, MAX_DPR), scale }
     },
-    draw(pool) {
-      if (pool.alive === 0) {
+    draw(trail, loose, looseSheet) {
+      if (!loose?.alive && trail.every((some) => some.alive === 0)) {
         if (!shown) return
         wipe()
         shown = false
@@ -71,19 +97,8 @@ export function createParticleLayer(canvas: HTMLCanvasElement): ParticleLayer {
         canvas.style.display = "block"
       }
       wipe()
-      const { tileW, tileH, dpr, canvas: tiles } = sheet
-      const [from, target] = [sheet, ctx]
-      pool.each((x, y, glyph, tone) => {
-        const left = Math.round(x * dpr - tileW / 2)
-        const top = Math.round(y * dpr - tileH / 2)
-        if (left < -tileW || top < -tileH || left > canvas.width || top > canvas.height) return
-        from.ready(glyph, tone)
-        target.drawImage(tiles, glyph * tileW, tone * tileH, tileW, tileH, left, top, tileW, tileH)
-        dirty.left = Math.min(dirty.left, left)
-        dirty.top = Math.min(dirty.top, top)
-        dirty.right = Math.max(dirty.right, left + tileW)
-        dirty.bottom = Math.max(dirty.bottom, top + tileH)
-      })
+      for (const some of trail) stamp(ctx, some, sheet)
+      if (loose && looseSheet) stamp(ctx, loose, looseSheet)
     },
     dispose() {
       canvas.width = canvas.height = 0
