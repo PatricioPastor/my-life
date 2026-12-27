@@ -18,6 +18,13 @@
 - **S10 Prismatic galaxy.** "la galaxia en vez de ser naranja amarilla ser mas blanca con celeste, verde rosa, mas como prismatico". White where the gas is dense; light blue, green and pink where it thins, changing by zone like light through a prism.
 - **S11 Paint and auras.** "que permita que le pueda colocar a la nvade otros colores y algun que otra aura". The visitor picks the ship's colours and an optional aura in the hangar; remembered on the device.
 
+- **S12 Controls.** "felchas de adelante y atras, para avanzar y retordecer y las de a y d o izq y der rotan la nave". Up/W advances, down/S goes back, left/A and right/D rotate.
+- **S13 Shooting.** "Y que el espacio dispare."
+- **S14 Mouse.** "que siga el mouse no, es horrible, a lo sumo, que se active en el menu de la nave". Following the mouse is off, and only an option in the ship's menu.
+- **S15 Menu.** "el menu de la nave podria mejorar mucho mas".
+- **S16 Cursor.** "el mouse tiene como el elemento del hover que indica que es pero vacio entonces queda media mala la caja vacia en el mouse". No empty label box on the cursor.
+- **S17 Portals.** "cuando este por entrara a losportales, haga alguna animacion o algo de desintegraicon o algo".
+
 ## Tasks
 
 - [x] **T1** (S1-S4, S6) Playable directions in `design/nave/` and the rules in `DESIGN.md`; the user chooses.
@@ -26,6 +33,7 @@
 - [ ] **T2c** Fixes from the independent verification.
 - [ ] **T4** (S10) Prismatic galaxy: variants on the real sky, the user picks, then build it.
 - [ ] **T5** (S11) Ship paint and auras.
+- [ ] **T6** (S12-S17) Controls, shooting, menu, cursor, disintegration.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
@@ -40,3 +48,5 @@
 - **L8 (T2b done, 2026-12-27):** the ship is on the site (`5b1fb7b`, `b9fc73c`, `1a90175`). 17 of 17 pointer flights in a real browser; idle ship visible and overlapping nothing at four sizes; at 2x throttle flying adds 1.3 ms per frame, 60 fps. Keys open the ring, choose ships and fly; a crude key autopilot never slowed down enough to enter a star.
 - **L9 (2026-12-27, user):** "SUbilo ahora asi lo pruebo, porque no lo puedo probar desde aca". Published before the independent verification and the native review finished; what they find goes in a follow-up.
 - **L10 (2026-12-27, user, after trying it live):** "Idealmente podria la galaxia en vez de ser naranja amarilla ser mas blanca con celeste, verde rosa, mas como prismatico y que  permita que le pueda colocar a la nvade otros colores y algun que otra aura"
+- **L11 (2026-12-27, user, after flying it live):** "SE siente bien el manejo, seria ideal para mi que sea, felchas de adelante y atras, para avanzar y retordecer y las de a y d o izq y der rotan la nave, es mejor experiencia. Y que el espacio dispare. Despues, que siga el mouse no, es horrible, a lo sumo, que se active en el menu de la nave y que el menu de la nave podria mejorar mucho mas ademas el mouse tiene como el elemento del hover que indica que es pero vacio entonces queda media mala la caja vacia en el mouse y que cuando este por entrara a losportales, haga alguna animacion o algo de desintegraicon o algo."
+- **L12 (decisions):** a finger still leads the ship on touch, the only way there; a tap on empty sky shoots. Shots never open, close or destroy anything that matters: dust bursts and comes back, a star only rings.

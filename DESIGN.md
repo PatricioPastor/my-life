@@ -100,6 +100,9 @@ The ship is the visitor inside the sky. It is a way to explore, never the only w
 - Its sound is quiet, made in the browser, starts only when the visitor takes the controls or chooses a ship, and is silenced from its own menu. It is silent while an entry's audio plays. Nothing depends on hearing it.
 - White hull, ember engine, one yellow light. The trail is embers that die out in under a second.
 - Touching it opens a ring with everything that is not a star: who is here above it, "Pilotar" under it in `--signal`, and the other actions in pairs that share a line, as far from the ship on one side as on the other. It is never cut by the screen.
+- It is flown like a ship: forward and back push along its nose, left and right turn it, space shoots. It does not follow the mouse unless the visitor turns that on. A finger leads it on touch.
+- Shots are play. They burst dust that comes back and make a star ring; they never open, close or remove anything.
+- It crosses a portal by coming apart into its own characters and putting itself together on the other side. The place opens at once; the show never delays it.
 - It is flown only after taking the controls, and `Esc` or a press on the ship gives them back. Until then the pointer, the arrow keys and touch do what they always do.
 - Flying close to a star wakes it up; staying on it 0.3 s goes in. Passing over never does, however slowly. An entry asks for 0.7 s, because its title is read first; `Enter` opens it at once.
 - In flight the reticle is a small mark that only says where to: it frames nothing. The keyboard's mark is a thin round line around the ship.
