@@ -18,7 +18,7 @@
 ## Tasks
 
 - [x] **T1** (S1-S4, S6) Playable directions in `design/nave/` and the rules in `DESIGN.md`; the user chooses.
-- [ ] **T2a** (S7-S9) The ship itself: solids, hangar, flight, particles, sound; seen before it goes on.
+- [x] **T2a** (S7-S9) The ship itself: solids, hangar, flight, particles, sound; seen before it goes on.
 - [ ] **T2b** (S1-S5) The ship on the site: ring, corners, entering, idle.
 - [ ] **T3** Verify, measure, deliver.
 
@@ -30,3 +30,4 @@
 - **L4 (2026-12-27, user choice):** "La nave es el menú" (`design/nave/01-la-nave-es-el-menu.html`). The other two are alternatives.
 - **L5 (2026-12-27, user):** "Menos puntiaguada la nave y que se pueda seleccionar un estilo de nave: https://ar.pinterest.com/pin/783415297686884495/ Pero tambien que parezca medio 3D y tenga particulas que lo hagan interactivo, sonido, etc etc. pero bien armado, es algo porductivo y tiene que quedar en un alto nivel. lo mismo las fisicas y todo. continua" Then: "Obivmanete armado con codigo Ascii y perspectiva"
 - **L6 (2026-12-27, user):** the Hashi and Moyo logos (`1b6856e`) go out with the ship: "No, publica todo junto vamos".
+- **L7 (T2a done, 2026-12-27):** `src/features/ship/` (Ballena, Grillo, Mula, Aro). 88 ship tests; full suite 4865 passed. At 2x throttle a redraw takes 0.65-1.03 ms on average, 0 frames at rest. Sound measured, not heard. Contact sheet reviewed by the parent. API for T2b: `loadShip()` → `createShip(host, { size, reduced, onFrame, onEvent })` with `setWorld`, `place`, `driftTo`, `take`, `steer`, `release`, `enter`, `leave`, `hush`, `setSoundOn`, `setShip`, `setReduced`; `loadHangar()`.
