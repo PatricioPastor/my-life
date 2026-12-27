@@ -31,9 +31,9 @@
 - [x] **T2a** (S7-S9) The ship itself: solids, hangar, flight, particles, sound; seen before it goes on.
 - [x] **T2b** (S1-S5) The ship on the site: ring, corners, entering, idle.
 - [x] **T2c** Fixes from the independent verification.
-- [ ] **T4** (S10) Prismatic galaxy: variants on the real sky, the user picks, then build it.
+- [x] **T4** (S10) Prismatic galaxy: variants on the real sky, the user picks, then build it.
 - [ ] **T5** (S11) Ship paint and auras.
-- [ ] **T6** (S12-S17) Controls, shooting, menu, cursor, disintegration.
+- [x] **T6** (S12-S14, S16, S17) Controls, shooting, cursor, disintegration. S15 (the menu) goes with T5.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
@@ -51,3 +51,4 @@
 - **L11 (2026-12-27, user, after flying it live):** "SE siente bien el manejo, seria ideal para mi que sea, felchas de adelante y atras, para avanzar y retordecer y las de a y d o izq y der rotan la nave, es mejor experiencia. Y que el espacio dispare. Despues, que siga el mouse no, es horrible, a lo sumo, que se active en el menu de la nave y que el menu de la nave podria mejorar mucho mas ademas el mouse tiene como el elemento del hover que indica que es pero vacio entonces queda media mala la caja vacia en el mouse y que cuando este por entrara a losportales, haga alguna animacion o algo de desintegraicon o algo."
 - **L12 (decisions):** a finger still leads the ship on touch, the only way there; a tap on empty sky shoots. Shots never open, close or destroy anything that matters: dust bursts and comes back, a star only rings.
 - **L13 (2026-12-27, user choice):** galaxy A, "Prisma" (branch `feat/prism`, worktree `/var/tmp/ml-prism`; captures `/tmp/ml-ship/prism/`).
+- **L14 (2026-12-27):** controls and Prisma merged at `6855f8e` (5170 tests, real keys flown on the build, 60 fps) and published. T5 with S15, the cabin, in progress.
