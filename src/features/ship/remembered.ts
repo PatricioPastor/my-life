@@ -1,0 +1,62 @@
+import { DEFAULT_SHIP, isShipId, type ShipId } from "./ships/catalog"
+
+/** What this device keeps of the ship. With storage blocked, the choice still lasts the visit. */
+
+export const SHIP_KEY = "ship-style"
+export const SOUND_KEY = "ship-sound"
+
+interface Kept<T> {
+  get(): T
+  set(value: T): void
+  subscribe(heard: () => void): () => void
+  forget(): void
+}
+
+function keep<T>(key: string, parse: (raw: string | null) => T, write: (value: T) => string): Kept<T> {
+  let known: { value: T } | null = null
+  const listeners = new Set<() => void>()
+  const read = () => {
+    try {
+      return localStorage.getItem(key)
+    } catch {
+      return null
+    }
+  }
+  const get = () => (known ??= { value: parse(read()) }).value
+  return {
+    get,
+    set(value) {
+      if (value === get()) return
+      known = { value }
+      try {
+        localStorage.setItem(key, write(value))
+      } catch {
+        // Storage blocked: remembered until the page closes.
+      }
+      for (const heard of [...listeners]) heard()
+    },
+    subscribe(heard) {
+      listeners.add(heard)
+      return () => listeners.delete(heard)
+    },
+    forget() {
+      known = null
+      listeners.clear()
+    },
+  }
+}
+
+const ship = keep<ShipId>(SHIP_KEY, (raw) => (isShipId(raw) ? raw : DEFAULT_SHIP), (id) => id)
+const sound = keep<boolean>(SOUND_KEY, (raw) => raw !== "off", (on) => (on ? "on" : "off"))
+
+export const chosenShip = ship.get
+export const chooseShip = ship.set
+export const subscribeShip = ship.subscribe
+export const soundOn = sound.get
+export const setSoundOn = sound.set
+export const subscribeSoundOn = sound.subscribe
+
+export function forgetForTests(): void {
+  ship.forget()
+  sound.forget()
+}

@@ -1,0 +1,242 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createShip, type ShipEngine, type ShipOptions } from "./create-ship"
+import { SHIPS } from "./ships/catalog"
+import type { ShipSound } from "./sound/ship-sound"
+
+const ctx = () =>
+  new Proxy({}, { get: (_, key) => (key === "canvas" ? undefined : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D
+
+let frames: Map<number, FrameRequestCallback>
+let now: number
+let host: HTMLElement
+let ship: ShipEngine | null
+
+const fakeSound = () => ({
+  start: vi.fn(), update: vi.fn(), play: vi.fn(), choose: vi.fn(), hush: vi.fn(), stop: vi.fn(), dispose: vi.fn(),
+}) satisfies ShipSound
+
+/** Runs `seconds` of frames, or fewer if the ship asks for no more. Returns how many ran. */
+function run(seconds: number, hz = 60): number {
+  let count = 0
+  for (const end = now + seconds * 1000; now < end - 1e-6; count++) {
+    if (frames.size === 0) return count
+    now += 1000 / hz
+    const due = [...frames.values()]
+    frames.clear()
+    for (const f of due) f(now)
+  }
+  return count
+}
+const create = (options: ShipOptions = {}) => {
+  ship = createShip(host, { sound: fakeSound(), ...options })
+  ship.setWorld({ bounds: { left: 40, top: 40, right: 960, bottom: 760 }, stars: [] })
+  ship.place(500, 400, 0)
+  return ship
+}
+
+beforeEach(() => {
+  frames = new Map()
+  now = 1000
+  let id = 0
+  vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => (frames.set(++id, f), id))
+  vi.stubGlobal("cancelAnimationFrame", (i: number) => frames.delete(i))
+  vi.spyOn(performance, "now").mockImplementation(() => now)
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(ctx as never)
+  host = document.createElement("div")
+  Object.defineProperties(host, { clientWidth: { value: 1000 }, clientHeight: { value: 800 } })
+  document.body.append(host)
+})
+afterEach(() => {
+  ship?.dispose()
+  ship = null
+  host.remove()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe("the ship", () => {
+  it("costs nothing when still: no frame is asked for", () => {
+    create()
+    run(1)
+    expect(frames.size).toBe(0)
+  })
+
+  it("moves on every frame, but chooses its characters again only every other one", () => {
+    const drawImage = vi.fn()
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(
+      (() => new Proxy({}, { get: (_, key) => (key === "drawImage" ? drawImage : () => {}), set: () => true })) as never,
+    )
+    const s = create({ reduced: true })
+    s.take()
+    s.steer({ move: { x: 0, y: 1 } })
+    run(0.3)
+    let pictures = 0
+    const places = new Set<number>()
+    for (let i = 0; i < 20; i++) {
+      drawImage.mockClear()
+      run(1 / 60)
+      if (drawImage.mock.calls.length > 0) pictures++
+      places.add(s.frame.y)
+    }
+    expect(places.size).toBe(20)
+    expect(pictures).toBeGreaterThan(4)
+    expect(pictures).toBeLessThanOrEqual(10)
+  })
+
+  it("only listens to the controls while the visitor has them", () => {
+    const sound = fakeSound()
+    const s = create({ sound })
+    s.steer({ move: { x: 1, y: 0 } })
+    run(0.5)
+    expect(s.frame.x).toBe(500)
+    s.take()
+    expect(sound.start).toHaveBeenCalledTimes(1)
+    s.steer({ move: { x: 1, y: 0 } })
+    run(0.5)
+    expect(s.frame.x).toBeGreaterThan(520)
+    expect(sound.update).toHaveBeenCalled()
+    s.release()
+    expect(sound.stop).toHaveBeenCalledTimes(1)
+    run(8)
+    expect(frames.size).toBe(0)
+    expect(s.frame.speed).toBe(0)
+  })
+
+  it("with a still pointer it arrives, holds and stops drawing", () => {
+    const s = create()
+    s.take()
+    s.steer({ target: { x: 760, y: 300 } })
+    run(6)
+    expect(Math.hypot(s.frame.x - 760, s.frame.y - 300)).toBeLessThan(40)
+    expect(frames.size).toBe(0)
+    // The same place again is not a reason to wake up.
+    s.steer({ target: { x: 760, y: 300 } })
+    run(1)
+    expect(frames.size).toBe(0)
+  })
+
+  it("a bump and a brake are heard and told once", () => {
+    const sound = fakeSound()
+    const onEvent = vi.fn()
+    const s = create({ sound, onEvent })
+    s.take()
+    s.steer({ move: { x: 1, y: 0 } })
+    run(2.2)
+    expect(sound.play.mock.calls.filter(([n]) => n === "bump").length).toBeGreaterThan(0)
+    expect(onEvent.mock.calls.some(([e]) => e.type === "bump")).toBe(true)
+  })
+
+  it("changes ship in place, with the voice of the new one", () => {
+    const sound = fakeSound()
+    const s = create({ sound, ship: "ballena" })
+    s.setShip("ballena")
+    expect(sound.choose).not.toHaveBeenCalled()
+    s.setShip("aro")
+    expect(sound.choose).toHaveBeenCalledExactlyOnceWith(SHIPS.aro.timbre)
+    expect(sound.start).not.toHaveBeenCalled()
+    expect(s.frame).toMatchObject({ x: 500, y: 400, visible: true })
+    s.take()
+    s.setShip("mula")
+    expect(sound.start).toHaveBeenLastCalledWith(SHIPS.mula.timbre)
+  })
+
+  it("says how near the nearest star is", () => {
+    const s = create()
+    s.setWorld({ bounds: { left: 40, top: 40, right: 960, bottom: 760 }, stars: [{ id: "a", x: 540, y: 400, radius: 120 }] })
+    s.take()
+    s.steer({ move: { x: 0.2, y: 0 } })
+    run(0.1)
+    expect(s.frame.near?.id).toBe("a")
+    expect(s.frame.near!.share).toBeGreaterThan(0.5)
+  })
+
+  it("enters a point and disappears into it, and comes out of another", async () => {
+    const sound = fakeSound()
+    const s = create({ sound })
+    const inside = s.enter({ x: 700, y: 300 })
+    expect(sound.play).toHaveBeenCalledWith("enter", 1)
+    run(1)
+    await inside
+    expect(s.frame.visible).toBe(false)
+    expect(host.querySelector<HTMLElement>("[data-part=ship]")!.style.visibility).toBe("hidden")
+    const out = s.leave({ x: 100, y: 100 }, 0)
+    expect(s.frame.visible).toBe(true)
+    run(1)
+    await out
+    expect(s.frame.x).toBeGreaterThan(100)
+    run(8)
+    expect(frames.size).toBe(0)
+  })
+
+  it("with less motion it is simply there: no travel, no trail", async () => {
+    const s = create({ reduced: true })
+    s.driftTo({ x: 200, y: 200 })
+    expect(s.frame).toMatchObject({ x: 200, y: 200 })
+    await s.enter({ x: 700, y: 300 })
+    expect(s.frame.visible).toBe(false)
+    await s.leave({ x: 100, y: 100 }, 0)
+    expect(s.frame).toMatchObject({ x: 100, y: 100, visible: true })
+    s.take()
+    s.steer({ move: { x: 1, y: 0 } })
+    run(1)
+    expect(s.frame.particles).toBe(0)
+    expect(s.frame.x).toBeGreaterThan(100)
+  })
+
+  it("drifts slowly on its own, and without a sound", () => {
+    const sound = fakeSound()
+    const s = create({ sound })
+    s.driftTo({ x: 200, y: 200 })
+    let top = 0
+    for (let i = 0; i < 40; i++) {
+      run(0.25)
+      top = Math.max(top, s.frame.speed)
+    }
+    expect(Math.hypot(s.frame.x - 200, s.frame.y - 200)).toBeLessThan(40)
+    expect(top).toBeLessThan(150)
+    expect(sound.start).not.toHaveBeenCalled()
+    expect(sound.play).not.toHaveBeenCalled()
+    expect(frames.size).toBe(0)
+  })
+
+  it("a hidden tab stops it, and it goes on when it is back", () => {
+    let hidden = false
+    vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden)
+    const s = create()
+    s.take()
+    s.steer({ move: { x: 0, y: 1 } })
+    run(0.2)
+    hidden = true
+    document.dispatchEvent(new Event("visibilitychange"))
+    expect(frames.size).toBe(0)
+    const { y } = s.frame
+    now += 60_000
+    hidden = false
+    document.dispatchEvent(new Event("visibilitychange"))
+    run(0.02)
+    expect(s.frame.y - y).toBeLessThan(20)
+    expect(frames.size).toBe(1)
+  })
+
+  it("is decoration for a screen reader and lets every click through", () => {
+    create()
+    const canvases = [...host.querySelectorAll("canvas")]
+    expect(canvases).toHaveLength(2)
+    for (const c of canvases) {
+      expect(c.getAttribute("aria-hidden")).toBe("true")
+      expect(c.className).toContain("ship-layer")
+    }
+  })
+
+  it("leaves nothing behind", async () => {
+    const sound = fakeSound()
+    const s = create({ sound })
+    s.take()
+    const entering = s.enter({ x: 700, y: 300 })
+    s.dispose()
+    await entering
+    expect(host.children).toHaveLength(0)
+    expect(frames.size).toBe(0)
+    expect(sound.dispose).toHaveBeenCalledTimes(1)
+  })
+})

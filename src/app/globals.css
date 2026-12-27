@@ -2158,6 +2158,90 @@
     justify-content: center;
     text-align: center;
   }
+  /* The ship (src/features/ship): its two canvases lie over the area it flies in and never take a click. */
+  .ship-layer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    max-width: none;
+    pointer-events: none;
+  }
+  /* The hangar: four ships in a row, two by two where they would be too small. The chosen one turns, and has a line. */
+  .ship-hangar {
+    container-type: inline-size;
+    color: var(--ink, #fbfef9);
+  }
+  .ship-hangar-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1);
+    touch-action: pan-y;
+  }
+  .ship-berth {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 0 var(--space-2);
+    background: none;
+    border: 0;
+    border-bottom: 1px solid transparent;
+    color: var(--ink-muted, rgba(251, 254, 249, 0.68));
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color 180ms cubic-bezier(0.23, 1, 0.32, 1),
+      border-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .ship-berth > canvas {
+    max-width: none;
+    /* The canvas keeps room for any angle; the name does not need all of it. */
+    margin-block: calc(var(--space-2) * -1) calc(var(--space-1) * -1);
+    opacity: 0.6;
+    transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .ship-berth[aria-checked="true"] {
+    color: var(--ink, #fbfef9);
+    border-bottom-color: var(--signal, #ffc600);
+  }
+  .ship-berth[aria-checked="true"] > canvas {
+    opacity: 1;
+  }
+  .ship-berth:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ship-berth:hover {
+      color: var(--ink, #fbfef9);
+    }
+    .ship-berth:hover > canvas {
+      opacity: 1;
+    }
+  }
+  @container (min-width: 560px) {
+    .ship-hangar-row {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  .ship-line {
+    margin: var(--space-3) 0 0;
+    font-family: var(--font-serif);
+    font-size: var(--type-1);
+    line-height: var(--lh-body);
+    text-align: center;
+    color: var(--ink-muted, rgba(251, 254, 249, 0.68));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ship-berth,
+    .ship-berth > canvas {
+      transition: none;
+    }
+  }
   /* Locked: a dashed ring around the orb's window and a padlock on its shoulder. Shape, not colour. */
   .orb-lock-ring {
     width: calc(var(--orb-d, 56px) + 10px);
