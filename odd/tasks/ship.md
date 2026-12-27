@@ -13,7 +13,7 @@
 
 ## Tasks
 
-- [ ] **T1** (S1-S4, S6) Playable directions in `design/nave/` and the rules in `DESIGN.md`; the user chooses.
+- [x] **T1** (S1-S4, S6) Playable directions in `design/nave/` and the rules in `DESIGN.md`; the user chooses.
 - [ ] **T2** Build the chosen one.
 - [ ] **T3** Verify, measure, deliver.
 
@@ -22,3 +22,4 @@
 - **L1 (2026-12-27, user):** "Me interesa que las 4 esquinas, es decir, el VEr intro, el patriciopastor_ con el CERRAR SESION y el patriciopastor arriba a la izquierda. NO se parece e nada los diselos, queda muy raro, desalineados, podria mejorar muchisimos mas, siendo que el usuario podria indicarlo alguna navecita y que esa navecita este hecha en ascii y sea como algo interactivo, pero super interesante, que por ejemplo, si te meteres con la navectia a la estrella o a un portal, puedas seguir navegand desde la vista y si lo dejas de usar, queda flotando por ahi, pero siempre sin molestar con los objetos principales de la pantalla que estemos viendo en el momento"
 - **L2 (2026-12-27, user):** "Y segun el criterio de diseño que tengas y puedas determinar, agregalo a las rules."
 - **L3:** directions in `design/nave/`: `01-la-nave-es-el-menu.html`, `02-tablero.html`, `03-estela.html`.
+- **L4 (2026-12-27, user choice):** "La nave es el menú" (`design/nave/01-la-nave-es-el-menu.html`). The other two are alternatives.
