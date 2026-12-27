@@ -1,0 +1,276 @@
+import type { Handling } from "../ships/catalog"
+
+/** The simulation's step, whatever the screen's rate: the same flight at 30, 60 or 144 Hz. */
+export const STEP_S = 1 / 120
+/** After a stall the ship goes on from where it was instead of jumping. */
+const MAX_FRAME_S = 0.1
+
+export interface Point {
+  x: number
+  y: number
+}
+
+/** Where the ship may be, in px. */
+export interface Bounds {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** Something that pulls gently, inside `radius`. */
+export interface Star extends Point {
+  id: string
+  radius: number
+}
+
+/** What the pilot wants. `move` is a direction up to length 1; `target` is a place to fly to and hold. */
+export interface Intent {
+  move: Point | null
+  target: Point | null
+  brake: boolean
+  /** Share of the ship's speed to use: 1 when flown, less when it drifts on its own. */
+  pace: number
+}
+
+export const NO_INTENT: Intent = { move: null, target: null, brake: false, pace: 1 }
+
+export interface World {
+  bounds: Bounds
+  stars: readonly Star[]
+}
+
+export interface FlightState {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  /** Direction of the nose on the screen, unwrapped, and how fast it turns. */
+  angle: number
+  turn: number
+  roll: number
+  rollRate: number
+  pitch: number
+  pitchRate: number
+  /** How hard the engines and the brake are actually working, 0 to 1: neither starts at once. */
+  thrust: number
+  braking: number
+  /** Close enough to its target to hold there. */
+  holding: boolean
+  /** The edges it is past right now, one bit each, so a hit is told once. */
+  touching: number
+}
+
+export type FlightEvent =
+  | { type: "bump"; x: number; y: number; nx: number; ny: number; strength: number }
+  | { type: "brake"; strength: number }
+
+export const restAt = (x: number, y: number, angle = -0.6): FlightState => ({
+  x, y, vx: 0, vy: 0, angle, turn: 0, roll: 0, rollRate: 0, pitch: 0, pitchRate: 0, thrust: 0, braking: 0, holding: false, touching: 0,
+})
+
+/** It holds inside the first distance from its target and leaves again past the second, so a still hand never shakes it. */
+const HOLD_PX = 20
+const LEAVE_PX = 38
+/** Most of the brake a ship uses by itself to turn back: enough to be precise, little enough to feel its weight. */
+const TURN_BRAKE = 0.65
+/** Pull of a star at its strongest, px per second squared. */
+const PULL = 150
+const WALL_SPRING = 110
+const WALL_DAMPING = 9
+const BUMP_SPEED = 40
+/** The hull's lean and lift are springs: they arrive with weight and settle once. */
+const LEAN = { stiffness: 70, damping: 12.5 }
+const LIFT = { stiffness: 60, damping: 11 }
+const MAX_LIFT = 0.3
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
+/** The shortest way round from one angle to another. */
+const shortest = (from: number, to: number) => {
+  const d = (to - from) % (Math.PI * 2)
+  return d > Math.PI ? d - Math.PI * 2 : d < -Math.PI ? d + Math.PI * 2 : d
+}
+
+/** The velocity the pilot is asking for. */
+function wantedVelocity(s: FlightState, intent: Intent, h: Handling): Point | null {
+  if (intent.brake) return null
+  const top = h.maxSpeed * intent.pace
+  if (intent.move) {
+    const length = Math.hypot(intent.move.x, intent.move.y)
+    if (length < 0.05) return null
+    const speed = (top * Math.min(length, 1)) / length
+    return { x: intent.move.x * speed, y: intent.move.y * speed }
+  }
+  if (!intent.target || s.holding) return null
+  const [dx, dy] = [intent.target.x - s.x, intent.target.y - s.y]
+  const distance = Math.hypot(dx, dy) || 1
+  // As fast as the brakes can still undo before arriving.
+  const speed = Math.min(top, Math.sqrt(2 * h.brake * 0.42 * intent.pace * distance))
+  return { x: (dx / distance) * speed, y: (dy / distance) * speed }
+}
+
+/** One fixed step, in place. What happened during it is added to `events`. */
+export function stepFlight(s: FlightState, intent: Intent, world: World, h: Handling, events: FlightEvent[]): void {
+  const dt = STEP_S
+  if (intent.target) {
+    const distance = Math.hypot(intent.target.x - s.x, intent.target.y - s.y)
+    s.holding = distance < (s.holding ? LEAVE_PX : HOLD_PX)
+  } else s.holding = false
+
+  const wanted = wantedVelocity(s, intent, h)
+  const speed = Math.hypot(s.vx, s.vy)
+  const [nx, ny] = [Math.cos(s.angle), Math.sin(s.angle)]
+  const forward = s.vx * nx + s.vy * ny
+
+  // Turning: a steering torque with inertia. The nose follows what is asked, never faster than the ship can.
+  const error = wanted ? shortest(s.angle, Math.atan2(wanted.y, wanted.x)) : 0
+  const turnWanted = clamp(error * 6.5, -h.turnRate, h.turnRate)
+  s.turn += clamp((turnWanted - s.turn) * 14, -h.turnAccel, h.turnAccel) * dt
+  s.angle += s.turn * dt
+
+  // Engines: they push along the nose, and only once it points more or less the right way.
+  const wantedSpeed = wanted ? Math.hypot(wanted.x, wanted.y) : 0
+  const aligned = wanted ? Math.max(Math.cos(error), 0) : 0
+  const needed = clamp((wantedSpeed - forward) / (h.maxSpeed * 0.16) + (wantedSpeed * h.drag) / h.thrust, 0, 1)
+  const thrust = wanted ? aligned * needed : 0
+  s.thrust += (thrust - s.thrust) * (1 - Math.exp(-dt * (thrust > s.thrust ? 14 : 7)))
+  if (s.thrust < 0.002) s.thrust = 0
+
+  // The brake: asked for, holding a place, arriving too fast, or still flying away from where it now wants to go.
+  const excess = wanted ? forward - wantedSpeed : 0
+  const away = wanted ? -(s.vx * wanted.x + s.vy * wanted.y) / (wantedSpeed * h.maxSpeed) : 0
+  const brake =
+    intent.brake || (intent.target && s.holding) ? 1
+    : intent.target && excess > 12 ? clamp(excess / 90, 0, 1)
+    : clamp(away * 1.4, 0, TURN_BRAKE)
+  const wasBraking = s.braking
+  s.braking += (brake - s.braking) * (1 - Math.exp(-dt * 10))
+  if (s.braking < 0.002) s.braking = 0
+  if (wasBraking < 0.4 && s.braking >= 0.4 && speed > 90) events.push({ type: "brake", strength: clamp(speed / h.maxSpeed, 0, 1) })
+
+  const [beforeX, beforeY] = [s.vx, s.vy]
+  s.vx += nx * s.thrust * h.thrust * dt
+  s.vy += ny * s.thrust * h.thrust * dt
+  // Sliding sideways fades faster than gliding ahead: that is what makes it go where it points.
+  const side = s.vy * nx - s.vx * ny
+  const kept = side * (1 - Math.exp(-h.grip * dt))
+  s.vx += ny * kept
+  s.vy -= nx * kept
+  const glide = Math.exp(-h.drag * dt)
+  s.vx *= glide
+  s.vy *= glide
+  const moving = Math.hypot(s.vx, s.vy)
+  if (s.braking > 0 && moving > 0) {
+    // Stops at zero and never pushes back.
+    const left = Math.max(moving - s.braking * h.brake * dt, 0) / moving
+    s.vx *= left
+    s.vy *= left
+  }
+  if (!intent.brake && !s.holding) {
+    for (const star of world.stars) {
+      const [dx, dy] = [star.x - s.x, star.y - s.y]
+      const distance = Math.hypot(dx, dy)
+      if (distance >= star.radius || distance < 1) continue
+      // Nothing at the rim and nothing at the centre, so it neither tugs nor shakes.
+      const near = distance / star.radius
+      const pull = (PULL * 4 * near * (1 - near) * dt) / distance
+      s.vx += dx * pull
+      s.vy += dy * pull
+    }
+  }
+  const top = h.maxSpeed * 1.12
+  const now = Math.hypot(s.vx, s.vy)
+  if (now > top) {
+    s.vx *= top / now
+    s.vy *= top / now
+  }
+  bounce(s, world.bounds, h, events)
+  // At rest it is really still, or it would never stop costing.
+  if (!wanted && Math.hypot(s.vx, s.vy) < 1.5) s.vx = s.vy = 0
+  s.x += s.vx * dt
+  s.y += s.vy * dt
+
+  // Lean with the turn, in proportion to the speed it is taken at; lift with the push.
+  const accel = ((s.vx - beforeX) * nx + (s.vy - beforeY) * ny) / dt
+  const lean = (s.turn / h.turnRate) * h.bank * (0.35 + 0.65 * Math.min(now / (h.maxSpeed * 0.6), 1))
+  const lift = clamp(accel / h.thrust, -1, 1) * MAX_LIFT
+  s.rollRate += ((lean - s.roll) * LEAN.stiffness - s.rollRate * LEAN.damping) * dt
+  s.roll += s.rollRate * dt
+  s.pitchRate += ((lift - s.pitch) * LIFT.stiffness - s.pitchRate * LIFT.damping) * dt
+  s.pitch += s.pitchRate * dt
+}
+
+/** The edges are soft: past them a spring pushes back, and the hull shakes with the hit. */
+function bounce(s: FlightState, b: Bounds, h: Handling, events: FlightEvent[]) {
+  const hit = (edge: number, axis: "x" | "y", out: number, dir: 1 | -1) => {
+    const first = !(s.touching & edge)
+    if (out <= 0) {
+      s.touching &= ~edge
+      return
+    }
+    s.touching |= edge
+    const key = axis === "x" ? "vx" : "vy"
+    const into = -s[key] * dir
+    if (first && into > BUMP_SPEED) {
+      const strength = clamp(into / 420, 0.1, 1)
+      events.push({
+        type: "bump", x: axis === "x" ? s.x - dir * 30 : s.x, y: axis === "y" ? s.y - dir * 30 : s.y,
+        nx: axis === "x" ? dir : 0, ny: axis === "y" ? dir : 0, strength,
+      })
+      s.rollRate += (5 * strength * (axis === "x" ? Math.sin(s.angle) : Math.cos(s.angle)) * dir) / h.mass
+      s.pitchRate -= (3.5 * strength) / h.mass
+    }
+    s[key] += (dir * out * WALL_SPRING - s[key] * WALL_DAMPING) * STEP_S
+  }
+  hit(1, "x", b.left - s.x, 1)
+  hit(2, "x", s.x - b.right, -1)
+  hit(4, "y", b.top - s.y, 1)
+  hit(8, "y", s.y - b.bottom, -1)
+}
+
+/** A shove from outside (a warp, a recoil), in px per second for a ship of mass 1. */
+export function kick(s: FlightState, dx: number, dy: number, h: Handling): void {
+  s.vx += dx / h.mass
+  s.vy += dy / h.mass
+  s.pitchRate += Math.min(Math.hypot(dx, dy) / 160, 3) / h.mass
+}
+
+/** Nothing left to move: the loop can stop. */
+export function isStill(s: FlightState, intent: Intent): boolean {
+  return (
+    s.vx === 0 && s.vy === 0 && s.thrust < 0.01 && Math.abs(s.turn) < 0.01 && Math.abs(s.roll) < 0.004 &&
+    Math.abs(s.rollRate) < 0.02 && Math.abs(s.pitch) < 0.004 && Math.abs(s.pitchRate) < 0.02 &&
+    !intent.move && (!intent.target || s.holding)
+  )
+}
+
+/** Turns frame times into whole steps, and says how far between two of them the frame falls. */
+export interface Stepper {
+  /** Runs the steps this frame owes; returns 0 to 1, the share of the next one already elapsed. */
+  advance(frameS: number, step: () => void): number
+  reset(): void
+}
+
+export function createStepper(): Stepper {
+  let owed = 0
+  return {
+    advance(frameS, step) {
+      owed += clamp(frameS, 0, MAX_FRAME_S)
+      while (owed >= STEP_S - 1e-9) {
+        step()
+        owed -= STEP_S
+      }
+      return clamp(owed / STEP_S, 0, 1)
+    },
+    reset() {
+      owed = 0
+    },
+  }
+}
+
+/** The state to draw between two steps. */
+export function between(a: FlightState, b: FlightState, share: number, out: FlightState): FlightState {
+  Object.assign(out, b)
+  for (const key of ["x", "y", "angle", "roll", "pitch", "thrust"] as const) out[key] = a[key] + (b[key] - a[key]) * share
+  return out
+}
