@@ -562,7 +562,8 @@ describe("MemoriesPlace leaving a memory", () => {
       close()
       await waitFor(() => expect(phase()).toBe("idle"), SLOW)
       expect(CAPTIONS.map((c) => transformOf(new RegExp(c)))).toEqual(before)
-      expect(orbs().every((o) => o.getAttribute("data-link") === "idle")).toBe(true)
+      // The links settle right after the camera does, not in the same tick.
+      await waitFor(() => expect(orbs().every((o) => o.getAttribute("data-link") === "idle")).toBe(true), SLOW)
     }
   }, 30_000)
 })

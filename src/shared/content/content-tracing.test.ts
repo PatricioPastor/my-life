@@ -13,7 +13,7 @@ describe("content tracing", () => {
   it("ships the case studies with it too: Proyectos reads them on the same render", () => {
     // ./content/**/*.md already covers content/projects; this pins that a narrower glob would not drop them.
     expect(nextConfig.outputFileTracingIncludes?.["/"]).toContain("./content/**/*.md")
-    expect(existsSync("content/projects/voltaicco.md")).toBe(true)
+    expect(existsSync("content/projects")).toBe(true)
   })
 
   it("ships the case studies with /trabajo and its deep links, which read them too", () => {

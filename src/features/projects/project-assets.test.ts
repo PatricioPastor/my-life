@@ -7,7 +7,8 @@ vi.mock("server-only", () => ({}))
 import { loadProjects } from "./load-projects"
 import { svgHazards } from "./svg-guard"
 
-const projects = loadProjects()
+// Voltaicco is edited on the site now; the file it was imported from still names its pictures.
+const projects = loadProjects("src/features/studio/import/fixtures")
 
 /** Every logo and mark the shipped case studies point at, with the file in public/ that serves it. */
 const pictures = projects.flatMap(({ meta }) =>

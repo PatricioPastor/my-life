@@ -65,22 +65,22 @@ Files go from the browser straight to Cloudinary, and the server checks each one
 
 Nothing is deleted from the site: archiving hides an entry. The body is a validated JSON document, not HTML; `src/features/content/document.ts` defines its format and limits.
 
-## Add a project
+## Write
 
-Create `content/projects/<slug>.md`, using `content/projects/voltaicco.md` as the template. Its frontmatter explains every field.
+Sign in with the owner's account and open `/estudio`. Stories, writings, projects and "Ahora" are written there: drafts are private, each entry is public or only for approved accounts, and a phrase can carry an audio, an image, a video or a link to another entry.
 
-- The body accepts paragraphs, `*italics*`, `**bold**`, quotes, `##` headings and `---`. Anything else, including nested emphasis, fails the build with the line number.
-- Logos go in `public/projects/<slug>/` as SVG files.
-- Run `pnpm vitest run src/shared/content src/features/projects` to check it before pushing.
+- Give the account that writes its role once, from a terminal: `pnpm accounts:make-owner <username>`.
+- A project's logo and mark are SVG files in `public/projects/<slug>/`, so a new one needs a deploy.
+- The intro is the only text still in the repository: `content/intro`.
 
-To edit those projects at `/estudio`, bring them into the database once, with the same address, order and text:
+A project can also be brought in from a Markdown file in `content/projects`, using `src/features/studio/import/fixtures/voltaicco.md` as the template:
 
 ```bash
 pnpm content:import-projects            # says what it would create, and writes nothing
 pnpm content:import-projects --apply    # creates them, published and public
 ```
 
-It uses `DIRECT_URL` and writes everything in one transaction. An address that is already in the database is skipped, so running it again is safe. The intro in `content/intro` stays in Markdown.
+It uses `DIRECT_URL` and skips an address that already exists. Delete the file afterwards: if it stays, restricting the project would show the file's version in public.
 
 ## Environment variables
 
@@ -139,7 +139,7 @@ Rules, enforced by tests:
 The layout says what the app does, not which framework it uses.
 
 ```
-content/               Markdown: the intro story and the projects
+content/               Markdown: the intro story
 DESIGN.md              the design rules; tokens and references are in design/
 odd/tasks/             one document per feature: request, decisions, evidence
 prisma/                schema and migrations

@@ -15,7 +15,7 @@ import { PrismaContentRepository } from "@/features/content/prisma-content-repos
 import { importProjects, type ImportDb } from "./import-projects"
 
 const MIGRATIONS_DIR = path.join(process.cwd(), "prisma", "migrations")
-const VOLTAICCO = { path: "content/projects/voltaicco.md", markdown: readFileSync(path.join(process.cwd(), "content/projects/voltaicco.md"), "utf8") }
+const VOLTAICCO = { path: "content/projects/voltaicco.md", markdown: readFileSync(path.join(process.cwd(), "src/features/studio/import/fixtures/voltaicco.md"), "utf8") }
 const other = (over = "") => ({
   path: "content/projects/otro.md",
   markdown: `---\nslug: otro\ntitle: Otro\nupdated: 2025-03-02\nrole: Diseño\nperiod: 2025\nsummary: Algo.\nstack:\n  Uno: [a]\norder: 2\n${over}---\n\nHola *a* **todos**.\n\n## Más\n\n> Cita\n\n---\n\nFin.\n`,

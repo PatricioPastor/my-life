@@ -29,7 +29,7 @@
 - [x] **T2** (S3, S4) Editor in the site, with autosave, media upload and marked phrases.
 - [x] **T3** (S2, S4, S6) Reader: margin and inline modes, links between entries, all four stars fed from the database.
 - [x] **T4** (S5) Voltaicco import, `/trabajo` from the database.
-- [ ] **T5** Verify, review, deliver.
+- [x] **T5** Verify, review, deliver.
 
 ## Log
 
@@ -45,3 +45,4 @@
 - **L10 (after import):** delete `content/projects/voltaicco.md`, or restricting Voltaicco brings the Markdown version back in public.
 - **L11 (native review):** approved and acknowledged, no blocking finding: owner role and policies (review-19ff6f345ceaf1f6), content rules (review-278dc140466593fa), media delivery and public cache (review-375ba70e91ea2704), uploads, actions and import (review-6e4e7bb4e3601b2b). Not reviewed: `9d60422` (studio interface) and `bfce9fa` (reader interface). Advisories worth fixing before real content: an outage must not blank static pages, a stalled or cancelled Cloudinary request, the unbounded no-length fallback, blank alt text, ticket lifetime, silent clean-up failures, session errors outside the guarded section.
 - **L12:** fixes in c573a99 approved natively (review-698751a2b85fe0cf). Known double failure left: if a purge is lost AND the database then goes down, a copy from before a restriction can be served for up to a day. Follow-ups: warn when DATABASE_URL is missing at runtime, a deadline and a log line on Cloudinary answers without a size.
+- **L13 (T5, 2026-12-26):** the user approved publishing everything ("Sí, publicar todo"). Both migrations applied to production, `patriciopastor_` made owner, main @ 1f1d577 live. Voltaicco imported and checked in a browser: `/trabajo/voltaicco` reads it from the database with the same look, no failed requests. Its Markdown file moved out of `content/projects` (L10). Not proven yet: a real upload to Cloudinary and writing from a phone, both with the owner's first entry.
