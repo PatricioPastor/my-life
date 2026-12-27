@@ -29,3 +29,4 @@
 - **L3:** directions in `design/nave/`: `01-la-nave-es-el-menu.html`, `02-tablero.html`, `03-estela.html`.
 - **L4 (2026-12-27, user choice):** "La nave es el menú" (`design/nave/01-la-nave-es-el-menu.html`). The other two are alternatives.
 - **L5 (2026-12-27, user):** "Menos puntiaguada la nave y que se pueda seleccionar un estilo de nave: https://ar.pinterest.com/pin/783415297686884495/ Pero tambien que parezca medio 3D y tenga particulas que lo hagan interactivo, sonido, etc etc. pero bien armado, es algo porductivo y tiene que quedar en un alto nivel. lo mismo las fisicas y todo. continua" Then: "Obivmanete armado con codigo Ascii y perspectiva"
+- **L6 (2026-12-27, user):** the Hashi and Moyo logos (`1b6856e`) go out with the ship: "No, publica todo junto vamos".
