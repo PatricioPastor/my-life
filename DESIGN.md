@@ -90,7 +90,11 @@ The sky is a little larger than the screen, and the visitor can move it: by drag
 
 The ship is the visitor inside the sky. It is a way to explore, never the only way: every star, portal and action also works with a click, a tap and the keyboard.
 
-- It is made of characters that follow its shape. When it turns, each stroke picks the glyph of its new direction; it is never a rotated picture.
+- It is a solid made only of characters, seen in perspective. Characters are chosen by light and by the direction of each edge, again on every turn; it is never a rotated or scaled picture.
+- Its volumes are rounded and sturdy, never a needle. It leans into turns and shows its side.
+- The visitor chooses among a few ships that differ in silhouette and handling, recognisable at their real size. The choice is remembered on that device.
+- Particles answer to something that happened: thrust, braking, a bump, a crossing. Never decoration on a loop.
+- Its sound is quiet, made in the browser, starts only after the visitor takes the controls, and is silenced from its own menu. Nothing depends on hearing it.
 - White hull, ember engine, one yellow light. The trail is embers that die out in under a second.
 - It is flown only after taking the controls, and `Esc` gives them back. Until then the pointer, the arrow keys and touch do what they always do.
 - Flying close to a star wakes it up; staying on it goes in. Passing over never does.

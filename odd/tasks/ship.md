@@ -11,10 +11,15 @@
 - **S5 (standing).** `DESIGN.md`: speed on a T470s, keyboard, touch, reduced motion; every action also works without the ship.
 - **S6 Rules.** "segun el criterio de diseño que tengas y puedas determinar, agregalo a las rules". The design criteria behind the corners and the ship go into `DESIGN.md`.
 
+- **S7 Look.** "Menos puntiaguada la nave", "que parezca medio 3D", "Obivmanete armado con codigo Ascii y perspectiva". Rounded volumes, drawn only with characters, as a solid with real perspective.
+- **S8 Styles.** "que se pueda seleccionar un estilo de nave", with a sheet of six chunky pixel ships as reference (local copy: `design/references/.local/naves.jpg`; inspiration only, the ships on the site are original).
+- **S9 Feel.** "tenga particulas que lo hagan interactivo, sonido, etc etc. pero bien armado, es algo porductivo y tiene que quedar en un alto nivel. lo mismo las fisicas y todo".
+
 ## Tasks
 
 - [x] **T1** (S1-S4, S6) Playable directions in `design/nave/` and the rules in `DESIGN.md`; the user chooses.
-- [ ] **T2** Build the chosen one.
+- [ ] **T2a** (S7-S9) The ship itself: solids, hangar, flight, particles, sound; seen before it goes on.
+- [ ] **T2b** (S1-S5) The ship on the site: ring, corners, entering, idle.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
@@ -23,3 +28,4 @@
 - **L2 (2026-12-27, user):** "Y segun el criterio de diseño que tengas y puedas determinar, agregalo a las rules."
 - **L3:** directions in `design/nave/`: `01-la-nave-es-el-menu.html`, `02-tablero.html`, `03-estela.html`.
 - **L4 (2026-12-27, user choice):** "La nave es el menú" (`design/nave/01-la-nave-es-el-menu.html`). The other two are alternatives.
+- **L5 (2026-12-27, user):** "Menos puntiaguada la nave y que se pueda seleccionar un estilo de nave: https://ar.pinterest.com/pin/783415297686884495/ Pero tambien que parezca medio 3D y tenga particulas que lo hagan interactivo, sonido, etc etc. pero bien armado, es algo porductivo y tiene que quedar en un alto nivel. lo mismo las fisicas y todo. continua" Then: "Obivmanete armado con codigo Ascii y perspectiva"
