@@ -30,7 +30,7 @@
 - [x] **T1** (S1-S4, S6) Playable directions in `design/nave/` and the rules in `DESIGN.md`; the user chooses.
 - [x] **T2a** (S7-S9) The ship itself: solids, hangar, flight, particles, sound; seen before it goes on.
 - [x] **T2b** (S1-S5) The ship on the site: ring, corners, entering, idle.
-- [ ] **T2c** Fixes from the independent verification.
+- [x] **T2c** Fixes from the independent verification.
 - [ ] **T4** (S10) Prismatic galaxy: variants on the real sky, the user picks, then build it.
 - [ ] **T5** (S11) Ship paint and auras.
 - [ ] **T6** (S12-S17) Controls, shooting, menu, cursor, disintegration.
