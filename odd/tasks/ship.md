@@ -27,6 +27,13 @@
 
 - **S18 Lighter nebula.** "La nebulosa blanca que tambien se genera con el mouse, es demasiado voluminosa y quema la imagen, podrias lograr el mismo efecto con otras texturas". Less mass and no burnt white, at rest and under the pointer; the same prismatic effect carried by texture.
 
+- **S19 Easy to grab.** "Que se pueda clickear mejor la nave espacial."
+- **S20 Finish.** "Hay cosas que no estan bien armadas por asi decirlo." An audit of the sky, ship, cabin and places, fixing what is unfinished or inconsistent.
+- **S21 Portals.** "me gusta la onda rick y morty de los portales y eso". Portals with that spirit: a living, swirling, luminous green disc that opens out of nothing. Original drawing, in characters.
+- **S22 Endless sky.** "al irme a los bordes externos, que empiece a desplazar si me voy a los bordes exteriores y dale mas marge de exploracion, idealmente, que sea como un canvas infinito pero si me voy mucho para la derecha o arriba, aparezca a la izquierda o abajo". Going to the screen's edges moves the sky; there is more to explore; the world wraps around.
+- **S23 Rocks.** "que haya rocas flotando y les pueda disparar y hagan algun efecto medio raro con brillos y demas".
+- **S24 Fewer dots.** "menor densidad en la cantidad de puntos creo qeu permitira poder agregar otros elementos".
+
 ## Tasks
 
 - [x] **T1** (S1-S4, S6) Playable directions in `design/nave/` and the rules in `DESIGN.md`; the user chooses.
@@ -37,6 +44,8 @@
 - [x] **T5** (S11) Ship paint and auras.
 - [x] **T6** (S12-S14, S16, S17) Controls, shooting, cursor, disintegration. S15 (the menu) goes with T5.
 - [ ] **T7** (S18) Lighter nebula: textures on the real sky, the user picks.
+- [ ] **T8** (S19, S20, S22) Endless sky, edge scrolling, an easy ship to grab, the audit.
+- [ ] **T9** (S21, S23) Portals and rocks. S24 goes with T7.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
@@ -57,3 +66,5 @@
 - **L14 (2026-12-27):** controls and Prisma merged at `6855f8e` (5170 tests, real keys flown on the build, 60 fps) and published. T5 with S15, the cabin, in progress.
 - **L15 (2026-12-28, user, on the live site):** "La nebulosa blanca que tambien se genera con el mouse, es demasiado voluminosa y quema la imagen, podrias lograr el mismo efecto con otras texturas y demas"
 - **L16 (2026-12-28):** the cabin (S15) with six paints and three auras (S11) is built and published: 5226 tests, captures reviewed at five sizes. Not tried on real phones, Safari or the T470s.
+- **L17 (2026-12-28, user, on the live cabin):** "Algo que debe mejorar es Que se pueda clickear mejor la nave espacial. Hay cosas que no estan bien armadas por asi decirlo. Y tambien, me gusta la onda rick y morty de los portales y eso. Otra cosa, al irme a los bordes externos, que empiece a desplazar si  me voy a los bordes exteriores y dale mas marge de exploracion, idealmente, que sea como un canvas infinito pero si me voy mucho para la derecha o arriba, aparezca a la izquierda o abajo. Y que haya rocas flotando y les pueda disparar y hagan algun efecto medio raro con brillos y demas. Despues, menor densidad en la cantidad de puntos creo qeu permitira poder agregar otros elementos"
+- **L18 (decisions):** the stars wrap around a larger world; the gas does not repeat, so going around never shows a seam. Rocks break and come back later; nothing that matters can be destroyed.
