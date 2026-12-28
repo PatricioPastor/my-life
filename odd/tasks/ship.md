@@ -25,6 +25,8 @@
 - **S16 Cursor.** "el mouse tiene como el elemento del hover que indica que es pero vacio entonces queda media mala la caja vacia en el mouse". No empty label box on the cursor.
 - **S17 Portals.** "cuando este por entrara a losportales, haga alguna animacion o algo de desintegraicon o algo".
 
+- **S18 Lighter nebula.** "La nebulosa blanca que tambien se genera con el mouse, es demasiado voluminosa y quema la imagen, podrias lograr el mismo efecto con otras texturas". Less mass and no burnt white, at rest and under the pointer; the same prismatic effect carried by texture.
+
 ## Tasks
 
 - [x] **T1** (S1-S4, S6) Playable directions in `design/nave/` and the rules in `DESIGN.md`; the user chooses.
@@ -34,6 +36,7 @@
 - [x] **T4** (S10) Prismatic galaxy: variants on the real sky, the user picks, then build it.
 - [ ] **T5** (S11) Ship paint and auras.
 - [x] **T6** (S12-S14, S16, S17) Controls, shooting, cursor, disintegration. S15 (the menu) goes with T5.
+- [ ] **T7** (S18) Lighter nebula: textures on the real sky, the user picks.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
@@ -52,3 +55,4 @@
 - **L12 (decisions):** a finger still leads the ship on touch, the only way there; a tap on empty sky shoots. Shots never open, close or destroy anything that matters: dust bursts and comes back, a star only rings.
 - **L13 (2026-12-27, user choice):** galaxy A, "Prisma" (branch `feat/prism`, worktree `/var/tmp/ml-prism`; captures `/tmp/ml-ship/prism/`).
 - **L14 (2026-12-27):** controls and Prisma merged at `6855f8e` (5170 tests, real keys flown on the build, 60 fps) and published. T5 with S15, the cabin, in progress.
+- **L15 (2026-12-28, user, on the live site):** "La nebulosa blanca que tambien se genera con el mouse, es demasiado voluminosa y quema la imagen, podrias lograr el mismo efecto con otras texturas y demas"
