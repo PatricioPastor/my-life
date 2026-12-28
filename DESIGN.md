@@ -71,12 +71,13 @@ Three things follow from that:
 
 ## Exploring the sky
 
-The sky is a little larger than the screen, and the visitor can move it: by dragging, with the trackpad or the arrow keys. `Home` or a double tap goes back.
+The sky has no end. The visitor moves it by going to the screen's edges, dragging, with the trackpad, the arrow keys or the ship. Going far enough one way comes back from the other. `Home` or a double tap goes back to the start.
 
-- It is 1.35 screens wide and tall, 1.6 on a side under 640 px. The resting view has everything that matters: nothing outside it is needed.
-- It moves as one picture, stays where it is left, and never moves by itself.
+- The world is about 2.6 screens wide and 2.2 tall before it comes around, 2.6 on a side under 640 px. The resting view still has everything that matters: nothing outside it is needed.
+- Coming around is never seen: no jump, no seam, nothing popping in or out on the screen.
+- It moves as one picture and stays where it is left. The mouse moves it only by staying a moment in the outer strip, slowly at first; never over a control, and never as the pointer just crosses to leave the window.
 - What hangs in the sky moves with it. What is a control stays, and a name fades before it touches the edge.
-- No arrows, minimap or marks. One hint, once. What is hidden in the empty ends (`src/features/sky/world.ts`) is never announced.
+- No minimap or marks. One hint, once. When no star is in sight, one quiet word offers the way back. What is hidden far away is never announced.
 - It holds still during a zoom, inside a place and under a dialog. While the ship is flown it follows the ship, and the hand does not move it. The work galaxy does not move.
 
 ## Controls over the sky
