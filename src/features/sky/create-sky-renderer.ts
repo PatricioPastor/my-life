@@ -4,10 +4,9 @@ import { bufferDensity, cellGrid, firstCell, panStep, snapPan } from "./cell-gri
 import { createCellTarget } from "./cell-target"
 import { sampleDrawCost } from "./draw-cost"
 import { driftPos } from "./drift"
-import { oklabOf } from "./film"
 import { easeFocus, focusFx, stepFocusAmount } from "./focus"
 import { looseStarsBeside } from "./loose-stars"
-import { gasBody } from "./gas-body"
+import { gasLevels } from "./gas-levels"
 import { orbUniforms, type SkyOrb } from "./orb-uniforms"
 import { linkPrograms } from "./programs"
 import { QUALITY_LEVELS, UNCOVER_MS, frameDrawn, guessLevel, holdQuality, resizedQuality, startQuality } from "./quality"
@@ -75,7 +74,7 @@ const SMALL_RING = 0.4
 const MAX_DPR = 1.5
 /** How often the gas is weighed, in seconds, and how fast the film follows, per second. */
 const WEIGH_S = 1
-const BODY_RATE = 0.8
+const GAS_RATE = 0.25
 
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1)
 
@@ -88,13 +87,13 @@ function createPass(ctx: WebGL2RenderingContext, program: WebGLProgram) {
     tuned: SKY_UNIFORM_SLOTS.map(([key, kind]) => ({ at: loc(uniformName(key)), key, kind })),
     at: {
       res: loc("uRes"), dpr: loc("uDpr"), time: loc("uTime"),
-      pointer: loc("uPointer"), pointerOn: loc("uPointerOn"), stir: loc("uStir"), drops: loc("uDrops"), drop: loc("uDrop"), look: loc("uLook"), pan: loc("uPan"), cellFrom: loc("uCellFrom"),
+      pointer: loc("uPointer"), stir: loc("uStir"), ring: loc("uRing"), look: loc("uLook"), pan: loc("uPan"), cellFrom: loc("uCellFrom"),
       sparkCount: loc("uSparkCount"), spark: loc("uSpark"), sparkB: loc("uSparkB"),
       ripple: loc("uRipple"), planet: loc("uPlanet"), starTints: loc("uStarTints"),
       anchorCount: loc("uAnchorCount"), focusIndex: loc("uFocusIndex"), focusAmount: loc("uFocusAmount"),
       focusTime: loc("uFocusTime"), focusMotion: loc("uFocusMotion"), focusFx: loc("uFocusFx"), focusArms: loc("uFocusArms"),
       partCount: loc("uPartCount"), part: loc("uPart"), partAt: loc("uPartAt"),
-      orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"), body: loc("uBody"),
+      orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"), gas: loc("uGas"),
     },
   }
 }
@@ -158,7 +157,6 @@ export function createSkyRenderer(
   let lampY = 0.5
   let lookX = 0
   let lookY = 0
-  let lampOn = 0
   const stir = createStir()
   let inside = false
   let lastTouched = -1e9
@@ -175,8 +173,9 @@ export function createSkyRenderer(
   let focusAmount = 0
   let focusStart = 0
   let orbGlow: SkyOrb | null = null
-  let body = 0
-  let bodyWant = 0
+  /** From how much gas the film is lit and at how much it is all lit, now and where they are going. */
+  let gas = [0, 1]
+  let gasWant = gas
   let weighedAt = -Infinity
   let raf = 0
   let visible = true
@@ -315,11 +314,9 @@ export function createSkyRenderer(
     const lean = ease(free ? 1.5 : 7)
     lookX += (((free ? g[0] : targetX) - 0.5) * 2 - lookX) * lean
     lookY += (((free ? g[1] : targetY) - 0.5) * 2 - lookY) * lean
-    const onTarget = reduced ? 0 : idle ? 0.55 : 1
-    lampOn += (onTarget - lampOn) * (reduced ? 1 : 1 - Math.exp(-dt * 3))
 
-    // Only a hand that moves stirs the gas, and what it leaves lies in the sky, which may be moved under it.
-    if (p.texture > 0) stir.step(dt, t, targetX * cssW - panX, targetY * cssH - panY, !reduced && !idle && !aimedAt)
+    // Only a hand that moves stirs the film, and what it leaves lies in the sky, which may be moved under it.
+    stir.step(dt, t, targetX * cssW - panX, targetY * cssH - panY, !reduced && !idle && !aimedAt)
 
     focusAmount = reduced ? focusWant : stepFocusAmount(focusAmount, focusWant, dt)
     if (focusAmount === 0 && focusWant === 0) focusIndex = -1
@@ -357,17 +354,13 @@ export function createSkyRenderer(
       // After a pause the gas has gone far from what was weighed: it starts from what it is now.
       const late = t - weighedAt > WEIGH_S * 3
       weighedAt = t
-      bodyWant = gasBody(t, cssW, cssH, p)
-      if (late) body = bodyWant
+      gasWant = gasLevels(t, cssW, cssH, p)
+      if (late) gas = gasWant
     }
-    body += (bodyWant - body) * (1 - Math.exp(-dt * BODY_RATE))
+    const settle = 1 - Math.exp(-dt * GAS_RATE)
+    gas = gas.map((v, i) => v + (gasWant[i] - v) * settle)
 
     const o = orbUniforms(orbGlow, cssH)
-    // The textures take their slopes from pairs of cells: they always start on an even one, so a pan never pairs them anew.
-    const from = (pan: number, { pixel, texture }: SkyParams) => {
-      const first = firstCell(pan, pixel, density)
-      return texture > 0 ? Math.floor(first / 2) * 2 : first
-    }
     const feed = (pass: Pass) => {
       const { at: U } = pass
       ctx.useProgram(pass.program)
@@ -378,7 +371,6 @@ export function createSkyRenderer(
           if (!at) continue
           const v = p[key]
           if (kind === "c") ctx.uniform3fv(at, hexToRgb(String(v)))
-          else if (kind === "k") ctx.uniform3fv(at, oklabOf(String(v)))
           else ctx.uniform1f(at, Number(v))
         }
         p.starTints.forEach((hex, i) => tints.set(hexToRgb(hex), i * 3))
@@ -388,15 +380,10 @@ export function createSkyRenderer(
       ctx.uniform1f(U.dpr, density)
       ctx.uniform1f(U.time, t)
       ctx.uniform2f(U.pan, panX, panY)
-      ctx.uniform2f(U.cellFrom, from(panX, p), from(panY, p))
-      ctx.uniform2f(U.pointer, lampX * cssW - panX, lampY * cssH - panY)
-      ctx.uniform1f(U.pointerOn, lampOn)
-      if (p.texture > 0) {
-        ctx.uniform2f(U.pointer, stir.at.x, stir.at.y)
-        ctx.uniform4f(U.stir, stir.drag.x, stir.drag.y, stir.energy, stir.turn)
-        ctx.uniform1i(U.drops, stir.left(t))
-        ctx.uniform4fv(U.drop, stir.drops)
-      }
+      ctx.uniform2f(U.cellFrom, firstCell(panX, p.pixel, density), firstCell(panY, p.pixel, density))
+      ctx.uniform2f(U.pointer, stir.at.x, stir.at.y)
+      ctx.uniform3f(U.stir, stir.drag.x, stir.drag.y, stir.energy)
+      ctx.uniform4fv(U.ring, stir.rings)
       ctx.uniform2f(U.look, lookX, lookY)
       ctx.uniform1i(U.sparkCount, n)
       ctx.uniform1i(U.anchorCount, Math.min(opts.getAnchors().length, n))
@@ -410,7 +397,7 @@ export function createSkyRenderer(
       ctx.uniform3f(U.orbColor, ...o.color)
       ctx.uniform1f(U.orbFringe, o.fringe)
       ctx.uniform4f(U.orbLens, ...o.lens)
-      ctx.uniform1f(U.body, body)
+      ctx.uniform2f(U.gas, gas[0], gas[1])
       ctx.uniform4fv(U.spark, sparkA)
       ctx.uniform4fv(U.sparkB, sparkB)
       ctx.uniform4fv(U.ripple, ripples)
@@ -424,7 +411,7 @@ export function createSkyRenderer(
 
     ctx.bindVertexArray(vao)
     if (cells) {
-      const { cols, rows } = cellGrid(cssW + (p.texture > 0 ? p.pixel : 0), cssH + (p.texture > 0 ? p.pixel : 0), p.pixel)
+      const { cols, rows } = cellGrid(cssW, cssH, p.pixel)
       cells.resize(cols, rows)
       feed(passes[0])
       cells.begin()
@@ -506,10 +493,7 @@ export function createSkyRenderer(
   }
 
   function link() {
-    const { texture } = opts.getParams()
-    const fragments = cells
-      ? [buildCellFragment(undefined, texture), buildScreenFragment(undefined, texture)]
-      : [buildSkyFragment(undefined, texture)]
+    const fragments = cells ? [buildCellFragment(), buildScreenFragment()] : [buildSkyFragment()]
     cancelLink = linkPrograms(ctx, fragments, (programs) => {
       if (programs) {
         passes = programs.map((program) => createPass(ctx, program))
@@ -593,7 +577,7 @@ export function createSkyRenderer(
       parts = [...parts.slice(1 - MAX_PARTS), { way: [a.x, a.y, b.x, b.y], at: clock(), seconds }]
       const lean = (depth: number) =>
         [Math.floor(lookX * p.parallax * depth * 28), Math.floor(lookY * p.parallax * depth * 28)] as const
-      return looseStarsBeside(a, b, SHAKES_PX, { pixel: p.pixel, stars: p.stars, patches: p.texture > 0, starDrift: p.starDrift, time: clock(), shift: lean })
+      return looseStarsBeside(a, b, SHAKES_PX, { pixel: p.pixel, stars: p.stars, starDrift: p.starDrift, time: clock(), shift: lean })
         .map((star) => ({ x: star.x + panX, y: cssH - star.y + panY }))
     },
     ring: (at) => {

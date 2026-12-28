@@ -18,9 +18,10 @@ Three things follow from that:
 
 ## Color
 
-- Neutral black void, light ink, and white light split as by a prism: white where it is dense, then light blue, green and pink in its rims, always in that order.
-- White leads at every moment. The three colors are light and thin; dimmed or mixed into a full rainbow they are wrong. No yellow, orange or red in the sky, the stars or the portals.
-- A star, its name and the title of its place share one color. Words over the gas stand on a soft patch of void.
+- Neutral black void, light ink, and white light split as by a prism: a white edge, then light blue, green and pink, always in that order.
+- The sky is a thin veil, like a film of soap: long bands on mostly void, a few strong and most faint. White is their edge, a line and never an area. No yellow, orange or red in the sky, the stars or the portals.
+- Pink is always in sight in the bands. Under a third of the sky is lit; the calm void is where other things live.
+- A star, its name and the title of its place share one color. Words over the veil stand on a soft patch of void.
 - `--signal` yellow marks what matters: the primary action, focus, a marked phrase. It is a border or a line, never a fill or a long text.
 - One accent per scene. The memories are another place: no white cloud there, but deep blue, violet and magenta light.
 - Never tell a state with color alone. A locked star also has a padlock and a dashed ring.
@@ -49,6 +50,7 @@ Three things follow from that:
 - Characters follow the form they draw: around a ring, along a branch.
 - Each material or place may have its own alphabet.
 - Density makes the light. Shadow is empty black, not gray characters.
+- The veil's colors are dots; its white edge is a smooth line. What touches it, a pointer, a star or a shot, only bends the bands it has: it never adds, breaks or knots one, and it is over in about two seconds.
 - Never use glyph art for something that has to be read or pressed.
 
 ## Motion

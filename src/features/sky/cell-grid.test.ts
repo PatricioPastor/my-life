@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest"
 import { bufferDensity, cellGrid, firstCell, panStep, snapPan } from "./cell-grid"
 
 describe("cellGrid", () => {
-  it("has one texel per cell plus a spare one, so rounding never samples outside", () => {
-    expect(cellGrid(1920, 1080, 6)).toEqual({ cols: 321, rows: 181 })
-    expect(cellGrid(390, 844, 6)).toEqual({ cols: 66, rows: 142 })
+  it("has one texel per cell plus the spare ones a pixel at the edge is blended with", () => {
+    expect(cellGrid(1920, 1080, 6)).toEqual({ cols: 324, rows: 184 })
+    expect(cellGrid(390, 844, 6)).toEqual({ cols: 69, rows: 145 })
   })
 
   it("follows the pixel param, and never divides by less than 1", () => {
-    expect(cellGrid(600, 300, 3)).toEqual({ cols: 201, rows: 101 })
-    expect(cellGrid(10, 10, 0)).toEqual({ cols: 11, rows: 11 })
+    expect(cellGrid(600, 300, 3)).toEqual({ cols: 204, rows: 104 })
+    expect(cellGrid(10, 10, 0)).toEqual({ cols: 14, rows: 14 })
   })
 })
 
@@ -60,7 +60,7 @@ describe("a panned grid", () => {
     expect(panStep(5 / 6, 1)).toBeCloseTo(1.2)
   })
 
-  it("always has a texel for every pixel of the screen, with no texel more than at rest", () => {
+  it("always has the texels around every pixel of the screen, starts on an even one, and needs no texel more than at rest", () => {
     for (const side of [360, 390, 844, 900, 1024, 1441]) {
       for (const density of [2 / 3, 5 / 6, 1, 1.25, 1.5]) {
         const { cols } = cellGrid(side, side, 6)
@@ -70,11 +70,12 @@ describe("a panned grid", () => {
           const moved = snapPan(pan, panStep(real, 1))
           const from = firstCell(moved, 6, real)
           const cellAt = (pixel: number) => Math.floor(((pixel + 0.5) / real - moved) / 6)
-          expect(cellAt(0) - from).toBe(0)
-          expect(cellAt(pixels - 1) - from).toBeLessThan(cols)
+          expect(Math.abs(from % 2)).toBe(0)
+          expect(cellAt(0) - 1 - from).toBeGreaterThanOrEqual(0)
+          expect(cellAt(pixels - 1) + 1 - from).toBeLessThan(cols)
         }
       }
     }
-    expect(firstCell(0, 6, 1)).toBe(0)
+    expect(firstCell(0, 6, 1)).toBe(-2)
   })
 })

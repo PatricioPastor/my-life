@@ -1,22 +1,26 @@
 import type { SkyParams } from "./sky-params"
-import { DROPS } from "./stir"
+import { FILM } from "./film-push"
 
-export type SkyUniformKind = "f" | "c" | "k"
+export type SkyUniformKind = "f" | "c"
 export type SkyUniformSlot = readonly [key: keyof SkyParams, kind: SkyUniformKind]
 
-/** The tunable params fed to the shader: `f` is a float, `c` a hex color sent as vec3, `k` one sent in OKLab. */
+/** The tunable params fed to the shader: `f` is a float, `c` a hex color sent as vec3. */
 export const SKY_UNIFORM_SLOTS: readonly SkyUniformSlot[] = [
   ["pixel", "f"], ["dotMin", "f"], ["dotMax", "f"], ["levels", "f"],
-  ["scale", "f"], ["warp", "f"], ["drift", "f"], ["density", "f"], ["threshold", "f"], ["softness", "f"],
-  ["band", "f"], ["bandAngle", "f"], ["bandOffset", "f"], ["bandWidth", "f"], ["haze", "f"],
+  ["scale", "f"], ["warp", "f"], ["drift", "f"], ["contours", "f"],
+  ["band", "f"], ["bandAngle", "f"], ["bandOffset", "f"], ["bandWidth", "f"],
   ["stars", "f"], ["twinkle", "f"], ["starDrift", "f"], ["spikeWidth", "f"],
-  ["parallax", "f"], ["lens", "f"], ["lensRadius", "f"], ["lensPush", "f"], ["rippleSpeed", "f"],
+  ["parallax", "f"], ["rippleSpeed", "f"],
   ["vignette", "f"], ["grain", "f"],
   ["voidColor", "c"], ["starColor", "c"],
-  ["filmTurn", "f"], ["filmZones", "f"], ["filmBands", "f"], ["filmWhiteFrom", "f"], ["filmWhiteTo", "f"],
-  ["filmDim", "f"], ["filmRise", "f"], ["filmGlow", "f"],
-  ["filmSkyColor", "k"], ["filmLeafColor", "k"], ["filmRoseColor", "k"], ["filmPearlColor", "k"],
 ]
+
+/** A number as GLSL wants it. */
+const f = (v: number) => v.toFixed(4)
+/** What the noise gets back of the contrast its blend takes (`vnoise`). */
+export const CONTRAST = 1.8
+/** From one river of gas to the next, in short sides of the screen: the first view never holds two. */
+export const RIVERS = 3.4
 
 export const uniformName = (key: string) => "u" + key[0].toUpperCase() + key.slice(1)
 
@@ -28,21 +32,17 @@ void main(){
 }`
 
 /** The uniforms every pass declares; the renderer feeds them by name and a program ignores the ones it does not use. */
-const declarations = (slots: readonly SkyUniformSlot[], texture: number) => `#version 300 es
+const declarations = (slots: readonly SkyUniformSlot[]) => `#version 300 es
 precision highp float;
 precision highp int;
 uniform vec2 uRes;
 uniform float uDpr;
 uniform float uTime;
+// The hand on the film (stir.ts): where it is, how far it drags it (CSS px, y up) and how much it stirs it now.
 uniform vec2 uPointer;
-uniform float uPointerOn;
-// How the gas is drawn (texture.ts). It never changes in a visit, so a sky only carries the code of its own.
-const float TEXTURE = ${texture.toFixed(1)};
-// The hand on the gas (stir.ts): how far it drags it (CSS px, y up), how much it stirs it now, and which way round.
-uniform vec4 uStir;
-// What it leaves behind: where, when and how strong.
-uniform int uDrops;
-uniform vec4 uDrop[${DROPS}];
+uniform vec3 uStir;
+// The rings it leaves: where, when and how strong.
+uniform vec4 uRing[${FILM.rings}];
 uniform vec2 uLook;
 // How far the sky was moved (CSS px, y up) and the first cell of its grid that shows. Positions are all the sky's own.
 uniform vec2 uPan;
@@ -68,8 +68,8 @@ uniform vec4 uOrb;
 uniform vec3 uOrbColor;
 uniform float uOrbFringe;
 uniform vec4 uOrbLens;
-// The density of the gas that gives half of its light right now (gas-body.ts).
-uniform float uBody;
+// From how much gas the film is lit right now, and at how much it is all lit (gas-levels.ts).
+uniform vec2 uGas;
 ${slots.map(([key, kind]) => `uniform ${kind === "f" ? "float" : "vec3"} ${uniformName(key)};`).join("\n")}
 
 float hash12(vec2 p){
@@ -93,196 +93,186 @@ vec2 shift(float depth){
 
 `
 
-const CELL_STRUCT = `// Everything that is the same across one cell of the grid: the gas (or the planet over it) as a background and a dot.
-struct CellLook {
-  vec3 bg;
-  vec3 dots;
-  // The dot's size, as a whole step of uLevels.
-  float level;
-  // How much of the small stars shows over it; zero over the planet, and only there.
+const CELL_STRUCT = `// What the first pass works out once per cell of the grid; the second reads the four around a pixel and blends them.
+struct Cell {
+  // Which contour of the film this is, counted across them and round at 32.
+  float phase;
+  // How lit the film is here (0 is void), and how much of a contour it climbs from one cell to the next.
+  float light;
+  float steep;
+  // Whether a band crosses it: most of the film is the dark between two.
+  bool band;
+  // Whether any small star touches it, and how much of it shows over the film.
+  bool dust;
   float starKeep;
   // One bit per sparkle that reaches this cell.
   uint sparks;
-  // For the textures: a coordinate that runs across the gas, in lines, and how it grows from one cell to the next.
-  float phase;
-  vec2 slope;
 };
+// Where the planet is, and how far from its middle the void round it ends: no contour is read across its edge.
+vec3 planetAt(){ return vec3(uPlanet.xy + shift(0.8), uPlanet.z); }
+const float PLANET_ROOM = 20.0;
 `
 
-// The gas and the planet: some twenty octaves of noise, and the same result for every pixel of a cell.
-const CELL_LOOK = `float vnoise(vec2 p){
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = hash12(i), b = hash12(i + vec2(1.0, 0.0));
-  float c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+/** Past this many CSS px from one contour to the next the film is flat: it has no edge there for light to break at. */
+const FLAT = 120
+// The shape of a band and where the dust is, for both passes.
+const SHARED = `// A few contours are strong and most are faint. It comes round with the count of them (32).
+float weight(float id){
+  float k = mod(id, 4.0);
+  return k < 0.5 ? 1.0 : k > 1.5 && k < 2.5 ? 0.55 : 0.34;
 }
-float fbm(vec2 p){
-  float s = 0.0, a = 0.5;
-  mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
-  for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = r * p * 2.03 + 17.1; a *= 0.5; }
-  return s / 0.96875;
+// As wide as there is light (CSS px), but never into the next one.
+float bandWidth(float strong, float apart, float narrow){ return min((9.0 + 18.0 * strong) * narrow, apart * 0.74); }
+// On a phone the bands are narrower, or they would fill twice the share of the screen.
+float narrowOf(vec2 resCss){ return clamp(min(resCss.x, resCss.y) / 640.0, 0.62, 1.0); }
+// The dust: three layers of small stars, each on a grid of its own that leans and drifts by its depth.
+float dustSide(int l, float px){ return l == 2 ? px * 2.0 : px; }
+vec2 dustShift(int l){
+  float depth = 0.3 + float(l) * 0.4;
+  return shift(depth) + vec2(0.0, floor(uTime * uStarDrift * depth));
+}
+// Whether a cell of a layer holds a star. They come in patches of 40 cells, some full and some all but empty, with calm
+// places between (the same stars as in loose-stars.ts).
+bool dusty(vec2 id, int l){
+  float prob = uStars * (l == 0 ? 0.009 : l == 1 ? 0.014 : 0.006);
+  float h = hash12(id + float(l) * 71.3);
+  if (h <= 1.0 - prob) return false;
+  float full = hash12(floor(id / (l == 2 ? 20.0 : 40.0)) + 191.0);
+  return h > 1.0 - prob * min(1.5 * full * full, 1.0);
+}
+`
+
+// The film and the planet: a few octaves of noise, and the same result for every pixel of a cell.
+const CELL_LOOK = `// Noise with no corners: each place is a blend of the nine around it (a quadratic B-spline). With the usual four, the slope
+// is nothing at every point of the grid, and the contours come out as boxes.
+float vnoise(vec2 p){
+  vec2 c = floor(p + 0.5), f = p - c;
+  vec2 low = 0.5 * (0.5 - f) * (0.5 - f), mid = 0.75 - f * f, high = 0.5 * (0.5 + f) * (0.5 + f);
+  vec3 above = vec3(hash12(c + vec2(-1.0, 1.0)), hash12(c + vec2(0.0, 1.0)), hash12(c + vec2(1.0, 1.0)));
+  vec3 level = vec3(hash12(c + vec2(-1.0, 0.0)), hash12(c), hash12(c + vec2(1.0, 0.0)));
+  vec3 below = vec3(hash12(c + vec2(-1.0, -1.0)), hash12(c + vec2(0.0, -1.0)), hash12(c + vec2(1.0, -1.0)));
+  vec3 across = vec3(low.x, mid.x, high.x);
+  // A blend is paler than what it blends: this gives it back its contrast.
+  return 0.5 + (low.y * dot(below, across) + mid.y * dot(level, across) + high.y * dot(above, across) - 0.5) * ${f(CONTRAST)};
+}
+// Two octaves: a film is smooth, and more would make a coast of its contours.
+float swell(vec2 p){
+  return (vnoise(p) + 0.5 * vnoise(mat2(0.8, -0.6, 0.6, 0.8) * p * 2.03 + 17.1)) / 1.5;
+}
+// Behind a shot the film and the dust stand aside and come back: which way and how much the film is moved here (nothing on
+// the way itself, so that it opens and does not tear), and how much of the dust is gone.
+vec3 parted(vec2 pos){
+  vec3 sum = vec3(0.0);
+  float gone = 0.0;
+  for (int i = 0; i < 10; i++) {
+    if (i >= uPartCount) break;
+    vec4 way = uPart[i];
+    vec2 d = way.zw - way.xy;
+    float along = clamp(dot(pos - way.xy, d) / max(dot(d, d), 1.0), 0.0, 1.0);
+    float age = uTime - uPartAt[i].x - along * uPartAt[i].y;
+    if (age < 0.0) continue;
+    float open = smoothstep(0.0, 0.14, age) * (1.0 - smoothstep(0.2, 1.05, age));
+    vec2 off = pos - way.xy - d * along;
+    vec2 q = off / ${f(FILM.partWide)};
+    float k = open * exp(-dot(q, q));
+    sum += vec3(q * k, k);
+    gone = max(gone, open * (1.0 - smoothstep(8.0, 18.0, length(off))));
+  }
+  return vec3(sum.xy / max(sum.z, 1.0), gone);
 }
 const int MAX_RIPPLES = 4;
-// What the textures are drawn from, left by field(): the gas before it is cut into a density, its place once the hand has
-// moved it, its two smooth warps, and how much the hand is here.
-float gRaw;
-vec2 gAt;
-vec2 gFold;
-float gNear;
-// Waves on the veil: they carry contours of their own, so they show over the void too.
-float gWave;
-// How much of the gas the clearings of the stars, the orb and a focused star leave.
-float gOpen;
-// A few octaves of it, with the first two alone on the way. A film is smooth: it only needs three.
-const int OCTAVES = TEXTURE > 2.5 ? 3 : 4;
-float fbmFold(vec2 p, out float fold){
-  float s = 0.0, a = 0.5;
-  mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
-  for (int i = 0; i < OCTAVES; i++) { s += a * vnoise(p); if (i == 1) fold = s / 0.75; p = r * p * 2.03 + 17.1; a *= 0.5; }
-  return s / (TEXTURE > 2.5 ? 0.875 : 0.9375);
+// A ring on the film: a wide swell that pushes what it passes outwards and lets it come back.
+void swells(vec2 pos, vec4 ring, float speed, float lasts, float wide, inout vec3 sum){
+  float age = uTime - ring.z;
+  if (ring.w <= 0.0 || age < 0.0 || age > lasts) return;
+  vec2 off = pos - ring.xy;
+  float dist = length(off);
+  float w = wide * (1.0 + 0.5 * age / lasts);
+  float q = (dist - age * speed) / w;
+  if (abs(q) > 3.0) return;
+  float left = 1.0 - age / lasts;
+  float k = exp(-q * q) * left * left * smoothstep(0.0, 0.2, age) * ring.w;
+  sum += vec3(off / max(dist, w), k) * vec3(k, k, 1.0);
 }
-// The gas at a place: its density, the haze around it, and which part of the cloud it is, for its hue.
-vec3 field(vec2 pos, vec2 resCss){
-  float minSide = min(resCss.x, resCss.y);
-  vec2 uv = (pos - 0.5 * resCss) / minSide;
-  vec2 p = uv * uScale + uLook * uParallax * 0.05;
+// How far the film has been moved here (CSS px), and in z how much a ring lights it. Everything that touches the film only
+// moves it, and never by more in one place than a neighbour can follow: a contour bends, and cannot break, close or knot.
+vec3 pushed(vec2 pos, float shield){
+  vec2 off = pos - uPointer;
+  float hold = exp(-dot(off, off) / ${f(FILM.reach ** 2)}) * (1.0 - shield);
+  vec2 moved = uStir.xy * hold + off * hold * uStir.z * ${f(FILM.bulge)};
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < ${FILM.rings}; i++) swells(pos, uRing[i], ${f(FILM.ringSpeed)}, ${f(FILM.ringLasts)}, ${f(FILM.ringWide)}, sum);
+  for (int i = 0; i < MAX_RIPPLES; i++) swells(pos, uRipple[i], uRippleSpeed, 2.4, ${f(FILM.ringWide)}, sum);
+  sum /= max(sum.z, 1.0);
+  moved += sum.xy * ${f(FILM.ringPush)} * (1.0 - shield);
+  if (uPartCount > 0) moved += parted(pos).xy * ${f(FILM.partPush)};
+  return vec3(moved, sum.z);
+}
 
-  // A peeking orb holds the cursor light back around itself: the pointer sits on the orb while it is
-  // captured, and that lamp would brighten the white gas right behind it and dull its preview.
+// The film at a place: which contour it is, and how lit.
+vec2 film(vec2 pos, vec2 resCss){
+  float minSide = min(resCss.x, resCss.y);
+  // A peeking orb holds the hand back around itself: the pointer sits on the orb while it is captured.
   vec2 toO = pos - uOrb.xy;
   float shield = uOrbLens.w * (1.0 - smoothstep(uOrbLens.y * 1.35, max(uOrbLens.z, uOrbLens.y * 1.35 + 1.0), length(toO)));
-  vec2 toP = pos - uPointer;
-  float lamp = exp(-dot(toP, toP) / (uLensRadius * uLensRadius)) * uPointerOn;
-  lamp *= 1.0 - shield;
-  gNear = 0.0;
-  gWave = 0.0;
-  if (TEXTURE > 0.5) {
-    // The hand adds no gas of its own: it moves what is there, and only while it moves.
-    lamp = 0.0;
-    float hold = exp(-dot(toP, toP) / (TEXTURE > 1.5 && TEXTURE < 2.5 ? 16900.0 : 12100.0)) * (1.0 - shield);
-    gNear = uStir.z * exp(-dot(toP, toP) / 7800.0) * (1.0 - shield);
-    vec2 moved = -uStir.xy * hold * (TEXTURE > 2.5 ? 0.3 : 1.0);
-    if (TEXTURE > 1.5 && TEXTURE < 2.5) {
-      float a = uStir.w * hold;
-      moved += mat2(cos(a), sin(a), -sin(a), cos(a)) * toP - toP;
-    }
-    if (TEXTURE > 2.5) for (int i = 0; i < uDrops; i++) {
-      vec4 drop = uDrop[i];
-      float age = uTime - drop.z;
-      if (drop.w <= 0.0 || age < 0.0 || age > 1.5) continue;
-      vec2 dv = pos - drop.xy;
-      float reach = 111.0 + age * 110.0;
-      if (dot(dv, dv) > reach * reach) continue;
-      float dist = length(dv);
-      float q = (dist - 20.0 - age * 110.0) / 38.0;
-      float swell = exp(-q * q) * drop.w * (1.0 - age / 1.5) * smoothstep(0.0, 0.15, age);
-      moved += dv / max(dist, 1.0) * sin(q * 2.0) * swell * 14.0;
-      gWave = max(gWave, swell);
-    }
-    p += moved / minSide * uScale;
-  }
-  p += toP / minSide * lamp * uLensPush * uScale;
+  vec3 push = pushed(pos, shield);
 
-  float ring = 0.0;
-  for (int i = 0; i < MAX_RIPPLES; i++) {
-    vec4 r = uRipple[i];
-    float age = uTime - r.z;
-    if (r.w <= 0.0 || age < 0.0 || age > 2.4) continue;
-    vec2 dv = pos - r.xy;
-    float dist = length(dv);
-    float w = 14.0 + age * 26.0;
-    float q = (dist - age * uRippleSpeed) / w;
-    float k = exp(-q * q) * (1.0 - age / 2.4) * r.w;
-    ring += k;
-    // Lines show a push far more than dots do.
-    p += dv / max(dist, 1.0) * k * (TEXTURE > 0.5 ? 0.05 : 0.12);
-  }
-
+  vec2 uv = (pos - push.xy - 0.5 * resCss) / minSide;
+  vec2 p = uv * uScale + uLook * uParallax * 0.05;
   float t = uTime * uDrift;
-  vec2 q2;
-  float n;
-  if (TEXTURE > 0.5) {
-    q2 = vec2(fbmFold(p + vec2(0.0, t * 0.7), gFold.x), fbmFold(p + vec2(5.2, 1.3) - t * 0.5, gFold.y));
-    float low;
-    // The veil is folded only by the smooth part of the warp, or its contours would be a coast and not a film.
-    n = fbmFold(p + uWarp * (TEXTURE > 2.5 ? gFold : q2) + vec2(t * 0.4, -t * 0.25), low);
-    if (TEXTURE > 2.5) n = mix(n, low, 0.92);
-  } else {
-    q2 = vec2(fbm(p + vec2(0.0, t * 0.7)), fbm(p + vec2(5.2, 1.3) - t * 0.5));
-    n = fbm(p + uWarp * q2 + vec2(t * 0.4, -t * 0.25));
-  }
+  vec2 fold = vec2(swell(p + vec2(0.0, t * 0.7)), swell(p + vec2(5.2, 1.3) - t * 0.5));
+  float n = swell(p + uWarp * fold + vec2(t * 0.4, -t * 0.25));
 
+  // The cloud follows a river across the sky, and there is another one every few screens, wherever the visitor goes.
   vec2 dir = vec2(cos(uBandAngle), sin(uBandAngle));
   float along = dot(uv, dir);
-  float across = dot(uv, vec2(-dir.y, dir.x)) - uBandOffset - 0.22 * sin(along * 2.3 + t * 3.0) - (q2.x - 0.5) * 0.35;
-  float river = exp(-across * across / (uBandWidth * uBandWidth));
+  float across = dot(uv, vec2(-dir.y, dir.x)) - uBandOffset - 0.22 * sin(along * 2.3 + t * 3.0) - (fold.x - 0.5) * 0.35;
+  across = mod(across + ${f(RIVERS / 2)}, ${f(RIVERS)}) - ${f(RIVERS / 2)};
+  float raw = n + exp(-across * across / (uBandWidth * uBandWidth)) * uBand * 0.5;
 
-  float raw = n + river * uBand * 0.5 + (uDensity - 0.5) * 0.5;
-  float d = smoothstep(uThreshold, uThreshold + uSoftness, raw);
-  gRaw = raw;
-  gAt = p;
-  // A shock ring lights the texture as it goes by, thinly.
-  gWave = max(gWave, ring * 0.9);
-  if (TEXTURE < 2.5) gNear = max(gNear, ring * 0.55);
-  d = clamp(d + lamp * uLens * 0.45 + ring * (TEXTURE > 0.5 ? 0.22 : 0.55), 0.0, 1.0);
-  // Focusing a star dims the gas (not the stars) by up to 40%.
-  // The gas also thins around a peeking orb, so the window reads against the dark.
-  float gasDim = (1.0 - 0.4 * uFocusAmount) * (1.0 - 0.8 * shield);
-  // The gas is as cool as the orb, so it parts around it, as it does around a star: the orb keeps its own dark.
-  gasDim *= 1.0 - uOrb.w * 0.92 * (1.0 - smoothstep(uOrb.z * 0.9, uOrb.z * 2.1 + 1.0, length(toO)));
-  d *= gasDim;
-  gOpen = gasDim;
+  // Past the cloud there is void, with room for what lives in it.
+  float light = smoothstep(uGas.x, uGas.y, raw);
+  // The hand lets the thinnest film be seen under it; a ring only lights the film that is there.
+  vec2 toP = pos - uPointer;
+  float near = uStir.z * exp(-dot(toP, toP) / ${f(FILM.glowReach ** 2)}) * (1.0 - shield) * ${f(FILM.glow)};
+  light = (light + near * (1.0 - light)) * (1.0 + 0.5 * push.z);
 
+  // Focusing a star dims the film (not the stars) by up to 40%, and it thins around a peeking orb.
+  light *= (1.0 - 0.4 * uFocusAmount) * (1.0 - 0.8 * shield);
+  // It is as cool as the orb, so it parts around it, as it does around the planet and the stars: each keeps its own dark.
+  light *= 1.0 - uOrb.w * 0.92 * (1.0 - smoothstep(uOrb.z * 0.9, uOrb.z * 2.1 + 1.0, length(toO)));
+  if (uPlanet.w > 0.5) {
+    vec3 planet = planetAt();
+    light *= smoothstep(planet.z + PLANET_ROOM, planet.z + PLANET_ROOM + 44.0, length(pos - planet.xy));
+  }
   for (int i = 0; i < 16; i++) {
     if (i >= uSparkCount) break;
     vec4 s = uSpark[i];
     vec4 b = uSparkB[i];
     float dist = length(pos - s.xy - shift(1.2));
-    // A smooth clearing, not a glow: the gas thins around each star so it reads against it.
+    // A smooth clearing, not a glow: the film thins around each star so it reads against it.
     float halo = max(b.w * 3.2 + s.z * 0.16, 10.0) * (1.0 + b.z * 0.6);
-    // Past 4 halos it takes under 2e-7. The cut is that far out, not at 1/255, because the gas is quantized
-    // into levels after this and a small step here could flip a whole dot.
     if (dist > 4.0 * halo) continue;
     float grow = smoothstep(0.0, 0.6, uTime - s.w);
-    float clear = exp(-(dist * dist) / (halo * halo)) * 0.95 * grow;
-    d -= clear;
-    gOpen -= clear * 2.1;
+    light *= 1.0 - min(exp(-(dist * dist) / (halo * halo)) * 2.0 * grow, 1.0);
   }
-
-  float hz = smoothstep(0.25, 0.75, n + river * 0.25) * uHaze * gasDim;
-  float tone = TEXTURE > 0.5
-    ? vnoise(p * 0.45 + vec2(11.0, -3.0) + t * 0.2) * 0.7 + 0.15
-    : fbm(p * 0.45 + vec2(11.0, -3.0) + t * 0.2);
-  // Broad and slow, and mostly out of noise the gas already paid for.
-  return vec3(clamp(d, 0.0, 1.0), hz, tone - 0.5 + (q2.y - 0.5) * 0.6);
+  // As far apart on a phone as on a desk: fewer contours, not thinner ones.
+  float many = clamp(minSide / 900.0, 0.5, 1.4);
+  // They are counted between those two levels, so there are as many bands, and as bold, at a gentle moment as at a steep one.
+  // Past either level they thin out: the hand finds a few in the void, and the thickest gas does not pile them up.
+  float level = (raw - uGas.x) / (uGas.y - uGas.x);
+  level = level < 0.0 ? level / (1.0 - 0.45 * level) : level > 1.0 ? 1.0 + (level - 1.0) / (1.0 + 0.45 * (level - 1.0)) : level;
+  return vec2(level * (0.2 + 0.8 * many) * uContours + 16.0, clamp(light, 0.0, 1.0));
 }
-
-// OKLab to the screen's sRGB. What a screen cannot show is cut to the nearest it can.
-vec3 srgbOf(vec3 lab){
-  vec3 c = vec3(
-    lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z,
-    lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z,
-    lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z);
-  c = c * c * c;
-  c = clamp(vec3(
-    dot(c, vec3(4.0767416621, -3.3077115913, 0.2309699292)),
-    dot(c, vec3(-1.2684380046, 2.6097574011, -0.3413193965)),
-    dot(c, vec3(-0.0041960863, -0.7034186147, 1.7076147010))), 0.0, 1.0);
-  return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-}
-// Gas as a thin film that splits the light. Along turn the hue goes light blue, green, pink and round again, holding each
-// one and crossing softly into the next. Green and pink would meet in beige, so some light blue takes them through a cold
-// pearl. The densest gas gives all of them back together, as white.
-// Its thickness is counted in bodies: 1 is as dense as the gas that gives half of the light right now.
-vec3 filmLab(float thick, float turn){
-  vec3 w = max(1.0 - abs(mod(turn * 3.0 - vec3(0.0, 1.0, 2.0) + 1.5, 3.0) - 1.5), 0.0);
-  w = w * w * (3.0 - 2.0 * w);
-  vec3 split = uFilmSkyColor * w.x + uFilmLeafColor * w.y + uFilmRoseColor * w.z;
-  split = mix(split, uFilmSkyColor, w.y * w.z * 1.6);
-  // No lighter than the color itself until it goes white: past that a screen has no light blue, only cyan.
-  vec3 color = split * (mix(uFilmDim, split.x, smoothstep(0.0, uFilmRise, thick)) / split.x);
-  return mix(color, vec3(uFilmPearlColor.x, uFilmPearlColor.yz + color.yz * 0.12), smoothstep(uFilmWhiteFrom, uFilmWhiteTo, thick));
+// The planet is a ball of the same film: its contours run round it, and its day side is the lit one.
+vec2 planetFilm(vec2 pos, vec3 planet){
+  vec2 n = (pos - planet.xy) / planet.z;
+  float z = sqrt(max(1.0 - dot(n, n), 0.0));
+  float day = dot(vec3(n, z), normalize(vec3(-0.5, 0.6, 0.62)));
+  float lat = dot(n, vec2(0.34, 0.94)) * (1.3 - 0.3 * z);
+  float round = dot(n, vec2(0.94, -0.34)) * (1.6 - 0.6 * z);
+  float storm = vnoise(vec2(round * 0.8 + uTime * 0.02, lat * 0.9) + 9.0);
+  return vec2(lat * 2.3 + storm * 1.7 + 8.0, 0.1 + 0.9 * smoothstep(-0.2, 0.75, day));
 }
 
 // Which sparkles can change a pixel of this cell. Two reaches count: the thin rays, as long as they are, and around the
@@ -308,231 +298,118 @@ uint sparksNear(vec2 cellC, float px){
   return near;
 }
 
-// Behind a shot the dust stands aside and comes back: how open it is here, and how much is piled up on the edge.
-vec2 parted(vec2 pos){
-  vec2 found = vec2(0.0);
-  for (int i = 0; i < 10; i++) {
-    if (i >= uPartCount) break;
-    vec4 way = uPart[i];
-    vec2 d = way.zw - way.xy;
-    float along = clamp(dot(pos - way.xy, d) / max(dot(d, d), 1.0), 0.0, 1.0);
-    float age = uTime - uPartAt[i].x - along * uPartAt[i].y;
-    if (age < 0.0) continue;
-    float width = mix(8.0, 18.0, smoothstep(0.0, 0.3, age));
-    float dist = length(pos - way.xy - d * along);
-    float open = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.3, 1.05, age));
-    float edge = (dist - width) / 5.0;
-    found = max(found, vec2(open * (1.0 - smoothstep(width * 0.5, width, dist)), open * exp(-edge * edge)));
-  }
-  return found;
-}
-
-// The gas as a texture sees it: its light as a level of 63, its color, never white, and the share of it left in the air.
-CellLook textured(CellLook look, vec3 g, float thick, float dith){
-  // Measured in bodies, like the film: at a moment of thin gas its lines are as lit as those of a cloud. The hand lights
-  // what little there is anywhere, so it is never over nothing.
-  float gas = smoothstep(0.56, 1.12, gRaw) / (uBody + 0.16) + gNear * (TEXTURE > 1.5 && TEXTURE < 2.5 ? 0.66 : 0.95) + (TEXTURE > 2.5 ? gWave * 0.55 : 0.0);
-  // Its loose outskirts are left out: past the cloud there is void, with room for what lives in it.
-  float light = smoothstep(0.1, 0.8, gas) * clamp(gOpen, 0.0, 1.0);
-  // Along the light that is seen, so each color has its share of it: pink on the rim, then green, then light blue, and
-  // in its body light blue or pink by the part of the cloud.
-  float turn = 0.8 + g.z * 0.42 - light * (TEXTURE > 1.5 ? 0.96 : 0.86);
-  look.level = floor(light * 63.0 + 0.5);
-  if (TEXTURE > 1.5 && TEXTURE < 2.5) {
-    // Characters: streams along the flow, each with a crest one character wide where there is gas enough.
-    float off = abs(look.phase - floor(look.phase + 0.5)) * uPixel / max(length(look.slope), 0.04);
-    float ink = light * (1.0 - 0.86 * smoothstep(0.0, 30.0, off)) + gNear * 0.1;
-    // Which way the flow goes here, across the slope of its lines: flat, up, upright or down.
-    float way = atan(-look.slope.x, look.slope.y);
-    float along = mod(floor(way / 0.7854 + 0.5), 4.0);
-    look.level = ink < 0.07 ? 0.0 : ink < 0.12 ? 1.0 : ink < 0.18 ? 2.0 : ink < 0.6 ? (along < 0.5 && ink > 0.46 ? 10.0 : 3.0 + along)
-      : ink < 0.74 ? 7.0 : ink < 0.87 ? 8.0 : 9.0;
-  }
-  look.dots = srgbOf(filmLab(uFilmWhiteFrom, turn));
-  look.bg = vec3(uPixel / max(length(look.slope), 0.03));
-  // On a phone the bands of the veil are narrower, or they would fill twice the share of the screen.
-  if (TEXTURE > 2.5) look.bg /= clamp(min(uRes.x, uRes.y) / uDpr / 640.0, 0.6, 1.0);
-  look.starKeep = max(1.0 - light * 0.35, 0.002);
-  return look;
-}
-// The lines a texture is drawn with: how far across them this place is.
-float linesAt(){
-  // As far apart on a phone as on a desk: fewer lines, not thinner ones.
-  float many = clamp(min(uRes.x, uRes.y) / uDpr / 900.0, 0.5, 1.4);
-  vec2 dir = vec2(-sin(uBandAngle), cos(uBandAngle));
-  // Mostly straight across the river of gas, so its folds bend the strands but seldom close them into rings.
-  float strands = dot(gAt, dir) * 1.15 + gFold.x * 1.3 + gFold.y * 0.8;
-  return TEXTURE < 1.5 ? strands * 44.0 * many : TEXTURE < 2.5 ? strands * 4.6 * many : gRaw * (3.0 + 12.0 * many) + gWave * 1.1;
-}
-
-CellLook cellLook(vec2 cell, vec2 resCss){
+// A little past its edge, so that every pixel of the ball has four cells of it.
+bool onPlanet(vec2 at, float px){ return uPlanet.w > 0.5 && length(at - planetAt().xy) < uPlanet.z + px * 1.5; }
+vec2 filmOf(vec2 cell, vec2 resCss){
   float px = max(uPixel, 1.0);
   vec2 cellC = (cell + 0.5) * px;
-  float L = max(uLevels, 2.0);
-  float dith = bayer4(cell);
-
-  vec3 g = field(cellC, resCss);
-  CellLook look;
-  look.level = floor(g.x * L + dith);
-  // Characters take four cells each and are read from the first: what is said of it holds for them all.
-  look.sparks = TEXTURE > 1.5 && TEXTURE < 2.5 ? sparksNear((floor(cell / 2.0) * 2.0 + 1.0) * px, px * 2.0) : sparksNear(cellC, px);
-  float hq = floor(g.y * 3.0 + dith) / 3.0;
-  // The density itself, not its dithered level: the level sizes the dot, and its color never jumps from a cell to the next.
-  float thick = g.x / uBody;
-  vec3 lab = filmLab(thick, uFilmTurn + g.z * uFilmZones + thick * uFilmBands);
-  // Where there is only haze it is a cold breath of light blue, whatever the gas beside it does. Thin gas is few dots,
-  // each one as light as its color is: dimmed, pink would go to wine and green to moss.
-  vec3 haze = vec3(0.115 + 0.075 * hq, uFilmSkyColor.yz * (0.1 + 0.08 * hq));
-  look.bg = max(uVoidColor, srgbOf(mix(haze * 0.85, lab * uFilmGlow, smoothstep(0.0, 0.3, g.x))));
-  look.dots = max(uVoidColor, srgbOf(look.level < 0.5 ? haze * 1.4 : lab));
-  look.starKeep = 1.0 - g.x * 0.55;
-  look.phase = 0.0;
-  look.slope = vec2(0.0);
-  if (TEXTURE > 0.5) {
-    float lines = linesAt();
-    look.phase = mod(lines, 32.0);
-    look.slope = CELLS ? vec2(dFdx(lines), dFdy(lines)) : vec2(0.0);
-    if (!CELLS) {
-      field(cellC + vec2(px, 0.0), resCss);
-      look.slope.x = linesAt() - lines;
-      field(cellC + vec2(0.0, px), resCss);
-      look.slope.y = linesAt() - lines;
-      field(cellC, resCss);
-    }
-    look = textured(look, g, thick, dith);
+  return onPlanet(cellC, px) ? planetFilm(cellC, planetAt()) : film(cellC, resCss);
+}
+// Whether a band can reach a pixel of this cell, from the slope to the cells beside it. What is in doubt counts as crossed.
+bool crossed(vec2 found, float steep, float px, float narrow){
+  float apart = px / max(steep, 0.02);
+  if (apart > ${f(FLAT * 1.25)}) return false;
+  float reach = steep * 1.05 + 1.2 / apart + 0.05;
+  float past = fract(found.x);
+  return past < reach || 1.0 - past < reach + bandWidth(found.y * weight(ceil(found.x)), apart, narrow) / apart;
+}
+Cell cellLook(vec2 cell, vec2 resCss){
+  float px = max(uPixel, 1.0);
+  vec2 cellC = (cell + 0.5) * px;
+  vec2 found = filmOf(cell, resCss);
+  Cell look;
+  look.phase = mod(found.x, 32.0);
+  look.light = found.y;
+  // The pairs of cells it is taken from are always the same ones: a grid starts on an even cell (cell-grid.ts).
+  look.steep = CELLS ? length(vec2(dFdx(found.x), dFdy(found.x)))
+    : length(vec2(filmOf(cell + vec2(1.0, 0.0), resCss).x, filmOf(cell + vec2(0.0, 1.0), resCss).x) - found.x);
+  look.band = onPlanet(cellC, px) || crossed(found, look.steep, px, narrowOf(resCss));
+  look.starKeep = 1.0 - found.y * 0.35;
+  look.sparks = sparksNear(cellC, px);
+  look.dust = !CELLS;
+  // The grids of the dust are not this one: a cell lies over up to four of each.
+  if (CELLS) for (int l = 0; l < 3; l++) {
+    vec2 low = cell * px + dustShift(l) + 0.02;
+    float side = dustSide(l, px);
+    vec2 a = floor(low / side), b = floor((low + px - 0.04) / side);
+    look.dust = look.dust || dusty(a, l) || dusty(b, l) || dusty(vec2(a.x, b.y), l) || dusty(vec2(b.x, a.y), l);
   }
-  if (uPartCount > 0) {
-    vec2 part = parted(cellC);
-    if (TEXTURE > 1.5 && TEXTURE < 2.5) look.level = part.x > 0.35 ? 0.0 : part.y > 0.45 && look.level > 0.5 ? 8.0 : look.level;
-    else look.level = min(floor(look.level * (1.0 - part.x) + step(0.5, look.level) * part.y * (TEXTURE > 0.5 ? 14.0 : 2.4)), TEXTURE > 0.5 ? 63.0 : L);
-    if (TEXTURE < 0.5) look.bg = mix(look.bg, uVoidColor, part.x * 0.8);
-    look.starKeep = max(look.starKeep * (1.0 - part.x), 0.002);
-  }
-
-  if (uPlanet.w > 0.5) {
-    vec2 pc = uPlanet.xy + shift(0.8);
-    float R = uPlanet.z;
-    vec2 dc = cellC - pc;
-    // Among characters it needs a line of void round it to be a ball.
-    if (TEXTURE > 1.5 && TEXTURE < 2.5 && length(dc) < R + 16.0) look.level = 0.0;
-    if (length(dc) < R) {
-      vec2 n2 = dc / R;
-      float z = sqrt(max(1.0 - dot(n2, n2), 0.0));
-      float lit = clamp(dot(vec3(n2, z), normalize(vec3(-0.45, 0.55, 0.7))), 0.0, 1.0);
-      float surf = fbm(vec2(n2.x * 1.4 + uTime * 0.015, n2.y * 4.2) * 1.6 + 9.0);
-      float pd = clamp(lit * 1.05 - smoothstep(0.55, 0.75, surf) * 0.45 * (1.0 - lit * 0.5) + 0.05, 0.0, 1.0);
-      look.level = floor(pd * L + dith);
-      // A pearl: its color slides across the ball and along its bands, and only its lit side is white.
-      vec3 pearl = filmLab(pd * uFilmWhiteTo * 1.1, uFilmTurn + 0.55 * surf + 0.22 * (n2.x - n2.y));
-      look.bg = max(uVoidColor, srgbOf(pearl * mix(0.3, 0.55, pd)));
-      look.dots = srgbOf(pearl);
-      if (TEXTURE > 0.5) {
-        // Lighter gas, lighter planet: its day side is color with a white edge, not a white disc.
-        look.dots = srgbOf(filmLab(pd * uFilmWhiteTo * 0.88, uFilmTurn + 0.6 * surf + 0.3 * (n2.x - n2.y) - 0.1));
-        if (TEXTURE > 1.5 && TEXTURE < 2.5) {
-          look.level = pd < 0.12 ? 1.0 : pd < 0.26 ? 2.0 : pd < 0.42 ? 3.0 : pd < 0.58 ? 10.0 : pd < 0.74 ? 7.0 : pd < 0.9 ? 8.0 : 9.0;
-        }
-      }
-      look.starKeep = 0.0;
-    }
-  }
+  if (uPartCount > 0) look.starKeep *= 1.0 - parted(cellC).z;
   return look;
 }
 `
 
-// One texel per cell, in an integer format, which WebGL2 can always draw to (float formats need an extension). The two
-// colors go as half floats: eleven bits, eight times finer than the screen shows, and every quantization is already behind
-// them. The last word is whole numbers: the dot's level, how much of the stars shows and the sparkles that reach the cell.
-const WRITE_CELL = `uvec4 writeCell(CellLook look){
-  // A texture's lines take the room of the background, which is then a share of the dots' light.
-  if (TEXTURE > 0.5) {
-    uvec2 slope = uvec2(clamp(look.slope * 0.25 + 0.5, 0.0, 1.0) * 1023.0 + 0.5);
-    return uvec4(
-      packHalf2x16(look.dots.rg), packHalf2x16(vec2(look.dots.b, look.bg.r)),
-      (min(uint(look.phase * 128.0), 4095u) << 20) | (slope.x << 10) | slope.y,
-      (uint(look.level) << 26) | (uint(look.starKeep * 1023.0 + 0.5) << 16) | look.sparks);
-  }
-  return uvec4(
-    packHalf2x16(look.bg.rg), packHalf2x16(vec2(look.bg.b, look.dots.r)), packHalf2x16(look.dots.gb),
-    (uint(look.level) << 26) | (uint(look.starKeep * 1023.0 + 0.5) << 16) | look.sparks);
+// One texel per cell, in an integer format, which WebGL2 can always draw to (float formats need an extension): the contour
+// to 1/2048 and the light, then whether a band crosses it and any dust touches it, how much of that shows and the sparkles that reach it.
+const WRITE_CELL = `uvec2 writeCell(Cell look){
+  return uvec2(
+    min(uint(look.phase * 2048.0), 65535u) | (uint(look.light * 255.0 + 0.5) << 16) | (uint(sqrt(min(look.steep, 1.0)) * 255.0 + 0.5) << 24),
+    (look.band ? 1u << 31 : 0u) | (look.dust ? 1u << 30 : 0u) | (uint(look.starKeep * 1023.0 + 0.5) << 16) | look.sparks);
 }
 `
 const READ_CELL = `uniform highp usampler2D uCells;
-CellLook readCell(ivec2 cell){
-  uvec4 t = texelFetch(uCells, cell, 0);
-  vec2 a = unpackHalf2x16(t.x), b = unpackHalf2x16(t.y), c = unpackHalf2x16(t.z);
-  float level = float(t.w >> 26), starKeep = float((t.w >> 16) & 1023u) / 1023.0;
-  if (TEXTURE > 0.5) return CellLook(
-    vec3(b.y), vec3(a, b.x), level, starKeep, t.w & 65535u,
-    (float(t.z >> 20) + 0.5) / 128.0, vec2(float((t.z >> 10) & 1023u), float(t.z & 1023u)) / 1023.0 * 4.0 - 2.0);
-  return CellLook(vec3(a, b.x), vec3(b.y, c), level, starKeep, t.w & 65535u, 0.0, vec2(0.0));
+// The contour, the light and the slope of a cell.
+vec3 filmIn(uint t){
+  float steep = float(t >> 24) / 255.0;
+  return vec3(float(t & 65535u) / 2048.0, float((t >> 16) & 255u) / 255.0, steep * steep);
+}
+vec3 readFilm(vec2 cell){ return filmIn(texelFetch(uCells, ivec2(cell - uCellFrom), 0).r); }
+Cell readCell(vec2 cell){
+  uvec2 t = texelFetch(uCells, ivec2(cell - uCellFrom), 0).rg;
+  vec3 a = filmIn(t.x);
+  return Cell(a.x, a.y, a.z, (t.y & (1u << 31)) != 0u, (t.y & (1u << 30)) != 0u, float((t.y >> 16) & 1023u) / 1023.0, t.y & 65535u);
 }
 `
 
-/** The textures, at a pixel: lines followed from the middle of the cell with their slope, so they are finer than a cell and join. */
-const WOVEN = `
-// One stroke of a character, as thick as a line of small text.
-float ink(float dist){ return clamp(1.05 - dist, 0.0, 1.0); }
-float glyph(float which, vec2 q){
-  vec2 a = abs(q);
-  float box = step(a.x, 3.6) * step(a.y, 3.6);
-  if (which < 1.5) return ink(length(q) - 0.35);
-  if (which < 2.5) return ink(length(vec2(q.x, a.y - 2.2)) - 0.3);
-  if (which < 3.5) return ink(a.y) * box;
-  if (which < 4.5) return ink(abs(q.x - q.y) * 0.7071) * box;
-  if (which < 5.5) return ink(a.x) * step(a.y, 4.4);
-  if (which < 6.5) return ink(abs(q.x + q.y) * 0.7071) * box;
-  if (which < 7.5) return ink(min(a.x, a.y)) * box;
-  if (which < 8.5) return ink(min(min(a.x, a.y), abs(a.x - a.y) * 0.7071)) * box;
-  if (which < 9.5) return ink(min(abs(a.x - 1.8), abs(a.y - 1.8))) * step(max(a.x, a.y), 4.2);
-  return ink(abs(a.y - 1.9)) * box;
-}
-vec3 woven(CellLook look, vec2 css, vec2 cell, vec2 f, float px){
-  if (look.level < 0.5) return uVoidColor;
-  float light = look.level / 63.0;
-  if (TEXTURE > 1.5 && TEXTURE < 2.5) {
-    vec2 q = css - (floor(cell * 0.5) * 2.0 + 1.0) * px;
-    float which = look.level;
-    vec3 tone = which > 9.5 || which < 7.5 ? look.dots : mix(look.dots, uStarColor, which > 8.5 ? 0.92 : 0.5);
-    return mix(uVoidColor, tone, glyph(which, q) * (which < 1.5 ? 0.6 : which < 2.5 ? 0.75 : 0.95));
+/** The film, at a pixel: its contours are followed between four cells, so they are finer than a cell and never break at one. */
+const VEIL = `
+// What the film leaves in the dark between two bands: a breath of light.
+vec3 airOf(float light){ return mix(uVoidColor, uStarTints[0], 0.035 * light * light); }
+float blend(vec4 v, vec2 at){ return mix(mix(v.x, v.y, at.x), mix(v.z, v.w, at.x), at.y); }
+
+// A band of the film. Its thick side ends in an edge of white, a line; past it the light splits into light blue, green and
+// pink, in dots half the size of a cell, as wide as there is light. phase, lit and steep are those of the
+// four cells around, its own first, and at is how far from the middle of that one it is, in cells.
+vec3 veil(vec4 phase, vec4 lit, vec4 steep, vec2 at, float px, float narrow){
+  float light = blend(lit, at);
+  if (light < 0.004) return uVoidColor;
+  vec3 air = airOf(light);
+  vec3 col = air;
+
+  // The dots are of the sky, four to a cell, and each is whole and of one color: all it is, is that of its middle.
+  const vec4 MIDDLE = vec4(0.5625, 0.1875, 0.1875, 0.0625);
+  float there = dot(phase, MIDDLE);
+  float shine = dot(lit, MIDDLE);
+  // How far one contour is from the next, in CSS px.
+  float apart = px / max(dot(steep, MIDDLE), 0.02);
+  float id = ceil(there);
+  float strong = shine * weight(id);
+  float s = (id - there) * apart / bandWidth(strong, apart, narrow);
+  if (s < 1.0) {
+    // Where the film is nearly flat the far colors go first: a trace of pink with no edge near it would be a scrap.
+    float r = (0.29 - 0.06 * s) * px * (0.62 + 0.38 * shine) * (1.0 - smoothstep(31.0, 56.0, apart * (0.7 + 0.45 * s)));
+    float dot1 = clamp((r - length(at - 0.25) * px) * uDpr + 0.5, 0.0, 1.0) * clamp(r * 1.5 - 0.5, 0.0, 1.0);
+    // The stars' tints, a little deeper: here they are edges, and lie side by side. Pink, the last and thinnest, less so.
+    vec3 tone = uStarTints[s < 0.36 ? 0 : s < 0.62 ? 1 : 2];
+    float deep = s < 0.62 ? 0.65 : 0.4;
+    col = mix(air, tone * (1.0 - deep + deep * tone), dot1 * (0.3 + 0.62 * strong) * min(shine * 8.0, 1.0));
   }
-  // What the lines leave in the air between them: hardly anything.
-  vec3 air = mix(uVoidColor, look.dots, 0.04 * light * light);
-  // look.bg is how far one line is from the next here, in CSS px.
-  float apart = look.bg.r;
-  if (TEXTURE < 1.5) {
-    // Filaments: each strand has its own light and shows only once there is gas enough for it, and a few are white.
-    float at = look.phase + dot(look.slope, f);
-    float id = floor(at + 0.5);
-    float on = 1.5 - abs(at - id) * apart;
-    if (on <= 0.0) return air;
-    // 19 of every 32, near the golden ratio: neighbours never look alike, and it comes round just as the count of lines does.
-    float own = fract(id * 0.59375);
-    on = clamp(on - 0.65 + 0.65 * own * own, 0.0, 1.0) * clamp((light - own * 0.7) * 3.3, 0.0, 1.0) * (0.5 + 0.5 * own);
-    // Four in 32 go white where the gas is dense, and three are pink wherever they are.
-    vec3 tone = own > 0.87 ? mix(look.dots, uStarColor, clamp(light * 2.0 - 0.7, 0.0, 0.9)) : own > 0.77 ? uStarTints[2] * 0.92 : look.dots;
-    return mix(air, tone, on);
-  }
-  // Veil: each contour is an edge of white that breaks into light blue, green and pink on the side the gas thins, in dots
-  // half the size of the halftone's.
-  vec2 dotAt = (step(0.0, f) - 0.5) * 0.5;
-  float at = look.phase + dot(look.slope, dotAt);
-  float id = ceil(at);
-  float strong = light * (fract(id * 0.25) < 0.1 ? 1.0 : 0.55);
-  // As wide as there is gas, but never into the next contour.
-  float s = (id - at) * max(apart / (9.0 + 18.0 * strong), 1.39);
-  if (s > 1.0) return air;
-  // Where the film is flat it has no edge to break at.
-  float r = (0.285 - 0.13 * s) * (0.6 + 0.4 * light) * min(1.9 - apart * 0.02, 1.0);
-  f -= dotAt;
-  if (r < 0.0 || dot(f, f) > r * r) return air;
-  // The stars' tints, a little deeper: here they are edges, and lie side by side.
-  vec3 tone = uStarTints[s < 0.14 ? 3 : s < 0.38 ? 0 : s < 0.62 ? 1 : 2];
-  return mix(air, s < 0.14 ? tone : tone * (0.35 + 0.65 * tone), 0.3 + 0.62 * strong);
+
+  apart = px / max(blend(steep, at), 0.02);
+  float seen = 1.0 - smoothstep(48.0, ${f(FLAT)}, apart);
+  float here = blend(phase, at);
+  float edge = floor(here + 0.5);
+  strong = light * weight(edge);
+  float into = (edge - here) * apart;
+  float line = 0.7 + 2.5 * strong * narrow;
+  float on = clamp((into + 0.3) * uDpr + 0.5, 0.0, 1.0) * clamp((line - into) * uDpr + 0.5, 0.0, 1.0);
+  return mix(col, mix(uStarTints[0], uStarTints[3], 0.35 + 0.65 * strong), on * seen * (0.22 + 0.78 * strong) * min(light * 6.0, 1.0));
 }
 `
 
-const screenMain = (source: "cells" | "field") => `${WOVEN}
+const screenMain = (source: "cells" | "film") => {
+  const read = (cell: string) => (source === "cells" ? `readFilm(${cell})` : `vec3(filmOf(${cell}, resCss), look.steep)`)
+  return `${VEIL}
 // Erratic pixel motes around the focused star: they scatter, then converge and settle by about 1.2 s.
 float focusParticles(vec2 css, vec2 c, float T, float px){
   float conv = smoothstep(0.1, 1.2, T);
@@ -565,38 +442,47 @@ void main(){
   float L = max(uLevels, 2.0);
   float dith = bayer4(cell);
 
-  CellLook look = ${source === "cells" ? "readCell(ivec2((TEXTURE > 1.5 && TEXTURE < 2.5 ? floor(cell / 2.0) * 2.0 : cell) - uCellFrom))" : "cellLook(cell, resCss)"};
-  vec3 col;
-  if (TEXTURE > 0.5 && (look.starKeep > 0.0 || (TEXTURE > 1.5 && TEXTURE < 2.5))) col = woven(look, css, cell, f, px);
-  else {
-    float size = sqrt(min(look.level / L, 1.0));
-    float radius = look.starKeep > 0.0 ? mix(uDotMin, uDotMax, size) : mix(0.2, TEXTURE > 0.5 ? 0.46 : 0.62, size);
-    vec3 bg = TEXTURE > 0.5 ? mix(uVoidColor, look.dots, 0.09) : look.bg;
-    col = mix(bg, look.dots, step(length(f), radius));
+  Cell look = ${source === "cells" ? "readCell(cell)" : "cellLook(cell, resCss)"};
+  vec3 col = airOf(look.light);
+  // Most of the sky is void or the dark between two bands, and is done with one read.
+  if (look.band && look.light > 0.0) {
+    // Between the middles of four cells: its own and the three on the side of it the pixel is.
+    vec2 at = abs(f);
+    vec2 to = step(0.0, f) * 2.0 - 1.0;
+    vec3 b = ${read("cell + vec2(to.x, 0.0)")}, c = ${read("cell + vec2(0.0, to.y)")}, d = ${read("cell + to")};
+    // The contour is counted from this cell's, so it never jumps where the count comes round.
+    vec3 off = vec3(b.x, c.x, d.x) - look.phase;
+    vec4 phase = look.phase + vec4(0.0, off - 32.0 * floor(off / 32.0 + 0.5));
+    vec4 lit = vec4(look.light, b.y, c.y, d.y);
+    vec4 steep = vec4(look.steep, b.z, c.z, d.z);
+    vec3 planet = planetAt();
+    float beyond = uPlanet.w > 0.5 ? length(css - planet.xy) - planet.z : 1e4;
+    if (beyond > PLANET_ROOM - px) {
+      col = veil(phase, lit, steep, at, px, narrowOf(resCss));
+    } else {
+      float ball = clamp(0.5 - beyond * uDpr, 0.0, 1.0);
+      float day = smoothstep(-0.5, 1.0, dot(css - planet.xy, vec2(-0.64, 0.77)) / planet.z);
+      vec3 body = veil(phase, lit, steep, at, px, 0.5) + uStarTints[0] * 0.07 * day;
+      // Its rim takes the light too.
+      body = mix(body, uStarTints[3], clamp(1.0 - abs(beyond + 0.8) * 0.8, 0.0, 1.0) * day * 0.85);
+      col = mix(uVoidColor, body, ball);
+      look.starKeep *= 1.0 - ball;
+    }
   }
 
   vec3 starAcc = vec3(0.0);
   float starA = 0.0;
-  for (int l = 0; l < 3; l++) {
+  // Most cells have no dust, and skip its three layers.
+  if (look.dust) for (int l = 0; l < 3; l++) {
     float fl = float(l);
-    float depth = 0.3 + fl * 0.4;
-    float gpx = px * (l == 2 ? 2.0 : 1.0);
-    vec2 sp = css + shift(depth) + vec2(0.0, floor(uTime * uStarDrift * depth));
-    vec2 id = floor(sp / gpx);
-    vec2 fr = fract(sp / gpx) - 0.5;
-    float prob = uStars * (l == 0 ? 0.009 : l == 1 ? 0.014 : TEXTURE > 0.5 ? 0.006 : 0.01);
-    float h = hash12(id + fl * 71.3);
-    if (h > 1.0 - prob) {
-      // Over a texture the dust comes in patches of 40 cells, some full and some all but empty: about half of it, and calm
-      // places between (the same stars as in loose-stars.ts).
-      if (TEXTURE > 0.5) {
-        float full = hash12(floor(id / (l == 2 ? 20.0 : 40.0)) + 191.0);
-        if (h <= 1.0 - prob * min(1.5 * full * full, 1.0)) continue;
-      }
+    vec2 sp = (css + dustShift(l)) / dustSide(l, px);
+    vec2 id = floor(sp);
+    vec2 fr = fract(sp) - 0.5;
+    if (dusty(id, l)) {
       float h2 = hash12(id * 1.7 + 3.1 + fl);
       float tw = 0.45 + 0.55 * (0.5 + 0.5 * sin(uTime * uTwinkle * (0.6 + h2 * 2.5) + h2 * 40.0));
-      // The few near ones left are steady lights.
-      if (TEXTURE > 0.5 && l == 2) tw = 0.5 + 0.5 * tw;
+      // The few near ones are steady lights.
+      if (l == 2) tw = 0.5 + 0.5 * tw;
       float rad = l == 2 ? 0.42 : 0.26 + h2 * 0.22;
       float m = step(length(fr), rad);
       // The far layer stays porcelain; nearer ones pick one of the four exact star tints.
@@ -744,26 +630,27 @@ void main(){
   col += (hash12(floor(css) + fract(uTime) * 91.0) - 0.5) * uGrain;
   frag = vec4(max(col, vec3(0.0)), 1.0);
 }`
-
-/** The whole sky in one pass, with the gas worked out again for every pixel: for a GPU that cannot do the two passes. */
-export function buildSkyFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS, texture = 0): string {
-  return `${declarations(slots, texture)}out vec4 frag;
-const bool CELLS = false;
-${CELL_STRUCT}${CELL_LOOK}${screenMain("field")}`
 }
 
-/** First pass: the gas and the planet, one texel per cell of the grid. */
-export function buildCellFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS, texture = 0): string {
-  return `${declarations(slots, texture)}out uvec4 frag;
+/** The whole sky in one pass, with the film worked out again for every pixel: for a GPU that cannot do the two passes. */
+export function buildSkyFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS): string {
+  return `${declarations(slots)}out vec4 frag;
+const bool CELLS = false;
+${CELL_STRUCT}${SHARED}${CELL_LOOK}${screenMain("film")}`
+}
+
+/** First pass: the film and the planet, one texel per cell of the grid. */
+export function buildCellFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS): string {
+  return `${declarations(slots)}out uvec2 frag;
 const bool CELLS = true;
-${CELL_STRUCT}${CELL_LOOK}${WRITE_CELL}
+${CELL_STRUCT}${SHARED}${CELL_LOOK}${WRITE_CELL}
 void main(){
   frag = writeCell(cellLook(floor(gl_FragCoord.xy) + uCellFrom, uRes / uDpr));
 }`
 }
 
-/** Second pass: every screen pixel, reading its cell from the first and drawing the stars, sparkles and orb over it. */
-export function buildScreenFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS, texture = 0): string {
-  return `${declarations(slots, texture)}out vec4 frag;
-${CELL_STRUCT}${READ_CELL}${screenMain("cells")}`
+/** Second pass: every screen pixel, reading its cells from the first and drawing the stars, sparkles and orb over it. */
+export function buildScreenFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS): string {
+  return `${declarations(slots)}out vec4 frag;
+${CELL_STRUCT}${SHARED}${READ_CELL}${screenMain("cells")}`
 }

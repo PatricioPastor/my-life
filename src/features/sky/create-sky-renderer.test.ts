@@ -3,7 +3,7 @@ import { createSkyRenderer, type SkyRenderer, type SkyRendererOptions } from "./
 import { fakeCanvas, fakeGl, type FakeGl } from "./fake-gl"
 import { resolveSkyParams } from "./sky-params"
 
-const FIELD_CALL = "= field("
+const FILM_CALL = ": film(cellC, resCss)"
 
 let observed: (() => void)[] = []
 class FakeResizeObserver {
@@ -105,28 +105,28 @@ describe("a shot through the sky", () => {
     expect(parts()).toBe(0)
   })
 
-  it("a star that is reached sends a small ring through the gas, and the light stays where it was", () => {
+  it("a star that is reached sends a small ring through the film, and the hand stays where it was", () => {
     const { renderer } = start()
     vi.advanceTimersByTime(100)
-    const lamp = fake.uniforms.uPointer
+    const hand = fake.uniforms.uPointer
     renderer!.ring({ x: 300, y: 200 })
     vi.advanceTimersByTime(17)
     expect(fake.uniforms.uRipple.slice(0, 2)).toEqual([300, 400])
     expect(fake.uniforms.uRipple[3]).toBeGreaterThan(0)
     expect(fake.uniforms.uRipple[3]).toBeLessThan(0.6)
-    expect(Math.abs(fake.uniforms.uPointer[0] - lamp[0])).toBeLessThan(20)
+    expect(fake.uniforms.uPointer).toEqual(hand)
   })
 })
 
 describe("the two passes", () => {
-  it("draws the gas once per cell off screen, then the screen, which never runs the field", () => {
+  it("draws the film once per cell off screen, then the screen, which never works it out", () => {
     start()
     vi.advanceTimersByTime(100)
     const [cells, screen] = fake.draws
-    expect(cells).toMatchObject({ offscreen: true, width: 201, height: 101 })
-    expect(cells.fragment).toContain(FIELD_CALL)
+    expect(cells).toMatchObject({ offscreen: true, width: 204, height: 104 })
+    expect(cells.fragment).toContain(FILM_CALL)
     expect(screen).toMatchObject({ offscreen: false, width: 1200, height: 600 })
-    expect(screen.fragment).not.toContain("field(")
+    expect(screen.fragment).not.toContain("vnoise(")
     expect(offScreen().length).toBe(onScreen().length)
   })
 
@@ -138,9 +138,9 @@ describe("the two passes", () => {
     size.height = 900
     observed.forEach((cb) => cb())
     expect(canvas.width).toBe(600)
-    expect(fake.textures.at(-1)).toEqual({ width: 101, height: 151 })
+    expect(fake.textures.at(-1)).toEqual({ width: 104, height: 154 })
     expect(onScreen().length).toBe(before + 1)
-    expect(offScreen().at(-1)).toMatchObject({ width: 101, height: 151 })
+    expect(offScreen().at(-1)).toMatchObject({ width: 104, height: 154 })
   })
 
   it("keeps the single pass when the off-screen target cannot be drawn", () => {
@@ -149,7 +149,7 @@ describe("the two passes", () => {
     vi.advanceTimersByTime(100)
     expect(fake.compiled).toHaveLength(1)
     expect(offScreen()).toHaveLength(0)
-    expect(onScreen()[0].fragment).toContain(FIELD_CALL)
+    expect(onScreen()[0].fragment).toContain(FILM_CALL)
     expect(fake.alive.framebuffer).toBe(0)
     expect(fake.alive.texture).toBe(0)
     expect(ready).toHaveBeenCalledTimes(1)
@@ -160,7 +160,7 @@ describe("the two passes", () => {
     fake.outcome.valid = (fragment) => !fragment.includes("uCells")
     const { ready, failed } = start()
     vi.advanceTimersByTime(200)
-    expect(onScreen()[0].fragment).toContain(FIELD_CALL)
+    expect(onScreen()[0].fragment).toContain(FILM_CALL)
     expect(offScreen()).toHaveLength(0)
     expect(ready).toHaveBeenCalledTimes(1)
     expect(failed).not.toHaveBeenCalled()
@@ -306,7 +306,7 @@ describe("adapting to a slow device", () => {
     expect(canvas.width).toBe(800)
     expect(canvas.height).toBe(400)
     // The canvas keeps its size on the page and the gas its cells.
-    expect(offScreen().every((d) => d.width === 201 && d.height === 101)).toBe(true)
+    expect(offScreen().every((d) => d.width === 204 && d.height === 104)).toBe(true)
     // Every frame drew exactly once: no cleared canvas was ever shown.
     const times = onScreen().map((d) => d.at)
     expect(new Set(times).size).toBe(times.length)
@@ -362,13 +362,13 @@ describe("the pan", () => {
     const { shift } = start({ getPan: () => pan })
     vi.advanceTimersByTime(100)
     expect(fake.uniforms.uPan).toEqual([0, 0])
-    expect(fake.uniforms.uCellFrom).toEqual([0, 0])
+    expect(fake.uniforms.uCellFrom).toEqual([-2, -2])
     const [frames, textures] = [onScreen().length, fake.textures.length]
     pan = { x: 100.4, y: -51.3 }
     vi.advanceTimersByTime(16)
     // y up in the shader, y down for the labels, which get the very same step.
     expect(fake.uniforms.uPan).toEqual([100, 51])
-    expect(fake.uniforms.uCellFrom).toEqual([-17, -9])
+    expect(fake.uniforms.uCellFrom).toEqual([-18, -10])
     expect(shift.mock.lastCall![2]).toEqual({ x: 100, y: -51 })
     expect(onScreen()).toHaveLength(frames + 1)
     expect(offScreen()).toHaveLength(frames + 1)
@@ -417,7 +417,7 @@ describe("the pan", () => {
     expect(sparks()).toBe(before + 1)
   })
 
-  it("does not lean the sky under a finger, which would slide the stars away from it; the light still follows", () => {
+  it("does not lean the sky under a finger, which would slide the stars away from it; the film still follows it", () => {
     const { stage, canvas } = start({ getPan: () => ({ x: 0, y: 0 }) })
     placed(canvas)
     vi.advanceTimersByTime(500)
@@ -431,16 +431,18 @@ describe("the pan", () => {
     expect(fake.uniforms.uLook![0]).toBeGreaterThan(0.8)
   })
 
-  it("aims the light at a place of the sky, and keeps it there as the sky moves", () => {
+  it("aims the light at a place of the sky, and keeps it there as the sky moves: the star there stays lit, the film untouched", () => {
     let pan = { x: 0, y: 0 }
-    const { renderer } = start({ getPan: () => pan })
+    const { renderer } = start({ getPan: () => pan, getAnchors: () => [{ x: 0.5, y: 0.5, tint: 0 }] })
     vi.advanceTimersByTime(50)
+    const lit = () => fake.uniforms.uSparkB![2]!
     renderer!.aim(0.5, 0.5)
     vi.advanceTimersByTime(1500)
-    expect(fake.uniforms.uPointer![0]).toBeCloseTo(600, 0)
+    expect(lit()).toBeGreaterThan(0.8)
     pan = { x: -200, y: 0 }
     vi.advanceTimersByTime(1500)
-    expect(fake.uniforms.uPointer![0]).toBeCloseTo(600, 0)
+    expect(lit()).toBeGreaterThan(0.8)
+    expect(fake.uniforms.uStir).toEqual([0, 0, 0])
   })
 
   it("under reduced motion draws one frame for however many moves came before it, and none by itself", () => {
@@ -469,10 +471,9 @@ describe("the pan", () => {
   })
 })
 
-describe("the hand on a textured sky", () => {
-  const stirred = (texture: number, over: Partial<SkyRendererOptions> = {}) => {
-    const params = resolveSkyParams({ texture })
-    const sky = start({ getParams: () => params, ...over })
+describe("the hand on the film", () => {
+  const stirred = (over: Partial<SkyRendererOptions> = {}) => {
+    const sky = start(over)
     sky.canvas.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 600)
     vi.advanceTimersByTime(100)
     for (let i = 0; i <= 20; i++) {
@@ -482,32 +483,43 @@ describe("the hand on a textured sky", () => {
     return sky
   }
 
-  it("stirs the gas while it moves and lets it be a second after it stops", () => {
-    stirred(1)
+  it("stirs it while it moves, dragging it its way, and lets it be a second after it stops", () => {
+    stirred()
+    expect(fake.uniforms.uStir[0]).toBeGreaterThan(20)
     expect(fake.uniforms.uStir[2]).toBeGreaterThan(0.5)
     vi.advanceTimersByTime(1300)
     expect(fake.uniforms.uStir[2]).toBeLessThan(0.05)
+    expect(Math.abs(fake.uniforms.uStir[0])).toBeLessThan(3)
+    // The ring it left is where it stopped, 500 px across and 300 up.
+    expect(fake.uniforms.uRing[0]).toBeGreaterThan(400)
+    expect(fake.uniforms.uRing[0]).toBeLessThanOrEqual(500)
+    expect(fake.uniforms.uRing[1]).toBeCloseTo(300)
   })
 
-  it("tells the published sky nothing", () => {
-    stirred(0)
-    expect(fake.uniforms.uStir).toBeUndefined()
+  it("is a place of the sky: moved with the sky under it, it does not stir", () => {
+    let pan = { x: 0, y: 0 }
+    const { stage, canvas } = start({ getPan: () => pan })
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 600)
+    vi.advanceTimersByTime(100)
+    for (let i = 0; i <= 20; i++) {
+      pan = { x: i * 15, y: 0 }
+      stage.dispatchEvent(new MouseEvent("pointermove", { clientX: 200 + i * 15, clientY: 300, bubbles: true }))
+      vi.advanceTimersByTime(16)
+    }
+    expect(fake.uniforms.uStir[2]).toBeLessThan(0.1)
   })
 
   it("is still under reduced motion", () => {
     reduced = true
-    const { renderer } = stirred(3)
+    const { renderer } = stirred()
     renderer?.moved()
     vi.advanceTimersByTime(50)
-    expect(fake.uniforms.uStir?.slice(0, 3) ?? [0, 0, 0]).toEqual([0, 0, 0])
+    expect(fake.uniforms.uStir).toEqual([0, 0, 0])
   })
 
-  it("starts its cells on an even one wherever the sky is moved to, so their pairs never change", () => {
-    let x = 0
-    stirred(1, { getPan: () => ({ x, y: 0 }) })
-    for (x of [0, 5, 6, 7, 13, -20]) {
-      vi.advanceTimersByTime(40)
-      expect(Math.abs(fake.uniforms.uCellFrom[0] % 2)).toBe(0)
-    }
+  it("gives the shader from how much gas the film is lit, and at how much it is all lit", () => {
+    start()
+    vi.advanceTimersByTime(100)
+    expect(fake.uniforms.uGas[1]).toBeGreaterThan(fake.uniforms.uGas[0])
   })
 })
