@@ -116,7 +116,7 @@ function Failed({ children, onRetry }: { children: string; onRetry?: () => void 
  * fixed gap the summary. They read as one line of type: the summary sits on the logo's baseline (an image's is its
  * foot, a wordmark's own where it has no descender), and the pair is centred in the row. The logo sits in the list's
  * first column and the summary in its second, so every row's summary starts at the same x. A phone stacks the logo over
- * the summary, both on the axis. The button ends where its row's content does, so the cursor's frame and the focus ring
+ * the summary, both on the axis, with the same air between any two whatever they hold. The button ends where its row's content does, so the cursor's frame and the focus ring
  * hug it; on a phone it spans the column, for a wide target. It is named by what it is: the title and the summary. The
  * meta is left to the case study.
  */
@@ -131,7 +131,7 @@ function EntryRow({ entry, id, onOpen }: { entry: FacetEntry; id: string; onOpen
       data-cursor-label="Abrir"
       data-ship-entry={entry.slug}
       data-ship-name={entry.title}
-      className={cn("row press relative flex min-h-[72px] items-center text-left max-md:w-full [@media(max-height:520px)]:min-h-[56px]", COLUMNS)}
+      className={cn("row press relative flex min-h-[72px] items-center text-left max-md:min-h-14 max-md:w-full max-md:py-3.5 [@media(max-height:520px)]:min-h-[56px]", COLUMNS)}
     >
       {/* The hover and focus mark hangs in the margin, so the row's own edge stays on the axis. */}
       <span className="mark absolute top-1/2 -left-4 size-2 -translate-y-1/2 bg-signal" />

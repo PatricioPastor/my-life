@@ -1,4 +1,6 @@
+import { RIVERS_APART } from "./far"
 import type { SkyParams } from "./sky-params"
+import type { Offset } from "./world"
 
 const fract = (v: number) => v - Math.floor(v)
 const smoothstep = (from: number, to: number, v: number) => {
@@ -50,9 +52,10 @@ const MOST = 0.42
 /**
  * How dense the gas has to be, at this moment and on this screen, for half of its light to come from there or denser: the
  * film goes white around it. The sky drifts from banks of cloud to a thin veil, and with one fixed density a veil would
- * never be white. A few hundred samples of the resting view; it changes as slowly as the gas, so a second apart is plenty.
+ * never be white. A few hundred samples of the view, which starts
+ * at `from` (CSS px, y up); it changes as slowly as the gas, so a second apart is plenty.
  */
-export function gasBody(time: number, width: number, height: number, p: SkyParams): number {
+export function gasBody(time: number, width: number, height: number, p: SkyParams, from: Offset = { x: 0, y: 0 }): number {
   const side = Math.min(width, height)
   const t = time * p.drift
   const [alongX, alongY] = [Math.cos(p.bandAngle), Math.sin(p.bandAngle)]
@@ -60,14 +63,15 @@ export function gasBody(time: number, width: number, height: number, p: SkyParam
   let total = 0
   for (let j = 0; j < ROWS; j++)
     for (let i = 0; i < COLS; i++) {
-      const u = (((i + 0.5) / COLS - 0.5) * width) / side
-      const v = (((j + 0.5) / ROWS - 0.5) * height) / side
+      const u = (((i + 0.5) / COLS - 0.5) * width + from.x) / side
+      const v = (((j + 0.5) / ROWS - 0.5) * height + from.y) / side
       const [x, y] = [u * p.scale, v * p.scale]
       const qx = fbm(x, y + t * 0.7)
       const qy = fbm(x + 5.2 - t * 0.5, y + 1.3 - t * 0.5)
       const n = fbm(x + p.warp * qx + t * 0.4, y + p.warp * qy - t * 0.25)
       const along = u * alongX + v * alongY
-      const across = v * alongX - u * alongY - p.bandOffset - 0.22 * Math.sin(along * 2.3 + t * 3) - (qx - 0.5) * 0.35
+      const wide = v * alongX - u * alongY - p.bandOffset - 0.22 * Math.sin(along * 2.3 + t * 3) - (qx - 0.5) * 0.35
+      const across = wide - RIVERS_APART * Math.floor(wide / RIVERS_APART + 0.5)
       const river = Math.exp((-across * across) / (p.bandWidth * p.bandWidth))
       const d = smoothstep(p.threshold, p.threshold + p.softness, n + river * p.band * 0.5 + (p.density - 0.5) * 0.5)
       // A dot's light goes with its area, and the thinnest gas has a dot only now and then.

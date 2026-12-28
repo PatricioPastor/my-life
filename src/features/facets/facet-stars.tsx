@@ -2,6 +2,7 @@
 
 import { Fragment, useImperativeHandle, useRef, useSyncExternalStore, type Ref, type RefObject } from "react"
 import type { HalftoneSkyHandle, Offset, Size } from "@/features/sky"
+import { foldedOffset, offsetOfPlace } from "@/features/sky/world"
 import { focusedByKeyboard } from "@/shared/lib/focus-visible"
 import { starInk, type Facet } from "./content"
 import { estimateLabelWidth, labelSide } from "./label-side"
@@ -52,6 +53,7 @@ export function FacetStars({ facets, hovered, sky, onHover, onOpen, layerRef, on
   const width = useSyncExternalStore(subscribeResize, viewportWidth, () => SERVER_WIDTH)
   const layer = useRef<HTMLDivElement>(null)
   const labels = useRef(new Map<string, HTMLSpanElement>())
+  const hung = useRef(new Map<string, HTMLElement>())
   // The names the pan pushed to the other side of their star.
   const turned = useRef(new Set<string>())
   const atRest = useRef(true)
@@ -60,19 +62,25 @@ export function FacetStars({ facets, hovered, sky, onHover, onOpen, layerRef, on
     layerRef,
     () => ({
       place: (parallax, pan, size) => {
-        const shift = { x: parallax.x + (pan?.x ?? 0), y: parallax.y + (pan?.y ?? 0) }
-        if (layer.current) layer.current.style.transform = `translate(${shift.x}px, ${shift.y}px)`
+        // The whole rounds the sky has made of its world are left out: the layer is never far, however far the view went.
+        const near = pan && size ? foldedOffset(pan, size) : { x: 0, y: 0 }
+        if (layer.current) layer.current.style.transform = `translate(${parallax.x + near.x}px, ${parallax.y + near.y}px)`
         if (!pan || !size) return
-        const moved = pan.x !== 0 || pan.y !== 0
+        const moved = near.x !== 0 || near.y !== 0
         // At rest every name is as its class has it, so once they are back there is nothing to work out.
         if (!moved && atRest.current) return
         atRest.current = !moved
         for (const f of facets) {
-          const label = labels.current.get(f.id)
-          if (!label) continue
+          const [label, star] = [labels.current.get(f.id), hung.current.get(f.id)]
+          if (!label || !star) continue
+          // Each one hangs where its copy nearest to the view is: it changes far out of the screen.
+          const at = offsetOfPlace(f, near, size)
+          const round = at.x === near.x && at.y === near.y ? "" : `${at.x - near.x}px ${at.y - near.y}px`
+          if (star.style.translate !== round) star.style.translate = round
+          const shift = { x: parallax.x + at.x, y: parallax.y + at.y }
           const [restX, labelWidth, was] = [f.x * size.width, estimateLabelWidth(f.name), turned.current.has(f.id)]
           const home = labelSide(restX, labelWidth, size.width)
-          const turns = labelTurned({ restX, panX: pan.x, labelWidth, width: size.width, turned: was })
+          const turns = labelTurned({ restX, panX: at.x, labelWidth, width: size.width, turned: was })
           const side = turns ? otherSide(home) : home
           if (turns !== was) {
             if (turns) turned.current.add(f.id)
@@ -110,6 +118,10 @@ export function FacetStars({ facets, hovered, sky, onHover, onOpen, layerRef, on
           return (
             <Fragment key={f.id}>
               <button
+                ref={(el) => {
+                  if (el) hung.current.set(f.id, el)
+                  else hung.current.delete(f.id)
+                }}
                 type="button"
                 className={`press pointer-events-auto ${HIT}`}
                 aria-describedby={descId}

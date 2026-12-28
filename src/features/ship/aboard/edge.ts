@@ -34,13 +34,33 @@ export function askedPull(axis: "x" | "y", ship: Point, { move, target }: Ask, f
   return push * pull > 0 ? pull * Math.min(Math.abs(push) / FULL_PUSH, 1) : 0
 }
 
-/** The pan of a sky that follows the ship: near an edge it shows what is past it, up to the end of the sky. */
-export function edgePan(ship: Point, ask: Ask, pan: Point, reach: Point, { width, height }: Space, dt: number): Point {
-  const axis = (value: number, pull: number, limit: number) => {
-    if (pull === 0) return value
-    return Math.min(Math.max(value - pull * PAN_SPEED * dt, -limit), limit)
+/** How far (px) the picture goes for a ship led to a place near an edge: it holds there and the sky passes under it. Null: it holds still. */
+export function edgePan(ship: Point, target: Point | null, { width, height }: Space, dt: number): Point | null {
+  if (!target) return null
+  const ask = { move: null, target }
+  const [x, y] = [askedPull("x", ship, ask, 0, width), askedPull("y", ship, ask, 0, height)]
+  return x === 0 && y === 0 ? null : { x: -x * PAN_SPEED * dt + 0, y: -y * PAN_SPEED * dt + 0 }
+}
+
+/** The room a flown ship has in front of it, as a share of the side: where the view starts to go along, and what it keeps. */
+const STARTS = 0.44
+const KEEPS = 0.32
+/** Nearer than that (it was taken there), the view gains on it this fast, per second, once it flies this many px a second. */
+const GAINS_PER_S = 1.6
+const FLYING = 160
+
+/**
+ * How far (px) the picture goes with a ship flown by hand, which goes along with it: the view follows its flight, so there
+ * is always room to see what it is heading for. A ship that is still, wherever it is, moves nothing. Null: it holds still.
+ */
+export function viewAhead({ x, y, vx, vy }: Point & { vx: number; vy: number }, { width, height }: Space, dt: number): Point | null {
+  const axis = (at: number, v: number, side: number) => {
+    if (v === 0) return 0
+    const ahead = v > 0 ? side - at : at
+    const share = Math.min(Math.max((STARTS * side - ahead) / ((STARTS - KEEPS) * side), 0), 1)
+    const short = Math.max(KEEPS * side - ahead, 0) * Math.min(Math.abs(v) / FLYING, 1)
+    return -(v * share + Math.sign(v) * short * GAINS_PER_S) * dt + 0
   }
-  const x = axis(pan.x, askedPull("x", ship, ask, 0, width), reach.x)
-  const y = axis(pan.y, askedPull("y", ship, ask, 0, height), reach.y)
-  return x === pan.x && y === pan.y ? pan : { x, y }
+  const [dx, dy] = [axis(x, vx, width), axis(y, vy, height)]
+  return dx === 0 && dy === 0 ? null : { x: dx, y: dy }
 }

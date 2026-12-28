@@ -1,3 +1,4 @@
+import { DUST_ROUND } from "./far"
 import type { Offset } from "./world"
 
 /**
@@ -22,6 +23,8 @@ const LAYERS = [
 ] as const
 
 const f = Math.fround
+/** Its cell, as the shader counts it wherever its origin is (`dustCell`). */
+const cellOf = (at: number) => at - DUST_ROUND * Math.floor(at / DUST_ROUND + 0.5)
 const fract = (v: number) => f(v - Math.floor(v))
 /** `hash12` of the shader, in the same 32 bits. */
 function hash12(x: number, y: number): number {
@@ -54,7 +57,7 @@ export function looseStarsBeside(from: Offset, to: Offset, reach: number, { pixe
         const along = Math.min(Math.max(((x - from.x) * dx + (y - from.y) * dy) / length2, 0), 1)
         const [ax, ay] = [x - from.x - dx * along, y - from.y - dy * along]
         if (ax * ax + ay * ay > reach * reach) continue
-        if (hash12(f(col + f(layer * f(71.3))), f(row + f(layer * f(71.3)))) > 1 - stars * share) found.push({ x, y })
+        if (hash12(f(cellOf(col) + f(layer * f(71.3))), f(cellOf(row) + f(layer * f(71.3)))) > 1 - stars * share) found.push({ x, y })
       }
     }
   })

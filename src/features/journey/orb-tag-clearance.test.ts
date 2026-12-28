@@ -10,7 +10,7 @@ import { ORB_SEED } from "@/features/orb/orb"
 import { orbReach, orbTagLayout, tagCopies, type OrbTagLayout } from "@/features/orb/orb-tag"
 import { resolveSkyParams } from "@/features/sky"
 import { driftPos } from "@/features/sky/drift"
-import { skyReach } from "@/features/sky/world"
+import { offsetOf, offsetOfPlace, worldSize } from "@/features/sky/world"
 import { cornerBoxes, skyKeepOut, tagKeepOut } from "./sky-keep-out"
 import { starCopy } from "./star-copy"
 
@@ -127,8 +127,9 @@ describe.each([[360, 640], [390, 844], [1024, 768], [1440, 900]] as const)("the 
   const size = { width, height }
   const star = starCopy({ status: "anonymous" })
   const copies = tagCopies(star.label, star.short, width)
-  const reach = skyReach(width, height)
-  const pans = [-1, -0.6, -0.25, 0, 0.25, 0.6, 1].flatMap((x) => [-1, -0.5, 0, 0.5, 1].map((y) => ({ x: x * reach.x, y: y * reach.y })))
+  const world = worldSize(size)
+  // Near the resting view, all round the world and across its seams.
+  const pans = [-3.3, -0.5, -0.3, -0.12, 0, 0.12, 0.3, 0.5].flatMap((x) => [-0.5, -0.2, -0.1, 0, 0.1, 0.2, 2.5].map((y) => ({ x: x * world.x, y: y * world.y })))
   const corners = cornerBoxes(width, height)
 
   it("never shows in a calm corner, and never shows less than whole where it rests", () => {
@@ -138,7 +139,8 @@ describe.each([[360, 640], [390, 844], [1024, 768], [1440, 900]] as const)("the 
       const lens = out - 5
       expect(orbClear({ x, y }, lens, clearance, corners)).toBe(1)
       for (const pan of pans) {
-        const at = { x: x + pan.x, y: y + pan.y }
+        const own = offsetOf({ x, y }, pan, size)
+        const at = { x: x + own.x, y: y + own.y }
         if (orbClear(at, lens, clearance, corners) === 0) continue
         const near = corners.some((c) => Math.hypot(Math.max(c.left - at.x, 0, at.x - c.right), Math.max(c.top - at.y, 0, at.y - c.bottom)) < lens - 1e-6)
         if (near) throw new Error(`in a corner at ${at.x.toFixed(0)},${at.y.toFixed(0)}`)
@@ -149,16 +151,16 @@ describe.each([[360, 640], [390, 844], [1024, 768], [1440, 900]] as const)("the 
   it("keeps its label off the names where they are drawn, out of the corners and off the edge, and lets it go with the star", () => {
     const turned = (pan: Shift) => (id: string) => {
       const f = FACETS.find((o) => o.id === id)!
-      return labelTurned({ restX: f.x * width, panX: pan.x, labelWidth: estimateLabelWidth(f.name), width, turned: false })
+      return labelTurned({ restX: f.x * width, panX: offsetOfPlace(f, pan, size).x, labelWidth: estimateLabelWidth(f.name), width, turned: false })
     }
     wander(width, height, ({ x, y, reach: out, t }) => {
       if (Math.round(t * 10) % 11) return
       const lean = idleShift(t)
       for (const pan of pans) {
-        const shift = { x: pan.x + lean.x, y: pan.y + lean.y }
-        const at = { x: x + pan.x, y: y + pan.y }
+        const own = offsetOf({ x, y }, pan, size)
+        const at = { x: x + own.x, y: y + own.y }
         const isTurned = turned(pan)
-        const tag = orbTagLayout({ ...at, reach: out, width, height, copies, keepOut: tagKeepOut(width, height, shift, planet, pan, isTurned) })
+        const tag = orbTagLayout({ ...at, reach: out, width, height, copies, keepOut: tagKeepOut(width, height, lean, planet, pan, isTurned) })
         if (!tag) continue
         const box = { left: at.x + tag.left, top: at.y + tag.top, right: at.x + tag.left + tag.width, bottom: at.y + tag.top + tag.height }
         const where = `${at.x.toFixed(0)},${at.y.toFixed(0)}`
@@ -168,7 +170,8 @@ describe.each([[360, 640], [390, 844], [1024, 768], [1440, 900]] as const)("the 
         for (const f of FACETS) {
           const home = labelSide(f.x * width, estimateLabelWidth(f.name), width)
           const side = isTurned(f.id) ? (home === "left" ? "right" : "left") : home
-          if (overlap(box, labelBox(f, side, shift, size))) throw new Error(`on ${f.id} at ${where}`)
+          const star = offsetOfPlace(f, pan, size)
+          if (overlap(box, labelBox(f, side, { x: star.x + lean.x, y: star.y + lean.y }, size))) throw new Error(`on ${f.id} at ${where}`)
         }
       }
     })

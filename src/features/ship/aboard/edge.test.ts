@@ -1,58 +1,85 @@
 import { describe, expect, it } from "vitest"
-import { skyReach } from "@/features/sky/world"
-import { edgePan, edgePull } from "./edge"
+import { edgePan, edgePull, viewAhead } from "./edge"
 
 const VIEWS = [{ width: 360, height: 640 }, { width: 390, height: 844 }, { width: 1024, height: 768 }, { width: 1440, height: 900 }]
+const DT = 1 / 60
 
-describe.each(VIEWS)("the sky following the ship at $width x $height", (size) => {
-  const reach = skyReach(size.width, size.height)
-  const hold = (ship: { x: number; y: number }, seconds: number, from = { x: 0, y: 0 }) => {
-    let pan = from
-    for (let t = 0; t < seconds; t += 1 / 60) pan = edgePan(ship, { move: null, target: ship }, pan, reach, size, 1 / 60)
-    return pan
-  }
+describe.each(VIEWS)("the sky under a ship that is led, at $width x $height", (size) => {
+  const middle = { x: size.width / 2, y: size.height / 2 }
 
-  it("holds still while the ship is in the middle", () => {
-    const pan = { x: 12, y: -7 }
-    const middle = { x: size.width / 2, y: size.height / 2 }
-    expect(edgePan(middle, { move: { x: 1, y: 0 }, target: null }, pan, reach, size, 1 / 60)).toBe(pan)
+  it("holds still while the ship is in the middle, only happens to be at an edge, or is leaving it", () => {
+    expect(edgePan(middle, middle, size, DT)).toBeNull()
+    expect(edgePan({ x: 30, y: middle.y }, null, size, DT)).toBeNull()
+    expect(edgePan({ x: 30, y: middle.y }, middle, size, DT)).toBeNull()
   })
 
-  it("does not slide away under a ship that only happens to be at an edge, or is leaving it", () => {
-    const pan = { x: 0, y: 0 }
-    const ship = { x: 40, y: size.height - 40 }
-    for (const ask of [
-      { move: null, target: null },
-      { move: { x: 1, y: 0 }, target: null },
-      { move: { x: 0, y: -1 }, target: null },
-      { move: null, target: { x: size.width / 2, y: size.height / 2 } },
-    ]) expect(edgePan(ship, ask, pan, reach, size, 1 / 60)).toBe(pan)
-    expect(edgePan(ship, { move: { x: -1, y: 0 }, target: null }, pan, reach, size, 1 / 60)).toMatchObject({ y: 0 })
-    expect(edgePan(ship, { move: { x: -1, y: 0 }, target: null }, pan, reach, size, 1 / 60).x).toBeGreaterThan(0)
-  })
-
-  it("goes slower the less the ship is sent that way", () => {
-    const step = (x: number) => edgePan({ x: 30, y: size.height / 2 }, { move: { x, y: 0.5 }, target: null }, { x: 0, y: 0 }, reach, size, 1 / 60).x
-    expect(step(-0.1)).toBeGreaterThan(0)
-    expect(step(-0.1)).toBeLessThan(step(-0.4))
-    expect(step(-0.8)).toBe(step(-1))
-  })
-
-  it("shows what is past each edge, and stops at the end of the sky", () => {
-    expect(hold({ x: 30, y: size.height / 2 }, 6)).toEqual({ x: reach.x, y: 0 })
-    expect(hold({ x: size.width - 30, y: size.height / 2 }, 6)).toEqual({ x: -reach.x, y: 0 })
-    expect(hold({ x: size.width / 2, y: 30 }, 6)).toEqual({ x: 0, y: reach.y })
-    expect(hold({ x: size.width / 2, y: size.height - 30 }, 6)).toEqual({ x: 0, y: -reach.y })
+  it("shows what is past each edge for as long as it is held there: there is no end", () => {
+    for (const [ship, sx, sy] of [
+      [{ x: 30, y: middle.y }, 1, 0], [{ x: size.width - 30, y: middle.y }, -1, 0], [{ x: middle.x, y: 30 }, 0, 1], [{ x: middle.x, y: size.height - 30 }, 0, -1],
+    ] as const) {
+      const by = edgePan(ship, ship, size, DT)!
+      expect([Math.sign(by.x), Math.sign(by.y)]).toEqual([sx, sy])
+    }
   })
 
   it("moves by small steps: never a jump, faster the nearer the edge", () => {
-    const step = (x: number) => edgePan({ x, y: size.height / 2 }, { move: { x: -1, y: 0 }, target: null }, { x: 0, y: 0 }, reach, size, 1 / 60).x
+    const step = (x: number) => edgePan({ x, y: middle.y }, { x, y: middle.y }, size, DT)!.x
     expect(step(30)).toBeGreaterThan(step(60))
     expect(step(0)).toBeLessThan(10)
   })
 })
 
-it("pulls a page the same way: up at its top, down at its foot, not at all between", () => {
+describe.each(VIEWS)("the view going along with a ship that is flown, at $width x $height", (size) => {
+  /** Flies straight at a speed, as the ship does: carried by the view, so its place in the world is its own. */
+  function fly(vx: number, vy: number, seconds: number, from = { x: size.width / 2, y: size.height / 2 }) {
+    const ship = { ...from, vx, vy }
+    const pan = { x: 0, y: 0 }
+    const steps: number[] = []
+    for (let t = 0; t < seconds; t += DT) {
+      ship.x += vx * DT
+      ship.y += vy * DT
+      const by = viewAhead(ship, size, DT)
+      if (by) {
+        ship.x += by.x
+        ship.y += by.y
+        pan.x += by.x
+        pan.y += by.y
+      }
+      steps.push(Math.hypot(by?.x ?? 0, by?.y ?? 0))
+    }
+    return { ship, pan, steps }
+  }
+
+  it.each([[400, 0], [-400, 0], [0, 400], [0, -400], [300, -300], [-450, 200]])("always keeps room ahead of it, however long it flies at %i, %i", (vx, vy) => {
+    const { ship, pan } = fly(vx, vy, 30)
+    for (const [at, v, side] of [[ship.x, vx, size.width], [ship.y, vy, size.height]] as const) {
+      if (v !== 0) expect(v > 0 ? side - at : at).toBeGreaterThan(side * 0.31)
+    }
+    // It went where it flew: what is not on the screen is in the sky.
+    expect(ship.x - pan.x - size.width / 2).toBeCloseTo(vx * 30, -2)
+    expect(ship.y - pan.y - size.height / 2).toBeCloseTo(vy * 30, -2)
+  })
+
+  it("starts and goes on without a jerk", () => {
+    const { steps } = fly(400, 0, 6)
+    for (let i = 1; i < steps.length; i++) expect(Math.abs(steps[i]! - steps[i - 1]!)).toBeLessThan(1.6)
+    expect(Math.max(...steps)).toBeLessThan(400 * DT * 1.05)
+  })
+
+  it("holds still while it flies about the middle, and under a ship that rests anywhere", () => {
+    expect(viewAhead({ x: size.width / 2, y: size.height / 2, vx: 300, vy: -300 }, size, DT)).toBeNull()
+    expect(viewAhead({ x: 20, y: 20, vx: 0, vy: 0 }, size, DT)).toBeNull()
+    expect(viewAhead({ x: 20, y: 20, vx: 200, vy: 200 }, size, DT)).toBeNull()
+  })
+
+  it("brings back the room there was not where it was taken, little by little", () => {
+    const { ship, steps } = fly(300, 0, 5, { x: size.width - 40, y: size.height / 2 })
+    expect(size.width - ship.x).toBeGreaterThan(size.width * 0.31)
+    expect(Math.max(...steps)).toBeLessThan(22)
+  })
+})
+
+it("pulls a page: up at its top, down at its foot, not at all between", () => {
   expect(edgePull(20, 100, 900)).toBe(-1)
   expect(edgePull(110, 100, 900)).toBeLessThan(0)
   expect(edgePull(500, 100, 900)).toBe(0)

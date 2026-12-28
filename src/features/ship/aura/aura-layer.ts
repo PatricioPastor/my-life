@@ -57,9 +57,10 @@ export function createAuraLayer(host: HTMLElement, newCanvas: () => HTMLCanvasEl
         sheetOf = wanted
         if (sheet) sheet.canvas.width = 0
         const tones = auraTones(id, paint)
-        // The orbit crosses the hull, which it has to hide; the others are thin and all around, over whatever is there.
+        // The orbit crosses the hull, which it has to hide; the prism is thin lines, over whatever is there. The halo is
+        // light and nothing else: with a ground it would be a dark fringe over the gas.
         sheet = createGlyphSheet(
-          host.ownerDocument, { glyphs: GLYPHS, tones, cellW, cellH, fontPx, ground: PALETTE.void, soft: id !== "orbita" }, dpr,
+          host.ownerDocument, { glyphs: GLYPHS, tones, cellW, cellH, fontPx, ground: id === "halo" ? undefined : PALETTE.void, soft: id !== "orbita" }, dpr,
         )
         for (const glyph of auraGlyphs(id)) for (let tone = 0; tone < tones.length; tone++) sheet?.ready(glyph, tone)
       }

@@ -568,6 +568,58 @@ describe("in a sky that was panned", () => {
     }
   })
 
+  describe("in a world that comes round", () => {
+    const world = { x: 3744, y: 1980 }
+    const middle = { x: 720, y: 450 }
+    /** Where a frame is on the screen: its copy nearest to the view. */
+    const seen = (frame: OrbFrame, by: Point) => ({
+      x: frame.x + by.x + world.x * Math.round((middle.x - frame.x - by.x) / world.x),
+      y: frame.y + by.y + world.y * Math.round((middle.y - frame.y - by.y) / world.y),
+    })
+    const pointer = { x: 700, y: 450 }
+
+    it.each([[1900, 0], [-1700, 900], [3744 * 6 + 300, -1980 * 9], [-1872, 990]])(
+      "comes to the cursor the shortest way from wherever it is, and goes back to its path, with the sky at %i, %i", (x, y) => {
+        const at = { offset: { x, y }, world, keepOut: [] }
+        const motion = make()
+        run(motion, 1, { view: at })
+        motion.summon()
+        let last = seen(motion.step(DT, { ...FREE, view: at, pointer }), at.offset)
+        const start = last
+        let flown = 0
+        for (let i = 0; i < 8 / DT; i++) {
+          const now = seen(motion.step(DT, { ...FREE, view: at, pointer }), at.offset)
+          const step = Math.hypot(now.x - last.x, now.y - last.y)
+          const out = (p: Point) => p.x < -200 || p.x > 1640 || p.y < -200 || p.y > 1100
+          if (step > 120 && !(out(now) && out(last))) throw new Error(`jumped ${step.toFixed(0)} px`)
+          if (i < 2 / DT) flown += Math.min(step, 120)
+          last = now
+          if (i === Math.round(2 / DT)) expect(Math.hypot(now.x - pointer.x, now.y - pointer.y)).toBeLessThan(200)
+        }
+        expect(flown).toBeLessThan(Math.hypot(start.x - pointer.x, start.y - pointer.y) + 400)
+        run(motion, 8, { view: at })
+        const home = make()
+        home.setViewport(1440, 900, keepOut)
+        const frame = motion.step(DT, { ...FREE, view: at })
+        // Back in the resting view, whole: never a round away from its path.
+        expect(frame.x).toBeGreaterThan(0)
+        expect(frame.x).toBeLessThan(1440)
+        expect(frame.y).toBeGreaterThan(0)
+        expect(frame.y).toBeLessThan(900)
+      },
+    )
+
+    it("comes from the other side when the sky goes half round while it flies, and still arrives", () => {
+      const motion = make()
+      run(motion, 1)
+      motion.summon()
+      let by = { x: 1500, y: 0 }
+      for (let i = 0; i < 1.2 / DT; i++) motion.step(DT, { ...FREE, pointer, view: { offset: (by = { x: by.x + 20, y: 0 }), world, keepOut: [] } })
+      const frame = run(motion, 2.5, { pointer, view: { offset: by, world, keepOut: [] } })
+      expect(Math.hypot(seen(frame, by).x - pointer.x, seen(frame, by).y - pointer.y)).toBeLessThan(200)
+    })
+  })
+
   it("opens its window only as far as the room on the screen allows", () => {
     const motion = make()
     const frame = run(motion, 2, { ...HELD })

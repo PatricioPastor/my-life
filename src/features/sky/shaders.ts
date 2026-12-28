@@ -1,3 +1,4 @@
+import { DUST_ROUND, FAR_VECTORS, NOISE_ROUND, RIVERS_APART } from "./far"
 import type { SkyParams } from "./sky-params"
 
 export type SkyUniformKind = "f" | "c" | "k"
@@ -83,6 +84,20 @@ vec2 shift(float depth){
   return floor(uLook * uParallax * depth * 28.0);
 }
 
+// The sky has no end and a float does: positions are counted from an origin near the view, and these say where in the
+// noise, in its rivers and in the grid that origin is (far.ts). All zero where the sky starts.
+uniform vec4 uFar[${FAR_VECTORS}];
+uniform vec2 uFarRiver;
+uniform vec2 uFarCell;
+vec4 foldNoise(vec4 cells){ return cells - ${NOISE_ROUND.toFixed(1)} * floor(cells / ${NOISE_ROUND.toFixed(1)} + 0.5); }
+// The cell of a small star, whose own cells are this many of the grid's across, wherever it is counted from.
+vec2 dustCell(vec2 id, float across){
+  id += uFarCell / across;
+  return id - ${DUST_ROUND.toFixed(1)} * floor(id / ${DUST_ROUND.toFixed(1)} + 0.5);
+}
+// To the middle of the nearest river, where there is one after another without end.
+float nearestRiver(float across){ return across - ${RIVERS_APART.toFixed(1)} * floor(across / ${RIVERS_APART.toFixed(1)} + 0.5); }
+
 `
 
 const CELL_STRUCT = `// Everything that is the same across one cell of the grid: the gas (or the planet over it) as a background and a dot.
@@ -99,17 +114,24 @@ struct CellLook {
 `
 
 // The gas and the planet: some twenty octaves of noise, and the same result for every pixel of a cell.
-const CELL_LOOK = `float vnoise(vec2 p){
-  vec2 i = floor(p), f = fract(p);
+const CELL_LOOK = `// "far" is where in this noise the origin is: whole cells and a share of one.
+float vnoise(vec2 p, vec4 far){
+  p += far.zw;
+  vec2 i = floor(p) + far.xy, f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  float a = hash12(i), b = hash12(i + vec2(1.0, 0.0));
-  float c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));
+  vec4 k = foldNoise(vec4(i, i + 1.0));
+  float a = hash12(k.xy), b = hash12(k.zy);
+  float c = hash12(k.xw), d = hash12(k.zw);
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-float fbm(vec2 p){
+// Which of uFar an fbm starts at, by what it is for.
+const int GAS = 0;
+const int ZONE = 5;
+const int PLANET = 10;
+float fbm(vec2 p, int far){
   float s = 0.0, a = 0.5;
   mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
-  for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = r * p * 2.03 + 17.1; a *= 0.5; }
+  for (int i = 0; i < 5; i++) { s += a * vnoise(p, uFar[far + i]); p = r * p * 2.03 + 17.1; a *= 0.5; }
   return s / 0.96875;
 }
 const int MAX_RIPPLES = 4;
@@ -143,12 +165,13 @@ vec3 field(vec2 pos, vec2 resCss){
   }
 
   float t = uTime * uDrift;
-  vec2 q2 = vec2(fbm(p + vec2(0.0, t * 0.7)), fbm(p + vec2(5.2, 1.3) - t * 0.5));
-  float n = fbm(p + uWarp * q2 + vec2(t * 0.4, -t * 0.25));
+  vec2 q2 = vec2(fbm(p + vec2(0.0, t * 0.7), GAS), fbm(p + vec2(5.2, 1.3) - t * 0.5, GAS));
+  float n = fbm(p + uWarp * q2 + vec2(t * 0.4, -t * 0.25), GAS);
 
   vec2 dir = vec2(cos(uBandAngle), sin(uBandAngle));
-  float along = dot(uv, dir);
-  float across = dot(uv, vec2(-dir.y, dir.x)) - uBandOffset - 0.22 * sin(along * 2.3 + t * 3.0) - (q2.x - 0.5) * 0.35;
+  float along = dot(uv, dir) + uFarRiver.x;
+  float across = dot(uv, vec2(-dir.y, dir.x)) + uFarRiver.y - uBandOffset - 0.22 * sin(along * 2.3 + t * 3.0) - (q2.x - 0.5) * 0.35;
+  across = nearestRiver(across);
   float river = exp(-across * across / (uBandWidth * uBandWidth));
 
   float raw = n + river * uBand * 0.5 + (uDensity - 0.5) * 0.5;
@@ -176,7 +199,7 @@ vec3 field(vec2 pos, vec2 resCss){
   }
 
   float hz = smoothstep(0.25, 0.75, n + river * 0.25) * uHaze * gasDim;
-  float tone = fbm(p * 0.45 + vec2(11.0, -3.0) + t * 0.2);
+  float tone = fbm(p * 0.45 + vec2(11.0, -3.0) + t * 0.2, ZONE);
   // Broad and slow, and mostly out of noise the gas already paid for.
   return vec3(clamp(d, 0.0, 1.0), hz, tone - 0.5 + (q2.y - 0.5) * 0.6);
 }
@@ -285,7 +308,7 @@ CellLook cellLook(vec2 cell, vec2 resCss){
       vec2 n2 = dc / R;
       float z = sqrt(max(1.0 - dot(n2, n2), 0.0));
       float lit = clamp(dot(vec3(n2, z), normalize(vec3(-0.45, 0.55, 0.7))), 0.0, 1.0);
-      float surf = fbm(vec2(n2.x * 1.4 + uTime * 0.015, n2.y * 4.2) * 1.6 + 9.0);
+      float surf = fbm(vec2(n2.x * 1.4 + uTime * 0.015, n2.y * 4.2) * 1.6 + 9.0, PLANET);
       float pd = clamp(lit * 1.05 - smoothstep(0.55, 0.75, surf) * 0.45 * (1.0 - lit * 0.5) + 0.05, 0.0, 1.0);
       look.level = floor(pd * L + dith);
       // A pearl: its color slides across the ball and along its bands, and only its lit side is white.
@@ -362,7 +385,7 @@ void main(){
     float depth = 0.3 + fl * 0.4;
     float gpx = px * (l == 2 ? 2.0 : 1.0);
     vec2 sp = css + shift(depth) + vec2(0.0, floor(uTime * uStarDrift * depth));
-    vec2 id = floor(sp / gpx);
+    vec2 id = dustCell(floor(sp / gpx), gpx / px);
     vec2 fr = fract(sp / gpx) - 0.5;
     float prob = uStars * (l == 0 ? 0.009 : l == 1 ? 0.014 : 0.01);
     float h = hash12(id + fl * 71.3);

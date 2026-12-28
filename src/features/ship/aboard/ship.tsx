@@ -9,6 +9,7 @@ import { Cabin, type ShipAction } from "../cabin/cabin"
 import type { Bay } from "../create-ship"
 import { followsMouse, setFollowsMouse, setSoundOn, soundOn, subscribeFollowsMouse, subscribeSoundOn } from "../remembered"
 import type { LabelSide, Pilot, ShipSky, ShipView } from "./pilot"
+import { beneath, presses } from "./grab"
 import { useMenuPlace } from "./menu-place"
 
 /** Kept once the visitor knows the ship can be touched, and once they have flown it. */
@@ -37,6 +38,8 @@ const HELP = {
 export interface ShipHandle {
   /** Opens the cabin, to show something that is said there. */
   openCabin: () => void
+  /** Gives the controls back, if the visitor has them. */
+  letGo: () => void
 }
 
 interface ShipProps {
@@ -199,7 +202,7 @@ export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, 
     // Its place is in there: what has not come yet, or did not arrive, is asked for at once.
     if (!pilot.current) void load()
   }
-  useImperativeHandle(ref, () => ({ openCabin: () => !open && openCabin() }))
+  useImperativeHandle(ref, () => ({ openCabin: () => !open && openCabin(), letGo }))
   const wasOpen = useRef(false)
   useEffect(() => {
     if (open) {
@@ -332,8 +335,15 @@ export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, 
           // While its name is written where it will be, the reticle does not say it again.
           data-cursor-label={engine === "ready" ? "Nave" : undefined}
           data-cursor-bare={engine === "ready" ? "" : undefined}
+          data-drags-sky={flying || open ? undefined : ""}
           className="ship-button"
-          onClick={({ detail }) => {
+          onClick={({ detail, clientX, clientY }) => {
+            // A finger on what the ship is over meant that: it was there first.
+            const under = detail > 0 && !flying && !open ? beneath(document, clientX, clientY) : null
+            if (under) {
+              if (presses(under)) under.click()
+              return
+            }
             if (detail > 1 && freed.current) return
             freed.current = flying
             if (flying) letGo()

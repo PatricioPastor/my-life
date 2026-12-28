@@ -11,11 +11,13 @@ interface SkyPanOptions {
   /** The layer that zooms; while it does, the sky holds still. */
   zoomRef: RefObject<HTMLElement | null>
   sky: RefObject<HalftoneSkyHandle | null>
+  /** The reticle is on something. */
+  caught: RefObject<boolean>
   onExplore: () => void
 }
 
 /** The journey's pan of the sky: its size, when it is on, and its input. The sky and what hangs in it read the offset. */
-export function useSkyPan({ explorable, open, reduced, stageRef, zoomRef, sky, onExplore }: SkyPanOptions): SkyPan {
+export function useSkyPan({ explorable, open, reduced, stageRef, zoomRef, sky, caught, onExplore }: SkyPanOptions): SkyPan {
   const [pan] = useState(createSkyPan)
   // How many zooms are under way: one that turns back starts a new one before or after the old one ends.
   const zooms = useRef(0)
@@ -57,7 +59,7 @@ export function useSkyPan({ explorable, open, reduced, stageRef, zoomRef, sky, o
     zoom.addEventListener("transitioncancel", ends)
 
     const unsubscribe = pan.subscribe(() => sky.current?.moved())
-    const detach = attachPan({ stage, sky: zoom, pan, onExplore: () => onExploreRef.current() })
+    const detach = attachPan({ stage, sky: zoom, pan, onExplore: () => onExploreRef.current(), caught: () => caught.current })
     return () => {
       detach()
       unsubscribe()
@@ -67,7 +69,7 @@ export function useSkyPan({ explorable, open, reduced, stageRef, zoomRef, sky, o
       zoom.removeEventListener("transitioncancel", ends)
       zooms.current = 0
     }
-  }, [pan, explorable, stageRef, zoomRef, sky])
+  }, [pan, explorable, stageRef, zoomRef, sky, caught])
 
   return pan
 }

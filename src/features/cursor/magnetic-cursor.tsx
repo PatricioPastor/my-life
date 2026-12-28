@@ -41,8 +41,8 @@ const STABLE_FRAMES = 30
 const FIELD = "input,textarea,select,[contenteditable='true']"
 // What a modal leaves behind it: a dialog hides (aria-hidden) or disables (inert) everything outside itself,
 // and a target there must not catch the cursor or name itself over the dialog. The sky marks a star that went under a
-// control with `data-covered`.
-const COVERED = "[inert],[aria-hidden='true'],[data-covered]"
+// control with `data-covered`, and the ship is `data-yields` where it is over one.
+const COVERED = "[inert],[aria-hidden='true'],[data-covered],[data-yields]"
 
 function subscribeFine(notify: () => void) {
   const mq = typeof window.matchMedia === "function" ? window.matchMedia(FINE_POINTER) : null
@@ -59,8 +59,11 @@ interface Item {
   bare: boolean
 }
 
-/** How far what is drawn there goes from its middle, as a share of the size of what is pressed. */
-const BARE_REACH = 0.9
+/** Whether it can be seen: a row that has not risen yet is there for a press, but there is nothing to frame. */
+const isSeen = (el: HTMLElement) => el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true
+
+/** How far what is drawn there goes from its middle, as a share of the size of what is pressed: its name is right past it. */
+const BARE_REACH = 0.44
 
 /** A pixel reticle that bends toward `data-magnetic` elements, frames the one it captures and names it. */
 export function MagneticCursor(props: MagneticCursorProps) {
@@ -157,6 +160,8 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
     // While a hand drags the sky the reticle is that hand: it catches nothing, and the release is not a click. While the
     // mouse leads the ship the pointer is where it is going, and only one of the two may be drawn to a star.
     const dragging = () => stage.dataset.panning === "drag" || stage.dataset.led !== undefined
+    // Nor does it catch the stars that go by under a mouse that is moving the sky from its edge.
+    const passing = () => dragging() || stage.dataset.panning === "edge"
 
     const setShown = (on: boolean) => {
       if (on === shown) return
@@ -195,7 +200,9 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
 
       const p = pointer
       const active = p && !overField
-      const res = active && !dragging() ? resolveMagnet(p, targets, capturedId) : null
+      let res = active && !passing() ? resolveMagnet(p, targets, capturedId) : null
+      const drawnTo = res?.target && items.find((i) => i.target.id === res!.target!.id)
+      if (drawnTo && !isSeen(drawnTo.el)) res = null
       const item = res?.captured ? (items.find((i) => i.target.id === res.target?.id) ?? null) : null
       if ((item?.target.id ?? null) !== capturedId) capture(item)
       tell(item?.info ?? null)
@@ -321,6 +328,8 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
     document.addEventListener("visibilitychange", onHidden)
     window.addEventListener("scroll", invalidate, { passive: true, capture: true })
     window.addEventListener("resize", invalidate)
+    // What rises into view under a still pointer.
+    stage.addEventListener("animationstart", invalidate, { passive: true, capture: true })
     document.documentElement.addEventListener("mouseleave", onLeave)
     const mo = new MutationObserver((records) => {
       if (records.some((r) => !root.contains(r.target))) wake()
@@ -341,6 +350,7 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
       document.removeEventListener("visibilitychange", onHidden)
       window.removeEventListener("scroll", invalidate, { capture: true })
       window.removeEventListener("resize", invalidate)
+      stage.removeEventListener("animationstart", invalidate, { capture: true })
       document.documentElement.removeEventListener("mouseleave", onLeave)
       delete stage.dataset.cursor
       if (capturedId !== null) onCaptureRef.current?.(null)

@@ -1,5 +1,4 @@
 import type { SkyPan } from "@/features/sky/pan-controller"
-import { skyReach } from "@/features/sky/world"
 import type { ShipTargetKind } from "@/shared/analytics/events"
 import { focusedByKeyboard } from "@/shared/lib/focus-visible"
 import type { Bay, Spot, createShip, ShipEngine, ShipFrame } from "../create-ship"
@@ -13,7 +12,8 @@ import type { ShipSound } from "../sound/ship-sound"
 import { createBoxReader, obstaclesIn } from "./boxes"
 import { berthsFor, calmSpot, clearance, course, distanceTo, isClear, KEPT, type Berth, type Box, type Space } from "./calm-spot"
 import { createDwell, loosening, nearestTarget, type Near, type ShipTarget } from "./dwell"
-import { askedPull, edgePan, type Ask } from "./edge"
+import { askedPull, edgePan, viewAhead, type Ask } from "./edge"
+import { beneath, hitSize, isComing, movedHand, type Hand as Pointer } from "./grab"
 import { attachHand, type Hand } from "./hand"
 
 /** The screen the ship is in. */
@@ -101,6 +101,8 @@ const DRIFT_EDGE_PX = 22
 const OUTSIDE_PX = 200
 /** The camera of the memories is going to one, or coming back: the ship waits for it. */
 const AWAY_IN_MEMORIES = ".mem-stage[data-approach]:not([data-approach='idle'])"
+/** A finger down on a ship that was moving: it waits for it to be lifted, and a little more. */
+const PRESSED_MS = 1200
 /** The panel the closed memory star opens, and how much nearer to the star than anywhere calmer the ship waits. */
 const PANEL = { width: 420, height: 500 }
 const BESIDE = 1.6
@@ -139,6 +141,8 @@ export function createPilot(options: PilotOptions): Pilot {
   /** No room for it: the button waits in a corner for the keyboard. */
   let away = false
   let squeezed = 0
+  /** What is pressed of it: the diameter, in px. */
+  let hit = hitSize(full.size)
   let start = options.start ?? null
   /** The button waits where the ship is going, with the menu written on it (`data-arriving`) until the ship is near. */
   let arriving = start !== null
@@ -172,9 +176,16 @@ export function createPilot(options: PilotOptions): Pilot {
   let spots: readonly ShipTarget[] = []
   let portals: readonly Bell[] = []
   let elements = new Map<string, HTMLElement>()
+  /** Where the visitor's pointer is while nobody flies it, and whether the ship is waiting for it. */
+  let pointer: Pointer | null = null
+  let heeding = false
+  let pressedUntil = 0
+  /** Something is right under it, and it is leaving. */
+  let leaving = false
+  /** Where the cabin shows it. */
+  let shownAt: Point | null = null
   let page: { el: HTMLElement; top: number; bottom: number } | null = null
   let owed = 0
-  let last = 0
   let disposed = false
 
   const world: { bounds: { left: number; top: number; right: number; bottom: number }; stars: Star[]; rests: Rest[] } = {
@@ -188,7 +199,7 @@ export function createPilot(options: PilotOptions): Pilot {
       if (view.kind === "sky") sky.rang(bell)
     },
   }
-  const engine: ShipEngine = options.create(host, { reduced, sound: options.sound, range, onFrame })
+  const engine: ShipEngine = options.create(host, { reduced, sound: options.sound, range, onFrame, onMove })
   const at = (): Point => ({ x: engine.frame.x, y: engine.frame.y })
   const media = listenToMedia(doc, (on) => engine.hush(on))
 
@@ -212,7 +223,8 @@ export function createPilot(options: PilotOptions): Pilot {
   }
   function resize(berth: Berth) {
     engine.setSize(berth.size, berth.bare)
-    mover.style.setProperty("--ship-hit", `${Math.max(Math.round(berth.size * 0.62), 44)}px`)
+    hit = hitSize(berth.size)
+    mover.style.setProperty("--ship-hit", `${hit}px`)
   }
 
   // ---- what is on the screen --------------------------------------------------------------------------------
@@ -337,15 +349,56 @@ export function createPilot(options: PilotOptions): Pilot {
     engine.driftTo(to, { hurry: true })
   }
 
+  /** Someone is coming to it: it waits for them where it is, whatever it was doing. */
+  function heed() {
+    const now = performance.now()
+    const free = mode === "idle" && out && !away && !suspended && !view.covered && !arriving
+    const comes = free && (now < pressedUntil || isComing(pointer, at(), hit, now, { waiting: heeding, leaving }))
+    if (comes) {
+      const { x, y } = engine.frame
+      // Right on it, there is no side to turn to.
+      const beside = pointer && Math.hypot(pointer.x - x, pointer.y - y) > hit * 0.3
+      if (!heeding || beside) engine.heed(beside ? pointer : { x: x + Math.cos(engine.frame.angle), y: y + Math.sin(engine.frame.angle) })
+      if (!heeding) afloat(false)
+    } else if (heeding) {
+      engine.heed(null)
+      if (mode === "idle") schedule(LOOK_MS)
+    }
+    heeding = comes
+  }
+  /** Where the ship is over a star, a control or words, what is under it is what is pressed. */
+  function giveWay() {
+    const near = pointer && mode === "idle" && Math.hypot(pointer.x - engine.frame.x, pointer.y - engine.frame.y) <= hit
+    const { left, top } = stage.getBoundingClientRect()
+    mover.toggleAttribute("data-yields", !!near && beneath(doc, pointer!.x + left, pointer!.y + top) !== null)
+  }
+  const onPointer = (e: PointerEvent) => {
+    if (e.pointerType === "touch") return
+    const { left, top } = stage.getBoundingClientRect()
+    pointer = movedHand(pointer, { x: e.clientX - left, y: e.clientY - top }, performance.now())
+    if (mode !== "idle" && !heeding) return
+    heed()
+    giveWay()
+  }
+  const onPointerGone = () => {
+    pointer = null
+    heed()
+    mover.removeAttribute("data-yields")
+  }
+  const onPressed = () => {
+    pressedUntil = performance.now() + PRESSED_MS
+    heed()
+  }
+
   /** Finds the calmest place there is now, unless the one it has still is one, and goes there round everything. */
   function settle() {
     const boxes = obstacles()
     const here = at()
     const shown = out && !away
     const over = shown && !arriving && clearance(here, boxes) < (goal?.berth ?? full).radius
-    // While something is under it, that is what a press is for.
-    if (over) mover.dataset.covered = ""
-    else if (shown) delete mover.dataset.covered
+    leaving = over
+    heed()
+    if (heeding) return
     const better = goal ? berths.slice(0, Math.max(berths.indexOf(goal.berth), 0)) : []
     const roomier = better.length > 0 && ++squeezed % ROOM_LOOKS === 0 && better.some((berth) => calmSpot(space, boxes, berth, here) !== null)
     if (!goal || roomier || !isClear(goal.at, boxes, goal.berth, space, KEPT)) {
@@ -459,24 +512,22 @@ export function createPilot(options: PilotOptions): Pilot {
     return { move: thrust === 0 ? null : { x: Math.cos(angle) * thrust, y: Math.sin(angle) * thrust }, target: null }
   }
 
-  function takeViewAlong(frame: Readonly<ShipFrame>) {
-    const along = asked(frame)
-    const now = performance.now()
-    const dt = Math.min((now - last) / 1000, 0.1)
-    last = now
+  function takeViewAlong(frame: Readonly<ShipFrame>, dt: number) {
     if (view.kind === "sky") {
+      const led = hand.target !== null
+      const by = led ? edgePan(frame, exactly ? null : hand.target, space, dt) : viewAhead(frame, space, dt)
+      if (!by) return
       const pan = sky.pan.offset()
-      const next = edgePan(frame, along, pan, skyReach(space.width, space.height), space, dt)
-      if (next === pan) return
-      sky.pan.follow(next)
-      // What it left in the sky, a trail or a shot, goes with the sky.
-      engine.slide(next.x - pan.x, next.y - pan.y)
+      sky.pan.follow({ x: pan.x + by.x, y: pan.y + by.y })
+      // Flown, the ship is in the sky and goes along with it. Led, it holds where the hand is, and what it left goes.
+      if (led) engine.slide(by.x, by.y)
+      else engine.carry(by.x, by.y)
       // The sky goes on under a ship that holds still at the edge.
       engine.setWorld(world)
       return
     }
     if (!page) return
-    const pull = askedPull("y", frame, along, page.top, page.bottom)
+    const pull = askedPull("y", frame, asked(frame), page.top, page.bottom)
     if (pull === 0) return void (owed = 0)
     owed += pull * SCROLL_SPEED * dt
     const whole = Math.trunc(owed)
@@ -486,6 +537,10 @@ export function createPilot(options: PilotOptions): Pilot {
     if (!end) engine.setWorld(world)
   }
 
+  /** Before it is drawn: the view and the ship are of the same moment. */
+  function onMove(frame: Readonly<ShipFrame>, dt: number) {
+    if (mode === "flying" && !warping && !suspended) takeViewAlong(frame, dt)
+  }
   function onFrame(frame: Readonly<ShipFrame>) {
     if (arriving && goal) {
       const left = Math.hypot(frame.x - goal.at.x, frame.y - goal.at.y)
@@ -493,8 +548,8 @@ export function createPilot(options: PilotOptions): Pilot {
       if (left < ARRIVED_PX) arrive()
     }
     if (!arriving) follow(frame)
+    if (mode === "idle") heed()
     if (mode !== "flying" || warping || suspended) return
-    takeViewAlong(frame)
     judge()
   }
 
@@ -544,7 +599,6 @@ export function createPilot(options: PilotOptions): Pilot {
     await engine.leave(point, angle)
     if (mine !== trip || disposed) return
     warping = false
-    last = performance.now()
     goOn()
     readSpots()
     judge()
@@ -594,7 +648,6 @@ export function createPilot(options: PilotOptions): Pilot {
         engine.show(true)
         hide(false)
       }
-      last = performance.now()
     }
     if (mode === "idle") settle()
     else if (mode === "flying" && !warping) {
@@ -625,6 +678,9 @@ export function createPilot(options: PilotOptions): Pilot {
   window.addEventListener("resize", onResize)
   mover.addEventListener("focusin", onFocus)
   mover.addEventListener("focusout", onBlur)
+  mover.addEventListener("pointerdown", onPressed)
+  window.addEventListener("pointermove", onPointer, { capture: true, passive: true })
+  doc.documentElement.addEventListener("mouseleave", onPointerGone)
 
   measure()
   engine.setSimple(slow)
@@ -634,6 +690,12 @@ export function createPilot(options: PilotOptions): Pilot {
     follow(start)
   }
   if (!view.covered) schedule(0)
+
+  /** Taken from its cabin it flies from there, unless that is over something: then from the nearest place that is not. */
+  function landing(from: Point): Point {
+    const boxes = obstacles()
+    return isClear(from, boxes, full, space, 0) ? from : (calmSpot(space, boxes, full, from, BESIDE) ?? from)
+  }
 
   function release() {
     if (mode !== "flying") return
@@ -732,10 +794,11 @@ export function createPilot(options: PilotOptions): Pilot {
       }
       out = true
       bringBack()
-      delete mover.dataset.covered
+      heeding = false
+      mover.removeAttribute("data-yields")
       engine.show(true)
       keepIn(FLIGHT_EDGE_PX)
-      engine.take()
+      engine.take(inCabin && shownAt ? landing(shownAt) : undefined)
       follow(at())
       stage.dataset.piloting = ""
       // The reticle is only a mark while the mouse leads; otherwise it is the pointer it always was.
@@ -746,7 +809,6 @@ export function createPilot(options: PilotOptions): Pilot {
       const behind = inCabin && view.kind === "sky" ? nearestTarget(sky.targets(), at()) : null
       if (behind) dwell.leave(behind.target.id)
       world.rests = []
-      last = performance.now()
       controls = attachHand({
         stage,
         steer: (intent) => {
@@ -790,9 +852,11 @@ export function createPilot(options: PilotOptions): Pilot {
         schedule(BACK_MS)
         return
       }
+      shownAt = { x: bay.x, y: bay.y }
       if (mode !== "cabin") {
         measure()
         release()
+        heeding = false
         mode = "cabin"
         afloat(false)
         if (!out || away) {
@@ -843,6 +907,9 @@ export function createPilot(options: PilotOptions): Pilot {
       window.removeEventListener("resize", onResize)
       mover.removeEventListener("focusin", onFocus)
       mover.removeEventListener("focusout", onBlur)
+      mover.removeEventListener("pointerdown", onPressed)
+      window.removeEventListener("pointermove", onPointer, { capture: true })
+      doc.documentElement.removeEventListener("mouseleave", onPointerGone)
       media()
       engine.dispose()
     },

@@ -376,6 +376,18 @@ describe("the label of the reticle", () => {
     expect(tip.dataset.tip).toBe("off")
   })
 
+  it("frames nothing that cannot be seen yet, and takes it once it can", () => {
+    let seen = false
+    HTMLElement.prototype.checkVisibility = () => seen
+    const { state, move, tip } = over({ label: "Abrir" })
+    expect(state()).toBe("free")
+    expect(tip.dataset.tip).toBe("off")
+    seen = true
+    move(236, 226)
+    expect(state()).toBe("captured")
+    Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility")
+  })
+
   it("is not there for a key alone either", () => {
     expect(over({ cursorContext: "algo" }).tip.dataset.tip).toBe("off")
   })
@@ -402,10 +414,11 @@ describe("the label of the reticle", () => {
     expect(frame.style.transform).toBe("translate3d(225.0px, 215.0px, 0)")
     move(216, 246)
     expect(frame.style.transform).toBe("translate3d(205.0px, 235.0px, 0)")
-    // Over the middle of it, past what is drawn there: more than the 30 px of what is pressed.
+    // Over the middle of it and right past what is drawn there, which fills most of the 60 px of what is pressed.
     const [, x, y] = /translate3d\((-?[\d.]+)px, (-?[\d.]+)px/.exec(tip.style.transform)!
     expect(Number(x)).toBeCloseTo(230, 0)
-    expect(Number(y)).toBeLessThan(230 - 30 * 1.7)
+    expect(Number(y)).toBeLessThan(230 - 30 * 0.88)
+    expect(Number(y)).toBeGreaterThan(230 - 30 * 1.7)
   })
 })
 

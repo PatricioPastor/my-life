@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, type Ref, type RefObject } from "react"
+import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react"
 import { focusedByKeyboard } from "@/shared/lib/focus-visible"
 import { orbClear } from "./orb-cover"
 import { createOrbMotion, orbMetrics, type OrbFrame, type OrbMotion } from "./orb-motion"
@@ -49,12 +49,22 @@ export interface OrbSky {
 export interface OrbSkyView {
   /** How far the sky has been moved, in CSS px, y down. */
   offset: () => Point
+  /** The world comes round every so many px. */
+  world: () => Point
+  /** How far from its resting place something at `at` is drawn: at its copy nearest to the view. */
+  offsetOf: (at: Point) => Point
   /** Called whenever that changes. Returns the way to stop listening. */
   subscribe: (listener: () => void) => () => void
   /** The controls the orb steps back under. */
   controls: (width: number, height: number) => readonly Rect[]
   /** The keyboard reached the orb, which may be out of the view (0..1 fractions of the resting view, y up). */
   onReach: (at: { x: number; y: number }) => void
+}
+
+/** The layer the orb hangs on, moved by whoever draws the sky. */
+export interface OrbLayer {
+  /** The sky was just drawn moved by this much (CSS px, y down), and the orb goes with it. */
+  place: (drawn: Point) => void
 }
 
 /** Where the orb is on the screen: its centre, the radius of its window, and how much of it shows (0 to 1). */
@@ -83,7 +93,7 @@ export interface OrbProps {
   /** Only in a sky that can be moved. */
   view?: OrbSkyView
   /** The layer the orb hangs on: whoever draws the sky moves it along with the pan. */
-  layerRef?: Ref<HTMLDivElement>
+  layerRef?: Ref<OrbLayer>
   /** The boxes its touch tag must not touch, read on every frame because labels move with the sky. Defaults to `keepOut`. */
   tagKeepOut?: (width: number, height: number) => readonly Rect[]
   /** Called with where the orb was (0..1 stage fractions, y up, like the facet stars). */
@@ -153,6 +163,7 @@ export function Orb({
   const rootRef = useRef<HTMLDivElement>(null)
   const moverRef = useRef<HTMLDivElement | null>(null)
   const frameRef = useRef<OrbFrame | null>(null)
+  const layer = useRef<HTMLDivElement>(null)
   const clearRef = useRef(1)
   const sizeRef = useRef({ width: 1, height: 1 })
   const touchRef = useRef({ hover: false, focus: false })
@@ -169,6 +180,21 @@ export function Orb({
     live.current = { active, held, parked, keepOut, tagKeepOut, view, interactive, onSummon, onPlace, label, shortLabel }
     wakeRef.current?.()
   })
+
+  useImperativeHandle(
+    layerRef,
+    () => ({
+      place: (drawn) => {
+        const [at, { view: sky }] = [frameRef.current, live.current]
+        if (!layer.current || !sky) return
+        const [now, own] = [sky.offset(), at ? sky.offsetOf(at) : sky.offset()]
+        const [x, y] = [drawn.x + own.x - now.x, drawn.y + own.y - now.y]
+        const transform = x === 0 && y === 0 ? "" : `translate(${x}px, ${y}px)`
+        if (layer.current.style.transform !== transform) layer.current.style.transform = transform
+      },
+    }),
+    [],
+  )
 
   // Leaving the sky (a facet, the portal) drops a summon where the orb is, so it is never stale when it returns.
   useEffect(() => {
@@ -208,7 +234,7 @@ export function Orb({
     const show = (frame: OrbFrame): number => {
       const { width, height } = sizeRef.current
       const { view: sky, label: whole, shortLabel: short, tagKeepOut: tagBoxes } = live.current
-      const pan = sky?.offset() ?? REST
+      const pan = sky?.offsetOf(frame) ?? REST
       const at = { x: frame.x + pan.x, y: frame.y + pan.y }
       // Where the sky rests, the path is clear of the controls already.
       const moved = pan.x !== 0 || pan.y !== 0
@@ -254,7 +280,7 @@ export function Orb({
         parked: isParked,
         pointer: pointerRef.current,
         // At rest these are the boxes it was planned around.
-        view: pan.x === 0 && pan.y === 0 ? null : { offset: pan, keepOut: live.current.keepOut(width, height, pan) },
+        view: pan.x === 0 && pan.y === 0 ? null : { offset: pan, world: live.current.view?.world(), keepOut: live.current.keepOut(width, height, pan) },
       })
       frameRef.current = frame
       const energy = frame.energy * show(frame)
@@ -364,7 +390,7 @@ export function Orb({
 
   return (
     <div ref={rootRef} className="pointer-events-none absolute inset-0">
-      <div ref={layerRef} data-orb-layer className="absolute inset-0">
+      <div ref={layer} data-orb-layer className="absolute inset-0">
         {interactive && (
           <div
             ref={(el) => {

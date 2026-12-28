@@ -1,6 +1,8 @@
 import { isDoubleTap, isTap, type Tap } from "@/shared/lib/pan-physics"
 import { arrowsTaken, shortcutsBlocked } from "@/shared/lib/shortcuts"
+import { EDGE_STAY_MS, edgePush } from "./edge-scroll"
 import type { SkyPan } from "./pan-controller"
+import { foldedOffset, type Offset } from "./world"
 
 interface PanInput {
   /** The whole screen: the wheel works over all of it. It is marked with `data-panning` while the sky moves. */
@@ -8,8 +10,10 @@ interface PanInput {
   /** The sky itself, with its stars: a drag has to start on it, never on a control. */
   sky: HTMLElement
   pan: SkyPan
-  /** The visitor is moving the sky: once per drag, and for every step of a wheel or a key. */
+  /** The visitor is moving the sky: once per drag or edge, and for every step of a wheel or a key. */
   onExplore: () => void
+  /** The reticle is on something that can be pressed, although the pointer itself may not be. */
+  caught?: () => boolean
 }
 
 interface Press {
@@ -24,6 +28,8 @@ interface Press {
 /** A flick only coasts if the hand was still moving this recently (ms) when it let go. */
 const FLICK_WINDOW_MS = 90
 const LINE_PX = 16
+/** While an edge moves the sky, how often it is checked that nothing opened over it. */
+const LOOK_MS = 100
 /** One arrow press; held down, the presses add up into one glide. */
 const KEY_STEP_PX = 80
 const ARROWS: Record<string, readonly [number, number]> = {
@@ -32,6 +38,8 @@ const ARROWS: Record<string, readonly [number, number]> = {
   ArrowUp: [0, KEY_STEP_PX],
   ArrowDown: [0, -KEY_STEP_PX],
 }
+/** Something that hangs over the sky and is dragged with it: the ship at rest. */
+const DRAGS = "[data-drags-sky]"
 const PRESSABLE = "a,button,input,textarea,select,label"
 
 /**
@@ -39,17 +47,22 @@ const PRESSABLE = "a,button,input,textarea,select,label"
  * time. Returns the way to undo it. The listeners are on the window, on the way down: the reticle stops a press beside a
  * captured star from reaching the sky, and a drag may well start there.
  */
-export function attachPan({ stage, sky, pan, onExplore }: PanInput): () => void {
+export function attachPan({ stage, sky, pan, onExplore, caught = () => false }: PanInput): () => void {
   let press: Press | null = null
   let lastTap: Tap | null = null
   /** From the end of a drag through the click the browser makes of it. */
   let ending: ReturnType<typeof setTimeout> | undefined
   let raf = 0
   let last = 0
+  /** Where the mouse is in the outer strip, and the wait before the sky starts; null out of it. */
+  let strip: { at: Offset; wait?: ReturnType<typeof setTimeout> } | null = null
+  /** The mouse has been away from the edges since it came in: one that is just there, after a way back or on its way in, asks for nothing. */
+  let inside = false
+  let lookedAt = 0
 
-  /** `drag` while a hand moves the sky, `glide` while it moves by itself; the reticle reads it. */
+  /** `drag` while a hand moves the sky, `edge` while the mouse at one does, `glide` while it moves by itself; the reticle reads it. */
   const mark = () => {
-    const state = press?.dragging || ending !== undefined ? "drag" : raf ? "glide" : null
+    const state = press?.dragging || ending !== undefined ? "drag" : pan.pushed() ? "edge" : raf ? "glide" : null
     // Written only when it changes: the reticle listens to it.
     if (state === (stage.dataset.panning ?? null)) return
     if (state) stage.dataset.panning = state
@@ -70,6 +83,53 @@ export function attachPan({ stage, sky, pan, onExplore }: PanInput): () => void 
     mark()
   }
 
+  /** The mouse is not in the strip any more, or may not move the sky from there. */
+  const offEdge = () => {
+    clearTimeout(strip?.wait)
+    strip = null
+    if (!pan.pushed()) return
+    pan.push(null)
+    mark()
+  }
+  /** It went out of the window: the sky does not go on without it. */
+  const onGone = () => {
+    if (pan.pushed()) pan.halt()
+    offEdge()
+    inside = false
+    mark()
+  }
+  const pushOff = () => {
+    const push = strip && pan.enabled() && !press && !caught() && !shortcutsBlocked(document) ? edgePush(strip.at, pan.size()) : null
+    if (!push) return offEdge()
+    const starts = !pan.pushed()
+    pan.push(push)
+    mark()
+    if (starts) onExplore()
+  }
+  const onHover = (e: PointerEvent) => {
+    if (e.pointerType !== "mouse" || e.buttons !== 0 || !pan.enabled()) {
+      if (!pan.enabled()) inside = false
+      return offEdge()
+    }
+    const { left, top } = stage.getBoundingClientRect()
+    const at = { x: e.clientX - left, y: e.clientY - top }
+    const near = edgePush(at, pan.size()) !== null
+    if (!near) inside = true
+    if (!near || !inside || !(e.target instanceof Element) || !sky.contains(e.target) || e.target.closest(PRESSABLE)) return offEdge()
+    if (!strip) strip = { at, wait: setTimeout(pushOff, EDGE_STAY_MS) }
+    strip.at = at
+    if (pan.pushed()) pushOff()
+  }
+  /** A dialog the keyboard opened: what is behind it holds still. */
+  const onPanned = () => {
+    const now = performance.now()
+    if (pan.pushed() && now - lookedAt > LOOK_MS) {
+      lookedAt = now
+      if (shortcutsBlocked(document)) offEdge()
+    }
+    run()
+  }
+
   const letGo = (coast: boolean) => {
     press = null
     pan.release(coast)
@@ -77,7 +137,8 @@ export function attachPan({ stage, sky, pan, onExplore }: PanInput): () => void 
   }
 
   const onDown = (e: PointerEvent) => {
-    if (!pan.enabled() || !(e.target instanceof Element) || !sky.contains(e.target)) return
+    offEdge()
+    if (!pan.enabled() || !(e.target instanceof Element) || !(sky.contains(e.target) || e.target.closest(DRAGS))) return
     if (e.pointerType === "mouse" && e.button !== 0) return
     if (press && press.id !== e.pointerId) {
       // Two fingers are the browser's own zoom.
@@ -171,13 +232,16 @@ export function attachPan({ stage, sky, pan, onExplore }: PanInput): () => void 
       onExplore()
       return
     }
-    const { x, y } = pan.offset()
+    const { x, y } = foldedOffset(pan.offset(), pan.size())
     if (x === 0 && y === 0) return
     e.preventDefault()
     pan.home()
   }
 
-  const unsubscribe = pan.subscribe(run)
+  const unsubscribe = pan.subscribe(onPanned)
+  window.addEventListener("pointermove", onHover, { capture: true, passive: true })
+  window.addEventListener("blur", onGone)
+  document.documentElement.addEventListener("mouseleave", onGone)
   window.addEventListener("pointerdown", onDown, { capture: true })
   window.addEventListener("pointermove", onMove, { capture: true, passive: true })
   window.addEventListener("pointerup", onUp, { capture: true })
@@ -191,7 +255,11 @@ export function attachPan({ stage, sky, pan, onExplore }: PanInput): () => void 
     clearTimeout(ending)
     raf = 0
     ending = undefined
+    onGone()
     letGo(false)
+    window.removeEventListener("pointermove", onHover, { capture: true })
+    window.removeEventListener("blur", onGone)
+    document.documentElement.removeEventListener("mouseleave", onGone)
     window.removeEventListener("pointerdown", onDown, { capture: true })
     window.removeEventListener("pointermove", onMove, { capture: true })
     window.removeEventListener("pointerup", onUp, { capture: true })

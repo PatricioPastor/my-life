@@ -52,11 +52,20 @@ describe("keep-outs of a panned sky", () => {
     })
   })
 
+  it("are the same after any rounds of the world, and take each star where its nearest copy is", () => {
+    const rounds = (x: number, y: number) => skyKeepOut(1440, 900, planet, { x: PAN.x + x * 3744, y: PAN.y + y * 1980 })
+    for (const [x, y] of [[1, 0], [-2, 3]] as const) expect(rounds(x, y)).toEqual(skyKeepOut(1440, 900, planet, PAN))
+    const across = skyKeepOut(1440, 900, planet, { x: -3000, y: 0 })
+    expect(across[0]!.left).toBeCloseTo(skyKeepOut(1440, 900)[0]!.left - 3000 + 3744)
+    const names = tagKeepOut(1440, 900, { x: 4, y: 0 }, planet, { x: -3000, y: 0 })
+    expect((names[0]!.left + names[0]!.right) / 2).toBeCloseTo(0.21 * 1440 + 744 + 4)
+  })
+
   it("keeps the tag off a name on the side it is drawn on now", () => {
     const proyectos = FACETS.find((f) => f.id === "projects")!
     const cx = proyectos.x * 1440 + 252
     const label = (turned: boolean) =>
-      tagKeepOut(1440, 900, { x: 252, y: 0 }, planet, { x: 252, y: 0 }, (id) => turned && id === "projects").filter((b) => Math.abs(b.right - b.left) > 60)
+      tagKeepOut(1440, 900, { x: 0, y: 0 }, planet, { x: 252, y: 0 }, (id) => turned && id === "projects").filter((b) => Math.abs(b.right - b.left) > 60)
     expect(label(false).some((b) => b.left < cx + 60 && b.right > cx + 60)).toBe(true)
     expect(label(true).some((b) => b.left < cx - 60 && b.right > cx - 60)).toBe(true)
   })

@@ -76,6 +76,8 @@ export interface OrbFrame {
 
 export interface OrbView {
   offset: Point
+  /** The world comes round every so many px: the orb is wherever its nearest copy is. Missing, it has no copies. */
+  world?: Point
   keepOut: readonly Rect[]
 }
 
@@ -106,6 +108,9 @@ export interface OrbMotion {
 }
 
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+/** The copy of a point nearest to another, in a world that comes round. */
+const copyNear = (p: Point, to: Point, world: Point | undefined): Point =>
+  world ? { x: p.x + world.x * Math.round((to.x - p.x) / world.x), y: p.y + world.y * Math.round((to.y - p.y) / world.y) } : p
 // Zero speed at both ends, so a blend never starts or stops with a kick.
 const smooth = (v: number) => v * v * (3 - 2 * v)
 
@@ -119,6 +124,7 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
   let lift = 0
   let peek = 0
   let space = { width: 1, height: 1, keepOut: [] as readonly Rect[] }
+  let world: Point | undefined
 
   // The summon state machine. `pos` is where the orb is drawn; on the wander it is just the path.
   let phase: SummonPhase = "idle"
@@ -165,6 +171,8 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
 
   /** Blends from the current spot back onto the wander, or just goes idle when there is nothing to blend. */
   const beginReturn = (base: Point) => {
+    // The shortest way: called from the far side of the world, it goes on round it.
+    pos = copyNear(pos, base, world)
     if (reduced) {
       fadeOut("idle", false)
       return
@@ -198,14 +206,26 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
         // It goes back as soon as it is free (not held, not parked), so a trip never leaves it stuck.
         if (reduced) leaving = true
         // Where it is becomes the start of the blend back: no jump, whatever the phase it was in.
-        else startBlend(dist(pos, path ? path(travel) : pos))
+        else {
+          const base = path ? path(travel) : pos
+          pos = copyNear(pos, base, world)
+          startBlend(dist(pos, base))
+        }
       } else if (phase === "fading") {
         fade.then = "idle"
         if (fade.stage === "in") fadeOut("idle", false)
       }
     },
     step(rawDt, { held, active, parked = false, pointer, view: moved }) {
-      const view = moved ?? { offset: { x: 0, y: 0 }, keepOut: space.keepOut }
+      world = moved?.world
+      const middle = { x: space.width / 2, y: space.height / 2 }
+      /** How far the sky has been moved for something at `p`: its nearest copy is what the view shows. */
+      const viewFor = (p: Point): OrbView => {
+        if (!moved) return { offset: { x: 0, y: 0 }, keepOut: space.keepOut }
+        const { offset, keepOut } = moved
+        const at = copyNear({ x: p.x + offset.x, y: p.y + offset.y }, middle, world)
+        return { offset: { x: at.x - p.x, y: at.y - p.y }, keepOut }
+      }
       const dt = Math.min(Math.max(rawDt, 0), MAX_DT)
       const frozen = held || parked
       const summoned = phase === "flying" || phase === "holding" || phase === "fading"
@@ -225,8 +245,8 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
           // Already fading out toward a spot: the same fade carries on and reads the cursor when it gets there.
           if (!(phase === "fading" && fade.stage === "out" && fade.then === "hold")) fadeOut("hold", phase === "idle")
         } else if (phase !== "flying") {
-          const to = landing(pointer, view)
           const from = phase === "idle" ? base : pos
+          const to = landing(pointer, viewFor(from))
           follow = { x: { x: to.x, v: 0 }, y: { x: to.y, v: 0 } }
           flight = { from, t: 0, duration: summonDuration(dist(from, to)) }
           pos = from
@@ -239,7 +259,12 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
           pos = base
           break
         case "flying": {
-          const to = landing(pointer, view)
+          const to = landing(pointer, viewFor(pos))
+          if (world && (Math.abs(to.x - follow.x.x) > world.x / 2 || Math.abs(to.y - follow.y.x) > world.y / 2)) {
+            // The sky went half round under it, far out of the view: it is nearer from the other side now, and sets off again.
+            follow = { x: { x: to.x, v: 0 }, y: { x: to.y, v: 0 } }
+            flight = { from: pos, t: 0, duration: summonDuration(dist(pos, to)) }
+          }
           follow = { x: stepFollow(follow.x, to.x, FOLLOW_OMEGA, dt), y: stepFollow(follow.y, to.y, FOLLOW_OMEGA, dt) }
           flight.t += dt
           const u = flight.t / flight.duration
@@ -283,7 +308,7 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
             if (fade.t >= FADE_OUT_S) {
               fade = { ...fade, stage: "in", t: 0 }
               if (fade.then === "hold") {
-                rest = landing(pointer, view)
+                rest = landing(pointer, viewFor(pos))
                 follow = { x: { x: rest.x, v: 0 }, y: { x: rest.y, v: 0 } }
                 pos = rest
               } else {
@@ -310,7 +335,7 @@ export function createOrbMotion({ seed, reduced }: { seed: number; reduced: bool
       const breath = 0.96 + 0.04 * Math.sin((2 * Math.PI * colorClock) / 7)
       // The lens may grow only as far as the room around the orb allows; it is continuous in position.
       const { width, height } = space
-      const { offset, keepOut } = view
+      const { offset, keepOut } = viewFor(at)
       const scale = peekScale({ x: at.x + offset.x, y: at.y + offset.y, radius: baseRadius, width, height, keepOut, reduced })
       return {
         x: at.x,

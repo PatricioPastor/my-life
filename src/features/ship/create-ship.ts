@@ -51,6 +51,8 @@ export interface ShipOptions {
   /** What there is to shoot at. Without it a shot only stirs some dust. */
   range?: Range
   onFrame?: (frame: Readonly<ShipFrame>) => void
+  /** It has moved and is about to be drawn, `dt` seconds after the last time: when the view may go along with it. */
+  onMove?: (frame: Readonly<ShipFrame>, dt: number) => void
   onEvent?: (event: ShipEvent) => void
 }
 
@@ -79,13 +81,18 @@ export interface ShipEngine {
   setReduced(reduced: boolean): void
   /** There, at once and at rest. */
   place(x: number, y: number, angle?: number): void
-  /** The visitor takes the controls, or gives them back. `take` starts the sound, so call it from their gesture. */
-  take(): void
+  /**
+   * The visitor takes the controls, or gives them back. `take` starts the sound, so call it from their gesture. Taken from
+   * up close, it lands at `at` while it already flies.
+   */
+  take(at?: Point): void
   release(): void
   /** What the visitor's hand is doing. Ignored until they have the controls. */
   steer(intent: Partial<Omit<Intent, "pace">>): void
   /** Goes there on its own, slowly (or to `hurry` out of the way), one stop after another; null stops it where it is. */
   driftTo(way: Point | readonly Point[] | null, options?: { hurry?: boolean; face?: number }): void
+  /** Someone is coming to it: it stops where it is, turns its nose a little toward them and lights its engines. Null: it is alone. */
+  heed(toward: Point | null): void
   /** Puts it away, or brings it back where it was. */
   show(on: boolean): void
   /** Coarser turns and a shorter trail, for a slow device. It also finds out by itself. */
@@ -98,6 +105,8 @@ export interface ShipEngine {
   loosen(toward: Point | null, amount: number): void
   /** The sky moved under it: what it left there goes along. */
   slide(dx: number, dy: number): void
+  /** The view moved and the ship is in the sky, so it goes along too, with everything it left. */
+  carry(dx: number, dy: number): void
   /**
    * Comes apart into a point and disappears. The place can open at once: nothing has to wait for the promise. A point that
    * moves meanwhile (a star of a sky that zooms) is given as the way to ask where it is.
@@ -144,6 +153,14 @@ const PARKED = { heading: 0.62, pitch: 0.06 }
 /** Close, its engines glow; for something new on it they answer for this long. */
 const IDLE_GLOW = 0.3
 const REV_S = 0.5
+/** Heeding someone it turns this much at most (radians), glows this much, and gets there this fast (per second). */
+const HEED_TURN = 0.5
+const HEED_GLOW = 0.45
+const HEED_PER_S = 6
+/** Less than this is not worth turning for. */
+const TURN_SEEN = 0.03
+/** Slower than this it has stopped for them. */
+const STOPPED = 10
 /** At rest an aura is drawn again this often. */
 const BEAT_MS = 100
 const CALM: Weather = { thrust: 0, speed: 0, turn: 0, vx: 0, vy: 0 }
@@ -179,7 +196,7 @@ const eased = (share: number) => 1 - (1 - Math.min(Math.max(share, 0), 1)) ** 3
 /** The ship inside `host`, an element that covers the area it flies over. Two canvases are added to it, and one more while it wears an aura. */
 export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEngine {
   const doc = host.ownerDocument
-  const { onFrame, onEvent, range, sound = createShipSound() } = options
+  const { onFrame, onMove, onEvent, range, sound = createShipSound() } = options
   let id = options.ship ?? chosenShip()
   let paint = options.paint ?? chosenPaint()
   let aura = options.aura ?? chosenAura()
@@ -232,6 +249,11 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   let close: number | null = null
   /** Taken from up close, it gets to its size while it already flies: seconds since then. */
   let landing: number | null = null
+  /** From where it lands to where it was shown close. */
+  let landingFrom: Point = { x: 0, y: 0 }
+  /** Someone is coming: the nose it had, where it turns it, and where it has stopped, once it has. */
+  let heeded: { nose: number; face: number; at: Point | null } | null = null
+  let attention = 0
   let breathing = false
   let beat: ReturnType<typeof setTimeout> | undefined
   let raf = 0
@@ -255,6 +277,10 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   function intent(): Intent {
     if (aim) return { ...NO_INTENT, helm: { thrust: 0, turn: Math.min(Math.max(offAim(aim.at) * 5, -1), 1) } }
     if (piloted) return hand
+    if (heeded) {
+      const { at, face: nose } = heeded
+      return at ? { ...NO_INTENT, target: at, pace: DRIFT_PACE, exact: true, face: nose } : { ...NO_INTENT, brake: true }
+    }
     return drift.length > 0 ? { ...NO_INTENT, target: drift[0], pace, exact: true, face: drift.length === 1 ? face : undefined } : NO_INTENT
   }
   const offAim = ({ x, y }: Point) => shortest(state.angle, Math.atan2(y - state.y, x - state.x))
@@ -286,7 +312,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   function look() {
     const pose = poseOf(shown)
     // In reverse the engines only glow.
-    const glow = shown.thrust < 0 ? 0.2 : shown.thrust
+    const glow = Math.max(shown.thrust < 0 ? 0.2 : shown.thrust, attention * HEED_GLOW)
     if (stand && close !== null) {
       const { bay, turned, back, from, rev } = stand
       const share = reduced ? 1 : eased(stand.age / NEAR_S)
@@ -297,8 +323,9 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
         glow: Math.max(IDLE_GLOW * share, rev / REV_S), zoom: size / close + (1 - size / close) * share,
       }
     }
-    const zoom = close !== null && landing !== null ? 1 + (size / close - 1) * eased(landing / NEAR_S) : 1
-    return { x: shown.x, y: shown.y, pose, glow, zoom }
+    if (close === null || landing === null) return { x: shown.x, y: shown.y, pose, glow, zoom: 1 }
+    const share = eased(landing / NEAR_S)
+    return { x: shown.x + landingFrom.x * (1 - share), y: shown.y + landingFrom.y * (1 - share), pose, glow, zoom: 1 + (size / close - 1) * share }
   }
 
   /** Where the engines are now, relative to the ship, and which way they blow. */
@@ -319,6 +346,9 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     if (warp) stepWarp(warp)
     else {
       while (!piloted && drift.length > 1 && Math.hypot(drift[0].x - state.x, drift[0].y - state.y) < STOP_PX) drift = drift.slice(1)
+      if (heeded && !heeded.at && Math.hypot(state.vx, state.vy) < STOPPED) heeded.at = { x: state.x, y: state.y }
+      const lit = heeded && !piloted ? 1 : 0
+      attention = lit > attention ? Math.min(attention + HEED_PER_S * STEP_S, 1) : lit < attention ? Math.max(attention - HEED_PER_S * STEP_S, 0) : lit
       stepFlight(state, intent(), world, SHIPS[id].handling, events)
       if (!reduced && piloted && visible) {
         trail.step(STEP_S, state, nozzles, size)
@@ -482,6 +512,10 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     aimNozzles()
     const share = stepper.advance(elapsed, step)
     between(before, state, share, shown)
+    if (onMove) {
+      report()
+      onMove(frame, Math.min(elapsed, 0.1))
+    }
     render(now)
     if (piloted) {
       sound.update({
@@ -490,7 +524,8 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     }
     onFrame?.(frame)
     const playing = pool.alive > 0 || shots.alive > 0 || (piloted && visible && (trigger.busy || aim !== null))
-    if (warp || playing || landing !== null || loose?.busy || (mantle.stirred && !reduced) || (visible && !isStill(state, intent()))) wake()
+    const noticing = !warp && attention !== (heeded && !piloted ? 1 : 0)
+    if (warp || playing || noticing || landing !== null || loose?.busy || (mantle.stirred && !reduced) || (visible && !isStill(state, intent()))) wake()
     else rest()
   }
   function tickClose(at: Stand, elapsed: number, now: number) {
@@ -615,6 +650,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   }
   /** What is under way stops, and the ship is whole. */
   function settleDown() {
+    heeded = null
     trigger.hold(false)
     aim = null
     loose?.clear()
@@ -704,15 +740,19 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       endWarp()
       endStand()
       drift = []
+      heeded = null
       put(x, y, angle)
       visible = true
       render()
     },
-    take() {
+    take(at) {
       if (piloted) return
+      heeded = null
       if (stand) {
         const { x, y, pose } = look()
-        put(x, y, angleFor(pose.heading))
+        const to = at ?? { x, y }
+        landingFrom = { x: x - to.x, y: y - to.y }
+        put(to.x, to.y, angleFor(pose.heading))
         state.pitch = before.pitch = shown.pitch = pose.pitch
         stand = null
         if (reduced) backToSize()
@@ -745,8 +785,25 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       // Let go beside something, it has to be brought in, however still it is.
       if (next.helm || !isStill(state, hand) || (hand.target && Math.hypot(hand.target.x - state.x, hand.target.y - state.y) > 20)) wake()
     },
+    heed(toward) {
+      if (piloted || warp || stand || !visible) toward = null
+      if (!toward) {
+        if (!heeded) return
+        heeded = null
+        return wake()
+      }
+      const fresh = !heeded
+      drift = []
+      heeded ??= { nose: state.angle, face: state.angle, at: null }
+      const off = shortest(heeded.nose, Math.atan2(toward.y - state.y, toward.x - state.x))
+      const nose = heeded.nose + Math.min(Math.max(off, -HEED_TURN), HEED_TURN)
+      if (!fresh && Math.abs(nose - heeded.face) < TURN_SEEN) return
+      heeded.face = nose
+      wake()
+    },
     driftTo(way, { hurry = false, face: nose } = {}) {
       if (piloted) return
+      heeded = null
       drift = way === null ? [] : "x" in way ? [way] : way
       face = nose
       pace = hurry ? HURRY_PACE : DRIFT_PACE
@@ -786,6 +843,14 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       if (loose?.busy) wake()
     },
     slide(dx, dy) {
+      pool.slide(dx, dy)
+      shots.slide(dx, dy)
+    },
+    carry(dx, dy) {
+      for (const s of [state, before, shown]) {
+        s.x += dx
+        s.y += dy
+      }
       pool.slide(dx, dy)
       shots.slide(dx, dy)
     },

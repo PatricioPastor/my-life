@@ -431,6 +431,58 @@ describe("the pan", () => {
     expect(fake.uniforms.uLook![0]).toBeGreaterThan(0.8)
   })
 
+  /** What the shader is told, back on the screen. */
+  const seen = (name: string, i = 0) => [0, 1].map((k) => Number((fake.uniforms[name]![i * 4 + k]! + fake.uniforms.uPan![k]!).toFixed(3)))
+  const WORLD = { x: 3120, y: 1560 }
+  const ANCHORS = [{ x: 0.2, y: 0.7, tint: 0 }, { x: 0.75, y: 0.45, tint: 1 }]
+
+  it("hangs the stars, the planet and the memory star at their copy nearest to the view, anywhere in the world", () => {
+    let pan = { x: 0, y: 0 }
+    const { renderer } = start({ getPan: () => pan, getAnchors: () => ANCHORS })
+    renderer!.orb({ x: 300, y: 200, radius: 40, energy: 1, color: [1, 1, 1], fringe: 0, peek: 0, lens: 20 })
+    vi.advanceTimersByTime(50)
+    const all = () => [seen("uSpark", 0), seen("uSpark", 1), seen("uPlanet"), seen("uOrb")]
+    const rest = all()
+    expect(rest[0]).toEqual([240, 420])
+    expect(rest[3]).toEqual([300, 400])
+    for (const [x, y] of [[1, 0], [0, -1], [-3, 2], [41, -77], [100_000, -100_000]] as const) {
+      pan = { x: x * WORLD.x, y: y * WORLD.y }
+      vi.advanceTimersByTime(17)
+      expect(all()).toEqual(rest)
+      // Near the origin it counts from, whatever the way there.
+      expect(Math.max(...fake.uniforms.uPan!.map(Math.abs))).toBeLessThanOrEqual(1536)
+    }
+    // Across the seam: half a world to the right, the star of the left is coming in from the right.
+    pan = { x: -1900, y: 0 }
+    vi.advanceTimersByTime(17)
+    expect(seen("uSpark", 0)).toEqual([240 - 1900 + WORLD.x, 420])
+    expect(seen("uSpark", 1)).toEqual([900 - 1900, 270].map((v, k) => (k === 0 ? v + WORLD.x : v)))
+  })
+
+  it("goes on across an origin with nothing moved on the screen", () => {
+    let pan = { x: -1535, y: 0 }
+    const { renderer } = start({ getPan: () => pan, getAnchors: () => ANCHORS })
+    vi.advanceTimersByTime(50)
+    renderer!.ring({ x: 700, y: 100 })
+    renderer!.part({ x: 200, y: 100 }, { x: 700, y: 400 }, 2)
+    vi.advanceTimersByTime(17)
+    const [way, ripple, star] = [seen("uPart"), seen("uRipple"), seen("uSpark")]
+    const origin = [...fake.uniforms.uFarCell!]
+    pan = { x: -1538, y: 0 }
+    vi.advanceTimersByTime(17)
+    expect(fake.uniforms.uFarCell).not.toEqual(origin)
+    expect(seen("uPart")).toEqual([way[0]! - 3, way[1]])
+    expect(seen("uRipple")[0]).toBeCloseTo(ripple[0]! - 3, 3)
+    expect(seen("uSpark")).toEqual([star[0]! - 3, star[1]])
+  })
+
+  it("a sky that never moves tells the shader it is where it starts", () => {
+    start({ getAnchors: () => ANCHORS })
+    vi.advanceTimersByTime(50)
+    expect(fake.uniforms.uFar!.every((v) => v === 0)).toBe(true)
+    expect([...fake.uniforms.uFarCell!, ...fake.uniforms.uFarRiver!]).toEqual([0, 0, 0, 0])
+  })
+
   it("aims the light at a place of the sky, and keeps it there as the sky moves", () => {
     let pan = { x: 0, y: 0 }
     const { renderer } = start({ getPan: () => pan })
@@ -456,6 +508,26 @@ describe("the pan", () => {
     vi.advanceTimersByTime(1000)
     expect(onScreen()).toHaveLength(before + 1)
     expect(fake.uniforms.uPan).toEqual([50, 0])
+  })
+
+  it("under reduced motion never leans by itself: a hand that rests, or goes, leaves the sky as it was", () => {
+    reduced = true
+    let pan = { x: 0, y: 0 }
+    const { renderer, stage, canvas } = start({ getPan: () => pan })
+    placed(canvas)
+    vi.advanceTimersByTime(50)
+    press(stage, "pointermove", 1100, 300)
+    const look = () => {
+      pan = { x: pan.x + 10, y: 0 }
+      renderer!.moved()
+      vi.advanceTimersByTime(20)
+      return fake.uniforms.uLook![0]
+    }
+    const leaned = look()
+    vi.advanceTimersByTime(8000)
+    expect(look()).toBe(leaned)
+    stage.dispatchEvent(new PointerEvent("pointerleave"))
+    expect(look()).toBe(leaned)
   })
 
   it("with the loop running, being told it moved draws nothing more", () => {

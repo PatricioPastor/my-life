@@ -1,7 +1,7 @@
 import { FACETS, facetKeepOut, type Facet, type KeepOutRect } from "@/features/facets"
 import { estimateLabelWidth, labelSide } from "@/features/facets/label-side"
 import { LABEL_FROM_PX, LABEL_HALF_HEIGHT_PX, otherSide } from "@/features/facets/star-label"
-import type { Offset } from "@/features/sky"
+import { offsetOfPlace, type Offset } from "@/features/sky/world"
 
 interface Planet {
   /** 0..1 stage fractions, y up, as the sky shader reads them. */
@@ -41,10 +41,11 @@ export function cornerBoxes(width: number, height: number): KeepOutRect[] {
   ]
 }
 
-/** The planet, which the sky draws and the page knows nothing of. */
+/** The planet, which the sky draws and the page knows nothing of: at its copy nearest to the view, like everything here. */
 export function planetBox({ x, y, radius }: Planet, width: number, height: number, pan: Offset): KeepOutRect {
-  const cx = x * width + pan.x
-  const cy = (1 - y) * height + pan.y
+  const at = offsetOfPlace({ x, y }, pan, { width, height })
+  const cx = x * width + at.x
+  const cy = (1 - y) * height + at.y
   const r = radius * Math.min(width, height)
   return { left: cx - r, top: cy - r, right: cx + r, bottom: cy + r }
 }
@@ -57,27 +58,29 @@ export function planetBox({ x, y, radius }: Planet, width: number, height: numbe
 export function skyKeepOut(width: number, height: number, planet?: Planet, pan = REST, turned = NONE_TURNED): KeepOutRect[] {
   const stars = FACETS.map((f) => {
     const box = facetKeepOut(f, width, height, sideOf(f, width, turned))
-    return { left: box.left + pan.x, top: box.top + pan.y, right: box.right + pan.x, bottom: box.bottom + pan.y }
+    const at = offsetOfPlace(f, pan, { width, height })
+    return { left: box.left + at.x, top: box.top + at.y, right: box.right + at.x, bottom: box.bottom + at.y }
   })
   return [...stars, ...cornerBoxes(width, height), ...(planet ? [planetBox(planet, width, height, pan)] : [])]
 }
 
 /**
  * Everything the orb's tag must not touch right now. Text on text is unreadable, so unlike the orb's berth (planned
- * ahead, from where the stars rest) this takes the stars and their names where they are drawn: `shift` is what the
- * label layer has moved by: up to 34px as the sky's lamp wanders, on a phone too, and the pan, which is also given apart.
+ * ahead, from where the stars rest) this takes the stars and their names where they are drawn: `lean` is the parallax of
+ * the label layer, up to 34px as the sky's lamp wanders, on a phone too, and `pan` how far the sky has been moved.
  */
 export function tagKeepOut(
   width: number,
   height: number,
-  shift: Offset,
+  lean: Offset,
   planet?: Planet,
   pan = REST,
   turned = NONE_TURNED,
 ): KeepOutRect[] {
   const facets = FACETS.flatMap((f): KeepOutRect[] => {
-    const cx = f.x * width + shift.x
-    const cy = (1 - f.y) * height + shift.y
+    const at = offsetOfPlace(f, pan, { width, height })
+    const cx = f.x * width + at.x + lean.x
+    const cy = (1 - f.y) * height + at.y + lean.y
     const right = sideOf(f, width, turned) === "right"
     const star = STAR_HALF_PX + LAG_PX
     const half = LABEL_HALF_HEIGHT_PX + LAG_PX

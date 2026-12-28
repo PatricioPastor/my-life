@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
-import { createSkyPan, EDGE_SLACK_PX } from "./pan-controller"
+import { createSkyPan } from "./pan-controller"
+import { onScreen } from "./world"
 
 const SIZE = { width: 1440, height: 900 }
-const REACH = { x: 252, y: 158 }
+const WORLD = { x: 3744, y: 1980 }
 const DT = 1 / 60
 
 function make(over: { reduced?: boolean; size?: { width: number; height: number } } = {}) {
@@ -62,32 +63,25 @@ describe("the sky's pan", () => {
     expect(took).toBeLessThan(1)
   })
 
-  it("has a soft edge: a drag goes a little past it and the sky eases back to exactly the edge", () => {
+  it("has no end: a drag is followed exactly however far it goes, and nothing pulls it back", () => {
     const pan = make()
     pan.grab()
-    for (let i = 0; i < 100; i++) pan.drag(60, -60, 0.016)
-    expect(pan.offset().x).toBeGreaterThan(REACH.x + 10)
-    expect(pan.offset().x).toBeLessThanOrEqual(REACH.x + EDGE_SLACK_PX)
-    expect(pan.offset().y).toBeGreaterThanOrEqual(-REACH.y - EDGE_SLACK_PX)
-    pan.release(true)
-    const took = settle(pan)
-    expect(pan.offset()).toEqual({ x: REACH.x, y: -REACH.y })
-    expect(took).toBeLessThan(1.2)
+    for (let i = 0; i < 200; i++) pan.drag(60, -60, 0.016)
+    expect(pan.offset()).toEqual({ x: 12_000, y: -12_000 })
+    pan.release(false)
+    settle(pan)
+    expect(pan.offset()).toEqual({ x: 12_000, y: -12_000 })
   })
 
-  it("never leaves the soft edge, whatever is thrown at it", () => {
+  it("moves by the same exact steps after a very long way", () => {
     const pan = make()
-    for (const [x, y] of [[400, 0], [-900, 300], [50, -700]]) {
-      flick(pan, x, y)
-      settle(pan, () => {
-        expect(Math.abs(pan.offset().x)).toBeLessThanOrEqual(REACH.x + EDGE_SLACK_PX)
-        expect(Math.abs(pan.offset().y)).toBeLessThanOrEqual(REACH.y + EDGE_SLACK_PX)
-      })
-      expect(Math.abs(pan.offset().x)).toBeLessThanOrEqual(REACH.x)
-    }
+    pan.follow({ x: 40_000_000, y: -90_000_000 })
+    pan.grab()
+    for (let i = 0; i < 10; i++) pan.drag(0.25, -1, 0.016)
+    expect(pan.offset()).toEqual({ x: 40_000_002.5, y: -90_000_010 })
   })
 
-  it("glides to where the wheel and the keys add up, never past the edge", () => {
+  it("glides to where the wheel and the keys add up", () => {
     const pan = make()
     pan.scroll(-30, 0)
     pan.step(DT)
@@ -96,8 +90,8 @@ describe("the sky's pan", () => {
     expect(pan.offset()).toEqual({ x: -60, y: 10 })
     expect(took).toBeLessThan(0.36)
     pan.scroll(-5000, 5000)
-    settle(pan, () => expect(Math.abs(pan.offset().x)).toBeLessThanOrEqual(REACH.x))
-    expect(pan.offset()).toEqual({ x: -REACH.x, y: REACH.y })
+    settle(pan)
+    expect(pan.offset()).toEqual({ x: -5060, y: 5010 })
   })
 
   it("goes home in one quiet glide, with no overshoot", () => {
@@ -114,6 +108,25 @@ describe("the sky's pan", () => {
     expect(pan.offset()).toEqual({ x: 0, y: 0 })
   })
 
+  it("goes home the shortest way, on past the seam from the far side, and is seen on the way", () => {
+    const pan = make()
+    pan.follow({ x: -2000, y: 700 })
+    pan.home()
+    let [last, fastest] = [-2000, 0]
+    const took = settle(pan, () => {
+      fastest = Math.max(fastest, last - pan.offset().x)
+      expect(pan.offset().x).toBeLessThanOrEqual(last)
+      last = pan.offset().x
+    })
+    expect(pan.offset()).toEqual({ x: -WORLD.x, y: 0 })
+    expect(took).toBeGreaterThan(0.6)
+    expect(took).toBeLessThan(1.4)
+    expect(fastest).toBeLessThan(110)
+    // There it is home: nothing is left to do.
+    pan.home()
+    expect(pan.step(DT)).toBe(false)
+  })
+
   it("stops under a press: a hand on a gliding sky holds it", () => {
     const pan = make()
     flick(pan, 14)
@@ -124,16 +137,21 @@ describe("the sky's pan", () => {
     expect(pan.offset()).toEqual(held)
   })
 
-  it("brings a point of the sky into the view, and leaves one that is there alone", () => {
+  it("brings a point of the sky into the view the shortest way, and leaves one that is there alone", () => {
     const pan = make()
-    pan.scroll(-2000, 0)
-    settle(pan)
+    pan.follow({ x: -400, y: 0 })
     pan.reveal({ x: 0.75, y: 0.45 })
     expect(pan.step(DT)).toBe(false)
-    expect(pan.offset().x).toBe(-REACH.x)
+    expect(pan.offset().x).toBe(-400)
     pan.reveal({ x: 0.1, y: 0.5 })
     settle(pan)
-    expect(0.1 * 1440 + pan.offset().x).toBeGreaterThanOrEqual(60)
+    expect(onScreen({ x: 0.1, y: 0.5 }, pan.offset(), SIZE).x * 1440).toBeGreaterThanOrEqual(60)
+    pan.follow({ x: -2400, y: 0 })
+    pan.reveal({ x: 0.1, y: 0.5 })
+    settle(pan)
+    // On to its next copy, which was nearer than the one left behind.
+    expect(pan.offset().x).toBeLessThan(-2400)
+    expect(onScreen({ x: 0.1, y: 0.5 }, pan.offset(), SIZE).x * 1440).toBeLessThanOrEqual(1440 - 72)
   })
 
   it("does nothing while it is off, and halts where it was: a trip into a star finds the same view on the way back", () => {
@@ -152,17 +170,18 @@ describe("the sky's pan", () => {
     expect(pan.offset()).toEqual(at)
   })
 
-  it("keeps the same part of the sky on another screen size, inside the new edges", () => {
+  it("keeps the same part of the sky on another screen size, on whatever round it is", () => {
     const pan = make()
     pan.scroll(-144, 90)
     settle(pan)
     pan.resize({ width: 720, height: 450 })
     expect(pan.offset()).toEqual({ x: -72, y: 45 })
     pan.resize(SIZE)
-    pan.scroll(-2000, 0)
-    settle(pan)
+    pan.follow({ x: 3 * WORLD.x - 144, y: -WORLD.y + 90 })
     pan.resize({ width: 390, height: 844 })
-    expect(Math.abs(pan.offset().x)).toBeLessThanOrEqual(117)
+    const at = onScreen({ x: 0.5, y: 0.5 }, pan.offset(), { width: 390, height: 844 })
+    expect(at.x).toBeCloseTo(0.4)
+    expect(at.y).toBeCloseTo(0.4)
   })
 
   it("tells who draws it when it moves, and only then", () => {
@@ -184,7 +203,7 @@ describe("the sky's pan", () => {
   })
 
   describe("with reduced motion", () => {
-    it("moves only under the hand: no coasting, no glide, no soft edge", () => {
+    it("moves only under the hand: no coasting and no glide", () => {
       const pan = make({ reduced: true })
       flick(pan, 20)
       expect(pan.offset()).toEqual({ x: 120, y: 0 })
@@ -193,17 +212,17 @@ describe("the sky's pan", () => {
       expect(pan.offset()).toEqual({ x: 80, y: 15 })
       pan.grab()
       pan.drag(9000, 0, 0.016)
-      expect(pan.offset().x).toBe(REACH.x)
+      expect(pan.offset().x).toBe(9080)
       pan.release(true)
       pan.home()
-      expect(pan.offset()).toEqual({ x: 0, y: 0 })
+      expect(pan.offset()).toEqual({ x: 2 * WORLD.x, y: 0 })
       expect(pan.step(DT)).toBe(false)
     })
   })
 })
 
 describe("a sky that follows the ship", () => {
-  it("goes where it is told within its bounds, while the hand, the wheel and the keys are off", () => {
+  it("goes where it is told, while the hand, the wheel and the keys are off", () => {
     const pan = make()
     pan.setEnabled(false)
     const moved = vi.fn()
@@ -216,7 +235,7 @@ describe("a sky that follows the ship", () => {
     settle(pan)
     expect(pan.offset()).toEqual({ x: 60, y: -20 })
     pan.follow({ x: 9000, y: -9000 })
-    expect(pan.offset()).toEqual({ x: REACH.x, y: -REACH.y })
+    expect(pan.offset()).toEqual({ x: 9000, y: -9000 })
   })
 
   it("stays there, and is the visitor's again, once the ship is let go", () => {
@@ -229,5 +248,71 @@ describe("a sky that follows the ship", () => {
     pan.home()
     settle(pan)
     expect(pan.offset()).toEqual({ x: 0, y: 0 })
+  })
+})
+
+describe("a sky pushed from the edge of the screen", () => {
+  it("gathers its speed little by little, keeps it, and coasts to a stop when it is let go", () => {
+    const pan = make()
+    const heard = vi.fn()
+    pan.subscribe(heard)
+    pan.push({ x: -500, y: 0 })
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(pan.pushed()).toBe(true)
+    const steps: number[] = []
+    for (let i = 0; i < 180; i++) {
+      const before = pan.offset().x
+      expect(pan.step(DT)).toBe(true)
+      steps.push(before - pan.offset().x)
+    }
+    for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeGreaterThanOrEqual(steps[i - 1]! - 1e-9)
+    expect(steps[0]!).toBeLessThan(1)
+    expect(steps.at(-1)! / DT).toBeCloseTo(500, -1)
+    pan.push(null)
+    const left = pan.offset().x
+    const took = settle(pan)
+    expect(pan.offset().x).toBeLessThan(left - 20)
+    expect(took).toBeGreaterThan(0.2)
+    expect(took).toBeLessThan(1)
+  })
+
+  it("turns with the hand without stopping", () => {
+    const pan = make()
+    pan.push({ x: -500, y: 0 })
+    for (let i = 0; i < 60; i++) pan.step(DT)
+    pan.push({ x: -350, y: 350 })
+    const before = pan.offset()
+    for (let i = 0; i < 60; i++) pan.step(DT)
+    expect(pan.offset().x).toBeLessThan(before.x - 200)
+    expect(pan.offset().y).toBeGreaterThan(100)
+  })
+
+  it("halts at once when it is told, under a press, and when the sky is switched off; and never starts then", () => {
+    for (const end of [(p: ReturnType<typeof make>) => p.halt(), (p: ReturnType<typeof make>) => p.grab(), (p: ReturnType<typeof make>) => p.setEnabled(false)]) {
+      const pan = make()
+      pan.push({ x: 0, y: 500 })
+      for (let i = 0; i < 30; i++) pan.step(DT)
+      end(pan)
+      const at = pan.offset()
+      expect(pan.pushed()).toBe(false)
+      expect(pan.step(DT)).toBe(false)
+      expect(pan.offset()).toEqual(at)
+    }
+    const pan = make()
+    pan.setEnabled(false)
+    pan.push({ x: 0, y: 500 })
+    expect(pan.pushed()).toBe(false)
+  })
+
+  it("with less motion goes slower, at one speed from start to end", () => {
+    const pan = make({ reduced: true })
+    pan.push({ x: -500, y: 0 })
+    pan.step(DT)
+    const first = -pan.offset().x
+    pan.step(DT)
+    expect(-pan.offset().x).toBeCloseTo(first * 2)
+    expect(first / DT).toBeLessThan(300)
+    pan.push(null)
+    expect(pan.step(DT)).toBe(false)
   })
 })

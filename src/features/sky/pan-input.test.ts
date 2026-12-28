@@ -8,6 +8,7 @@ let sky: HTMLElement
 let pan: SkyPan
 let detach: () => void
 const explored = vi.fn()
+let caught = false
 const starClick = vi.fn()
 
 beforeEach(() => {
@@ -19,7 +20,8 @@ beforeEach(() => {
   pan = createSkyPan()
   pan.resize({ width: 1440, height: 900 })
   pan.setEnabled(true)
-  detach = attachPan({ stage, sky, pan, onExplore: explored })
+  caught = false
+  detach = attachPan({ stage, sky, pan, onExplore: explored, caught: () => caught })
 })
 afterEach(() => {
   detach()
@@ -102,6 +104,21 @@ describe("dragging", () => {
     drag(el("gas"), 80, 0, { button: 2 })
     settle()
     expect(pan.offset()).toEqual({ x: 0, y: 0 })
+  })
+
+  it("starts on the ship that rests over it too, whose click is then not one", () => {
+    const click = vi.fn()
+    el("hud").addEventListener("click", click)
+    el("hud").dataset.dragsSky = ""
+    drag(el("hud"), 80, 0, { pointerType: "touch" })
+    fireEvent.click(el("hud"))
+    expect(pan.offset().x).toBe(80)
+    expect(click).not.toHaveBeenCalled()
+    settle()
+    down(el("hud"), 500, 400)
+    up(el("hud"), 500, 400)
+    fireEvent.click(el("hud"))
+    expect(click).toHaveBeenCalledTimes(1)
   })
 
   it("leaves two fingers to the browser's own zoom", () => {
@@ -241,6 +258,14 @@ describe("the keyboard", () => {
     expect(pan.offset()).toEqual({ x: 0, y: 0 })
   })
 
+  it("goes home the shortest way, and home again is wherever the world has come round to", () => {
+    pan.follow({ x: 3700, y: 0 })
+    key("Home")
+    settle()
+    expect(pan.offset()).toEqual({ x: 3744, y: 0 })
+    expect(key("Home").defaultPrevented).toBe(false)
+  })
+
   it("leaves them alone while typing, in a dialog, on a control that needs them, or with a modifier", () => {
     const quiet = (html: string) => {
       const box = document.createElement("div")
@@ -289,6 +314,122 @@ describe("the double tap", () => {
     tap(el("star"), 300, 300)
     settle()
     expect(pan.offset()).toEqual({ x: 90, y: 30 })
+  })
+})
+
+describe("the mouse at an edge of the screen", () => {
+  const hover = (x: number, y: number, { t = el("gas"), ...over }: Over & { t?: Element } = {}) => move(t, x, y, { buttons: 0, ...over })
+  /** Comes from the middle to a point, as a hand does. */
+  const go = (x: number, y: number, over: Over & { t?: Element } = {}) => {
+    hover(720, 450)
+    hover(x, y, over)
+  }
+
+  it.each([
+    ["right", 1430, 450, -1, 0], ["left", 10, 450, 1, 0], ["top", 720, 8, 0, 1], ["bottom", 720, 892, 0, -1],
+    ["top right", 1432, 8, -1, 1], ["top left", 8, 8, 1, 1], ["bottom right", 1432, 892, -1, -1], ["bottom left", 8, 892, 1, -1],
+  ] as const)("moves the sky to show what is past the %s, for as long as it stays", (_name, x, y, sx, sy) => {
+    go(x, y)
+    vi.advanceTimersByTime(150)
+    expect(pan.offset()).toEqual({ x: 0, y: 0 })
+    vi.advanceTimersByTime(1500)
+    const first = pan.offset()
+    expect([Math.sign(first.x), Math.sign(first.y)]).toEqual([sx, sy])
+    expect(stage.dataset.panning).toBe("edge")
+    expect(explored).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(9000)
+    expect(Math.hypot(pan.offset().x, pan.offset().y)).toBeGreaterThan(3800)
+    hover(720, 450)
+    settle()
+    const left = pan.offset()
+    expect(stage.dataset.panning).toBeUndefined()
+    vi.advanceTimersByTime(2000)
+    expect(pan.offset()).toEqual(left)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("does nothing when it only crosses the strip on its way out, and stops at once when it goes out", () => {
+    go(1420, 450)
+    vi.advanceTimersByTime(120)
+    document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))
+    settle()
+    expect(pan.offset()).toEqual({ x: 0, y: 0 })
+    go(1420, 450)
+    vi.advanceTimersByTime(1200)
+    const { x } = pan.offset()
+    expect(x).toBeLessThan(-50)
+    document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))
+    settle()
+    expect(pan.offset().x).toBe(x)
+  })
+
+  it("asks for nothing by being there: not coming into the window, nor after the way back from a place", () => {
+    hover(1430, 450)
+    hover(1434, 460)
+    settle()
+    expect(pan.offset()).toEqual({ x: 0, y: 0 })
+    hover(720, 450)
+    pan.setEnabled(false)
+    hover(60, 40, { t: el("hud") })
+    pan.setEnabled(true)
+    hover(62, 41)
+    settle()
+    expect(pan.offset()).toEqual({ x: 0, y: 0 })
+    go(62, 41)
+    settle()
+    expect(pan.offset().y).toBeGreaterThan(0)
+  })
+
+  it("never moves it over a control, or while the reticle is on one", () => {
+    for (const id of ["star", "hud"]) {
+      go(1430, 450, { t: el(id) })
+      settle()
+    }
+    caught = true
+    go(1430, 450)
+    settle()
+    expect(pan.offset()).toEqual({ x: 0, y: 0 })
+    caught = false
+    go(1430, 450)
+    vi.advanceTimersByTime(1200)
+    hover(1428, 460, { t: el("hud") })
+    settle()
+    const at = pan.offset()
+    vi.advanceTimersByTime(2000)
+    expect(pan.offset()).toEqual(at)
+  })
+
+  it("never moves it during a press, nor right after it", () => {
+    go(1430, 450)
+    vi.advanceTimersByTime(900)
+    down(el("gas"), 1430, 450)
+    const at = pan.offset()
+    move(el("gas"), 1431, 451)
+    settle()
+    expect(pan.offset()).toEqual(at)
+    up(el("gas"), 1431, 451)
+    settle()
+    expect(pan.offset()).toEqual(at)
+  })
+
+  it("holds still under a dialog, whoever opened it", () => {
+    go(1430, 450)
+    vi.advanceTimersByTime(900)
+    const dialog = document.createElement("div")
+    dialog.setAttribute("role", "dialog")
+    stage.append(dialog)
+    settle()
+    const at = pan.offset()
+    go(1430, 450)
+    settle()
+    expect(pan.offset()).toEqual(at)
+  })
+
+  it.each(["touch", "pen"])("is not for a %s", (pointerType) => {
+    hover(720, 450, { pointerType })
+    hover(1430, 450, { pointerType })
+    settle()
+    expect(pan.offset()).toEqual({ x: 0, y: 0 })
   })
 })
 

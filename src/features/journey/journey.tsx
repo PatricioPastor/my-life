@@ -21,11 +21,13 @@ import { hush } from "@/features/content/reader/now-playing"
 import { ContextPanel, MagneticCursor, type CursorTarget } from "@/features/cursor"
 import { MemoriesSpace } from "@/features/memories"
 import { useReducedMotion } from "@/features/onboarding/reader/use-reduced-motion"
-import { ORB_CURSOR_ID, ORB_PORTAL, Orb, type OrbPlace } from "@/features/orb"
+import { ORB_CURSOR_ID, ORB_PORTAL, Orb, type OrbLayer, type OrbPlace } from "@/features/orb"
 import { AsciiTunnel } from "@/features/portal/ascii-tunnel"
 import type { Project } from "@/features/projects"
 import { Ship, type Bell, type ShipAction, type ShipHandle, type ShipSky, type ShipTarget, type ShipView } from "@/features/ship"
-import { HalftoneSky, onScreen, resolveSkyParams, type HalftoneSkyHandle, type Offset } from "@/features/sky"
+import {
+  HalftoneSky, offsetOf, offsetOfPlace, onScreen, resolveSkyParams, worldSize, type HalftoneSkyHandle, type Offset,
+} from "@/features/sky"
 import { track } from "@/shared/analytics"
 import { BAR_CONTROL, BAR_LEFT, BAR_TOP } from "@/shared/lib/top-bar"
 import { AccessNotice } from "./access-notice"
@@ -60,6 +62,7 @@ import { planetBox, skyKeepOut, tagKeepOut } from "./sky-keep-out"
 import { starCopy } from "./star-copy"
 import { themeVars } from "./theme"
 import { useSkyPan } from "./use-sky-pan"
+import { WayHome } from "./way-home"
 
 const FACET_IDS = FACETS.map((f) => f.id)
 
@@ -156,7 +159,7 @@ export function Journey({
   const skyRef = useRef<HalftoneSkyHandle>(null)
   const zoomRef = useRef<HTMLDivElement>(null)
   const starsRef = useRef<StarLayer>(null)
-  const orbLayerRef = useRef<HTMLDivElement>(null)
+  const orbLayerRef = useRef<OrbLayer>(null)
   const stageRef = useRef<HTMLElement>(null)
   const [stage, setStage] = useState<HTMLElement | null>(null)
   const [cursorTarget, setCursorTarget] = useState<CursorTarget | null>(null)
@@ -235,7 +238,7 @@ export function Journey({
     setCursorTarget(target)
   }, [])
 
-  // The sky is somewhat larger than the screen, and the visitor may move it: with a hand, the trackpad or the arrows.
+  // The sky goes on past the screen without end, and the visitor may move it: from an edge, with a hand, the trackpad or the arrows.
   const canExplore = !work
   const exploring = canExplore && explorable && screen === "sky" && panel === null && !flying
   const [explored, setExplored] = useState(false)
@@ -248,6 +251,7 @@ export function Journey({
     stageRef,
     zoomRef,
     sky: skyRef,
+    caught: capturedRef,
     onExplore: () => {
       if (measured.current) return
       measured.current = true
@@ -262,16 +266,48 @@ export function Journey({
     setHintUp(shown)
   }, [])
 
+  // Whether any star is in the view: with none, one quiet word offers the way back.
+  const [lost, setLost] = useState(false)
+  const lostRef = useRef(false)
+  const lookForStars = useCallback(() => {
+    if (!canExplore) return
+    const [size, offset, orb] = [pan.size(), pan.offset(), orbPlace.current]
+    const inView = (x: number, y: number) => x > 0 && x < 1 && y > 0 && y < 1
+    const none = !(
+      FACETS.some((f) => {
+        const at = onScreen(f, offset, size)
+        return inView(at.x, at.y)
+      }) || (orb !== null && orb.shown > 0 && inView(orb.x / size.width, orb.y / size.height))
+    )
+    if (none === lostRef.current) return
+    lostRef.current = none
+    setLost(none)
+  }, [pan, canExplore])
+  // The ship gives the controls back first: the way home is the sky's own.
+  const homing = useRef(false)
+  useEffect(() => {
+    if (!exploring || !homing.current) return
+    homing.current = false
+    pan.home()
+  }, [exploring, pan])
+  const onHome = (byKeyboard: boolean) => {
+    if (flying) {
+      homing.current = true
+      shipRef.current?.letGo()
+    } else pan.home()
+    // The button is about to go: the keyboard goes on from the first star.
+    if (byKeyboard) stageRef.current?.querySelector<HTMLElement>("[data-stars] button")?.focus({ preventScroll: true })
+  }
+
   // Stable, so the sky's render loop never re-subscribes; it moves what hangs in the sky without React state, on the
   // same frame and by the same whole pixels as the picture.
   const drawnPan = useRef(REST)
   const placeLayers = useCallback(() => {
     const moved = drawnPan.current
     starsRef.current?.place(parallaxRef.current.state, canExplore ? moved : undefined, pan.size())
-    const orbLayer = orbLayerRef.current
-    const transform = moved.x === 0 && moved.y === 0 ? "" : `translate(${moved.x}px, ${moved.y}px)`
-    if (orbLayer && orbLayer.style.transform !== transform) orbLayer.style.transform = transform
-  }, [pan, canExplore])
+    orbLayerRef.current?.place(moved)
+    lookForStars()
+  }, [pan, canExplore, lookForStars])
   const onLayerShift = useCallback((x: number, y: number, moved: Offset) => {
     const p = parallaxRef.current
     const now = performance.now()
@@ -291,14 +327,19 @@ export function Journey({
     (width: number, height: number) => {
       const { state } = parallaxRef.current
       const at = pan.offset()
-      const boxes = tagKeepOut(width, height, { x: state.x + at.x, y: state.y + at.y }, planet, at, (id) => starsRef.current?.turned(id) ?? false)
+      const boxes = tagKeepOut(width, height, state, planet, at, (id) => starsRef.current?.turned(id) ?? false)
       if (hintShown.current) boxes.push(hintBox(width, height))
       return boxes
     },
     [planet, pan],
   )
   const orbView = useMemo(
-    () => (canExplore ? { offset: pan.offset, subscribe: pan.subscribe, controls: NO_CONTROLS, onReach: pan.reveal } : undefined),
+    () => (canExplore
+        ? {
+            offset: pan.offset, world: () => worldSize(pan.size()), offsetOf: (at: Offset) => offsetOf(at, pan.offset(), pan.size()),
+            subscribe: pan.subscribe, controls: NO_CONTROLS, onReach: pan.reveal,
+          }
+        : undefined),
     [canExplore, pan],
   )
 
@@ -325,13 +366,13 @@ export function Journey({
   const shipSky = useMemo<ShipSky>(() => {
     const targets = () => {
       const { width, height } = pan.size()
-      const moved = pan.offset()
       const { state } = parallaxRef.current
       const reach = width < NARROW_PX ? STAR_REACH.narrow : STAR_REACH.wide
       const point = (x: number, y: number) => ({ left: x, right: x, top: y, bottom: y })
-      const stars: ShipTarget[] = FACETS.map((f) => ({
-        id: f.id, kind: "star", box: point(f.x * width + state.x + moved.x, (1 - f.y) * height + state.y + moved.y), ...reach,
-      }))
+      const stars: ShipTarget[] = FACETS.map((f) => {
+        const moved = offsetOfPlace(f, pan.offset(), pan.size())
+        return { id: f.id, kind: "star", box: point(f.x * width + state.x + moved.x, (1 - f.y) * height + state.y + moved.y), ...reach }
+      })
       const orb = orbPlace.current
       if (orb && orb.shown > 0) {
         stars.push({ id: ORB_CURSOR_ID, kind: "memories", box: point(orb.x, orb.y), wake: orb.lens + ORB_WAKE_PX, core: Math.max(orb.lens * 0.8, 28) })
@@ -693,6 +734,7 @@ export function Journey({
       )}
 
       {exploring && !notice && <ExploreHint explored={explored} onShown={onHintShown} />}
+      {!work && explorable && screen === "sky" && panel === null && !notice && <WayHome lost={lost} onHome={onHome} />}
       {!work && screen === "sky" && notice && (
         <AccessNotice reason={notice.reason} username={notice.username} onClose={() => setNotice(null)} />
       )}
@@ -712,7 +754,7 @@ export function Journey({
           onAction={onShipAction}
           reduced={reduced}
           slow={slow}
-          quiet={hintUp || notice !== null || panel !== null}
+          quiet={hintUp || lost || notice !== null || panel !== null}
           onNear={onShipNear}
           onFlying={setFlying}
         />

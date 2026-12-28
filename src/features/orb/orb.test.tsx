@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Rect } from "./orb-path"
-import { Orb, type OrbProps } from "./orb"
+import { createRef } from "react"
+import { Orb, type OrbLayer, type OrbProps } from "./orb"
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -453,16 +454,23 @@ describe("Orb locked", () => {
 })
 
 describe("Orb in a sky that moves", () => {
+  /** jsdom's window is 1024 x 768; the world comes round every so much. */
+  const WORLD = { x: 2662, y: 1690 }
+  const copy = (at: number, to: number, round: number) => at + round * Math.round((to - at) / round)
   const button = () => screen.getByRole("button", { name: "Agregar recuerdo" })
   const mover = () => button().parentElement as HTMLElement
   const last = (orb: ReturnType<typeof setup>["orb"]) => orb.mock.calls.at(-1)![0]
-  function setupView(offset = { x: 0, y: 0 }) {
+  function setupView(offset = { x: 0, y: 0 }, over: Partial<OrbProps> = {}) {
     const listeners = new Set<() => void>()
     const state = { offset }
     const onReach = vi.fn()
     const controls = vi.fn((): Rect[] => [{ left: 0, top: 0, right: 240, bottom: 96 }])
     const view = {
       offset: () => state.offset,
+      world: () => WORLD,
+      offsetOf: (at: { x: number; y: number }) => ({
+        x: copy(state.offset.x, 512 - at.x, WORLD.x), y: copy(state.offset.y, 384 - at.y, WORLD.y),
+      }),
       controls,
       subscribe: (l: () => void) => (listeners.add(l), () => listeners.delete(l)),
       onReach,
@@ -471,7 +479,8 @@ describe("Orb in a sky that moves", () => {
       state.offset = next
       act(() => listeners.forEach((l) => l()))
     }
-    return { ...setup({ view, tagKeepOut: () => [] }), onReach, move }
+    const made = setup({ view, tagKeepOut: () => [], ...over })
+    return { ...made, container: made.view.container, onReach, move }
   }
 
   it("belongs to the sky: it is painted, and opened, by its place in it, wherever the view is", async () => {
@@ -485,6 +494,26 @@ describe("Orb in a sky that moves", () => {
     expect(Math.abs(last(moved.orb).y - y)).toBeLessThan(2)
     fireEvent.click(button())
     expect(moved.onOpen.mock.calls[0]![0].x).toBeCloseTo(last(moved.orb).x / 1024, 2)
+  })
+
+  it("is drawn at its copy nearest to the view: after any rounds of the world it is where it always was", async () => {
+    const places: { x: number; y: number }[] = []
+    for (const rounds of [0, 1, -3, 5000]) {
+      const layer = createRef<OrbLayer>()
+      const onPlace = vi.fn()
+      const offset = { x: rounds * WORLD.x + 40, y: -rounds * WORLD.y }
+      const view = setupView(offset, { layerRef: layer, onPlace })
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+      act(() => layer.current!.place(offset))
+      expect(view.container.querySelector<HTMLElement>("[data-orb-layer]")!.style.transform).toBe("translate(40px, 0px)")
+      const { x, y } = onPlace.mock.lastCall![0]
+      places.push({ x, y })
+      cleanup()
+    }
+    for (const at of places) {
+      expect(Math.abs(at.x - places[0]!.x)).toBeLessThan(1)
+      expect(Math.abs(at.y - places[0]!.y)).toBeLessThan(1)
+    }
   })
 
   it("steps back under a control: no light, no name and nothing to press, but still there for the keyboard", async () => {

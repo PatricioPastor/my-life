@@ -5,6 +5,7 @@ import { createCellTarget } from "./cell-target"
 import { sampleDrawCost } from "./draw-cost"
 import { driftPos } from "./drift"
 import { oklabOf } from "./film"
+import { farOf, originFor, type Far } from "./far"
 import { easeFocus, focusFx, stepFocusAmount } from "./focus"
 import { looseStarsBeside } from "./loose-stars"
 import { gasBody } from "./gas-body"
@@ -14,7 +15,7 @@ import { QUALITY_LEVELS, UNCOVER_MS, frameDrawn, guessLevel, holdQuality, resize
 import { SKY_UNIFORM_SLOTS, buildCellFragment, buildScreenFragment, buildSkyFragment, uniformName } from "./shaders"
 import type { SkyParams } from "./sky-params"
 import { layoutSkySparkles, pickTint, pushSparkle, type Sparkle, type SparkleAnchor } from "./sparkles"
-import type { Offset } from "./world"
+import { nearestCopy, worldSize, type Offset } from "./world"
 
 export interface SkyRendererOptions {
   /** Read every frame, so param changes apply without restarting WebGL. */
@@ -94,6 +95,7 @@ function createPass(ctx: WebGL2RenderingContext, program: WebGLProgram) {
       focusTime: loc("uFocusTime"), focusMotion: loc("uFocusMotion"), focusFx: loc("uFocusFx"), focusArms: loc("uFocusArms"),
       partCount: loc("uPartCount"), part: loc("uPart"), partAt: loc("uPartAt"),
       orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"), body: loc("uBody"),
+      far: loc("uFar"), farRiver: loc("uFarRiver"), farCell: loc("uFarCell"),
     },
   }
 }
@@ -103,7 +105,8 @@ type Pass = ReturnType<typeof createPass>
 /**
  * The living sky: raw WebGL2. The gas is drawn once per cell of the halftone grid into a small texture, then one screen
  * pass reads it and draws the stars over it; a GPU that cannot do that gets both in a single, slower pass. Coordinates in
- * and out are 0..1 of the resting view with y up (a panned sky shows more, see world.ts). The shaders link in the
+ * and out are 0..1 of the resting view with y up; what hangs there is drawn at its copy nearest to the view (world.ts),
+ * over a gas that goes on for ever (far.ts). The shaders link in the
  * background (see `onReady`), and on a device that cannot keep up the resolution steps down by itself (see quality.ts).
  * Returns null when WebGL2 is unavailable so the caller can show a fallback.
  */
@@ -141,7 +144,9 @@ export function createSkyRenderer(
   const flare = new Float32Array(MAX_SPARKS)
   const sparkA = new Float32Array(MAX_SPARKS * 4)
   const sparkB = new Float32Array(MAX_SPARKS * 4)
-  const ripples = new Float32Array(MAX_RIPPLES * 4)
+  /** Where in the sky (CSS px, y up), when and how strong. */
+  const ripples = Array.from({ length: MAX_RIPPLES }, () => ({ x: 0, y: 0, at: 0, strength: 0 }))
+  const rippleData = new Float32Array(MAX_RIPPLES * 4)
   const tints = new Float32Array(12)
   let rippleNext = 0
   let parts: { way: readonly number[]; at: number; seconds: number }[] = []
@@ -169,6 +174,10 @@ export function createSkyRenderer(
   let movedFrame = 0
   // Focus: `focusIndex` is the star shown (kept while it fades out); `focusAmount` ramps 0..1 linearly.
   let focusWant = 0
+  /** The origin the shader counts from, and what it is told of it: worked out again only when it moves. */
+  let origin: Offset = { x: 0, y: 0 }
+  let far: Far | null = null
+  let farFor = ""
   let focusIndex = -1
   let focusAmount = 0
   let focusStart = 0
@@ -176,6 +185,7 @@ export function createSkyRenderer(
   let body = 0
   let bodyWant = 0
   let weighedAt = -Infinity
+  let weighedFrom = ""
   let raf = 0
   let visible = true
   let alive = true
@@ -195,6 +205,14 @@ export function createSkyRenderer(
     ]
   }
   const pan = () => opts.getPan?.() ?? NO_PAN
+  /** Where in the sky (CSS px, y up) a place of the resting view (0..1) is drawn: at its copy nearest to the view. */
+  const placed = (x: number, y: number): Offset => {
+    const at = { x: x * cssW, y: y * cssH }
+    if (!opts.getPan) return at
+    const moved = opts.getPan()
+    const world = worldSize({ width: cssW, height: cssH })
+    return { x: nearestCopy(at.x, cssW / 2 - moved.x, world.x), y: nearestCopy(at.y, cssH / 2 + moved.y, world.y) }
+  }
   const touch = (x: number, y: number) => {
     targetX = x
     targetY = y
@@ -208,7 +226,7 @@ export function createSkyRenderer(
     leans = true
   }
   const ripple = (x: number, y: number, now: number, strength = 1) => {
-    ripples.set([x * cssW, y * cssH, now, reduced ? 0 : strength], rippleNext * 4)
+    ripples[rippleNext] = { ...placed(x, y), at: now, strength: reduced ? 0 : strength }
     rippleNext = (rippleNext + 1) % MAX_RIPPLES
     if (reduced) paint()
   }
@@ -289,8 +307,8 @@ export function createSkyRenderer(
     const dt = Math.min(Math.max(t - lastClock, 0), 0.1)
     lastClock = t
 
-    // With no hand on it, the lamp wanders so the sky never sits dead.
-    const idle = !inside || performance.now() / 1000 - lastTouched > 6
+    // With no hand on it, the lamp wanders so the sky never sits dead. With less motion it stays where it was left.
+    const idle = !reduced && (!inside || performance.now() / 1000 - lastTouched > 6)
     const g = driftPos(t * 0.6)
     // From here on y goes up.
     const density = canvas.width / cssW
@@ -298,9 +316,20 @@ export function createSkyRenderer(
     const moved = pan()
     const panX = snapPan(moved.x, step)
     const panY = -snapPan(moved.y, step) + 0
+    const next = { x: originFor(panX, p.pixel), y: originFor(panY, p.pixel) }
+    const side = Math.min(cssW, cssH)
+    const known = [next.x, next.y, side, p.scale, p.bandAngle, p.pixel].join()
+    if (known !== farFor) {
+      farFor = known
+      origin = next
+      far = farOf(origin, side, p)
+    }
+    // As the shader counts: from the origin.
+    const [nearX, nearY] = [panX + origin.x, panY + origin.y]
     if (aimedAt) {
-      targetX = clamp01(aimedAt.x + panX / cssW)
-      targetY = clamp01(aimedAt.y + panY / cssH)
+      const at = placed(aimedAt.x, aimedAt.y)
+      targetX = clamp01((at.x + panX) / cssW)
+      targetY = clamp01((at.y + panY) / cssH)
     }
     // The light and the lean belong to the screen, so the parallax stays as small wherever the sky is.
     const wantX = idle ? g[0] : targetX
@@ -326,10 +355,11 @@ export function createSkyRenderer(
     for (let i = 0; i < n; i++) {
       const s = sparks[i]
       const reach = s.reach * minSide
-      const d = Math.hypot((s.x - lampX) * cssW + panX, (s.y - lampY) * cssH + panY)
+      const at = placed(s.x, s.y)
+      const d = Math.hypot(at.x + panX - lampX * cssW, at.y + panY - lampY * cssH)
       const want = reduced ? 0 : Math.exp(-(d * d) / Math.max(reach * reach * 0.6, 400))
       flare[i] += (want - flare[i]) * (reduced ? 1 : 1 - Math.exp(-dt * 6))
-      sparkA.set([s.x * cssW, s.y * cssH, reach, s.born], i * 4)
+      sparkA.set([at.x - origin.x, at.y - origin.y, reach, s.born], i * 4)
       sparkB.set([s.tint, s.phase, flare[i], Math.max(s.core * minSide, 1.5)], i * 4)
     }
 
@@ -343,21 +373,33 @@ export function createSkyRenderer(
     if (parts.length > 0) {
       parts = parts.filter((p) => t < p.at + p.seconds + PART_CLOSES_S)
       parts.forEach(({ way, at, seconds }, i) => {
-        partWays.set(way, i * 4)
+        partWays.set([way[0] - origin.x, way[1] - origin.y, way[2] - origin.x, way[3] - origin.y], i * 4)
         partTimes.set([at, seconds], i * 2)
       })
     }
 
-    if (t - weighedAt >= WEIGH_S || t < weighedAt) {
+    ripples.forEach(({ x, y, at, strength }, i) => rippleData.set([x - origin.x, y - origin.y, at, strength], i * 4))
+
+    const at = `${panX} ${panY}`
+    if (reduced && at !== weighedFrom) {
+      // Its clock stands still: what it is made of is weighed as the view moves, and follows it at once.
+      weighedFrom = at
+      body = bodyWant = gasBody(t, cssW, cssH, p, { x: -panX, y: -panY })
+    } else if (t - weighedAt >= WEIGH_S || t < weighedAt) {
       // After a pause the gas has gone far from what was weighed: it starts from what it is now.
       const late = t - weighedAt > WEIGH_S * 3
       weighedAt = t
-      bodyWant = gasBody(t, cssW, cssH, p)
+      bodyWant = gasBody(t, cssW, cssH, p, { x: -panX, y: -panY })
       if (late) body = bodyWant
     }
     body += (bodyWant - body) * (1 - Math.exp(-dt * BODY_RATE))
 
     const o = orbUniforms(orbGlow, cssH)
+    if (orbGlow) {
+      const at = placed(orbGlow.x / cssW, 1 - orbGlow.y / cssH)
+      ;[o.orb[0], o.orb[1]] = [at.x - origin.x, at.y - origin.y]
+    }
+    const planet = placed(p.planetX, p.planetY)
     const feed = (pass: Pass) => {
       const { at: U } = pass
       ctx.useProgram(pass.program)
@@ -377,9 +419,12 @@ export function createSkyRenderer(
       ctx.uniform2f(U.res, canvas.width, canvas.height)
       ctx.uniform1f(U.dpr, density)
       ctx.uniform1f(U.time, t)
-      ctx.uniform2f(U.pan, panX, panY)
-      ctx.uniform2f(U.cellFrom, firstCell(panX, p.pixel, density), firstCell(panY, p.pixel, density))
-      ctx.uniform2f(U.pointer, lampX * cssW - panX, lampY * cssH - panY)
+      ctx.uniform2f(U.pan, nearX, nearY)
+      ctx.uniform2f(U.cellFrom, firstCell(nearX, p.pixel, density), firstCell(nearY, p.pixel, density))
+      ctx.uniform2f(U.pointer, lampX * cssW - nearX, lampY * cssH - nearY)
+      ctx.uniform4fv(U.far, far!.noise)
+      ctx.uniform2f(U.farRiver, ...far!.river)
+      ctx.uniform2f(U.farCell, ...far!.cells)
       ctx.uniform1f(U.pointerOn, lampOn)
       ctx.uniform2f(U.look, lookX, lookY)
       ctx.uniform1i(U.sparkCount, n)
@@ -397,13 +442,13 @@ export function createSkyRenderer(
       ctx.uniform1f(U.body, body)
       ctx.uniform4fv(U.spark, sparkA)
       ctx.uniform4fv(U.sparkB, sparkB)
-      ctx.uniform4fv(U.ripple, ripples)
+      ctx.uniform4fv(U.ripple, rippleData)
       ctx.uniform1i(U.partCount, parts.length)
       if (parts.length > 0) {
         ctx.uniform4fv(U.part, partWays)
         ctx.uniform2fv(U.partAt, partTimes)
       }
-      ctx.uniform4f(U.planet, p.planetX * cssW, p.planetY * cssH, p.planetRadius * minSide, p.planet ? 1 : 0)
+      ctx.uniform4f(U.planet, planet.x - origin.x, planet.y - origin.y, p.planetRadius * minSide, p.planet ? 1 : 0)
     }
 
     ctx.bindVertexArray(vao)
@@ -438,7 +483,7 @@ export function createSkyRenderer(
 
   function resize() {
     const changed = fit()
-    if (changed) weighedAt = -Infinity
+    if (changed) [weighedAt, weighedFrom] = [-Infinity, ""]
     if (changed) quality = resizedQuality(quality, performance.now())
     if (changed || reduced) paint()
   }
@@ -569,8 +614,8 @@ export function createSkyRenderer(
       if (reduced || !passes) return []
       const p = opts.getParams()
       const { x: panX, y: panY } = pan()
-      const placed = (at: Offset) => ({ x: at.x - panX, y: cssH - at.y + panY })
-      const [a, b] = [placed(from), placed(to)]
+      const inSky = (at: Offset) => ({ x: at.x - panX, y: cssH - at.y + panY })
+      const [a, b] = [inSky(from), inSky(to)]
       parts = [...parts.slice(1 - MAX_PARTS), { way: [a.x, a.y, b.x, b.y], at: clock(), seconds }]
       const lean = (depth: number) =>
         [Math.floor(lookX * p.parallax * depth * 28), Math.floor(lookY * p.parallax * depth * 28)] as const

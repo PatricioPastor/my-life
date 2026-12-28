@@ -325,14 +325,38 @@ describe("the ship at rest", () => {
       expect(at()).toEqual(before)
     })
 
-    it("taken from there, it flies from there, and does not go into what was behind", async () => {
+    it("taken from there, it flies from there", async () => {
+      start()
+      await run(8)
+      pilot!.cabin(BAY)
+      await run(1)
+      expect(pilot!.take()).toBe(true)
+      expect(Math.hypot(at().x - BAY.x, at().y - BAY.y)).toBeLessThan(2)
+    })
+
+    it.each([[1440, 900], [390, 844]])("taken from over a star or its name, it lands beside it without a jump, at %i x %i", async (width, height) => {
+      size = { width, height }
+      start()
+      page.innerHTML = `<button data-cursor-id="writing" data-at="${width / 2 - 24},${height * 0.21 - 24},120,48">Escritos</button>`
+      await run(8)
+      const [x, y] = [width / 2, height * 0.21]
+      pilot!.cabin({ ...BAY, x, y })
+      await run(1)
+      expect(pilot!.take()).toBe(true)
+      expect(Math.hypot(picture().x - x, picture().y - y)).toBeLessThan(4)
+      expect(clearance(at(), boxes())).toBeGreaterThan(width < 700 ? 38 : RADIUS)
+      expect(Math.hypot(at().x - x, at().y - y)).toBeLessThan(260)
+      await run(1)
+      expect(Math.hypot(picture().x - at().x, picture().y - at().y)).toBeLessThan(2)
+    })
+
+    it("does not go into what was behind", async () => {
       start()
       await run(8)
       const [x, y] = STARS.writing!
       pilot!.cabin({ ...BAY, x, y })
       await run(1)
       expect(pilot!.take()).toBe(true)
-      expect(Math.hypot(at().x - x, at().y - y)).toBeLessThan(2)
       await run(3)
       expect(calls.onEntered).not.toHaveBeenCalled()
       key("KeyW")
@@ -384,23 +408,109 @@ describe("the ship at rest", () => {
   })
 })
 
+describe("a visitor who comes to the ship", () => {
+  const hover = (x: number, y: number) => stage.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, pointerType: "mouse", bubbles: true }))
+  /** Sets it off across the screen, by putting something where it is. */
+  async function drifting() {
+    start()
+    await run(8)
+    const { x, y } = at()
+    page.innerHTML = `<p data-at="${x - 200},${y - 200},260,260">Un aviso</p>`
+    await run(0.4)
+    page.innerHTML = ""
+    await until(() => engine.frame.speed > 60)
+    await run(0.3)
+  }
+
+  it("finds it waiting: drifting, it stops as the pointer comes near, turns a little to it, and goes on when it leaves", async () => {
+    await drifting()
+    const nose = engine.frame.angle
+    const before = at()
+    hover(before.x + 130, before.y + 20)
+    await run(0.7)
+    const stopped = at()
+    expect(engine.frame.speed).toBeLessThan(2)
+    expect(Math.hypot(stopped.x - before.x, stopped.y - before.y)).toBeLessThan(70)
+    await run(1.5)
+    expect(Math.hypot(at().x - stopped.x, at().y - stopped.y)).toBeLessThan(3)
+    const turned = Math.abs(shortest(nose, engine.frame.angle))
+    expect(turned).toBeLessThan(0.65)
+    hover(10, 10)
+    await until(() => engine.frame.speed > 30 || clearance(at(), boxes()) > RADIUS, 4)
+  })
+
+  it("at rest it turns to it too, asks for no frames once it has, and is alone again after", async () => {
+    start()
+    await run(8)
+    const { x, y } = at()
+    const nose = engine.frame.angle
+    const side = nose + Math.PI / 2
+    hover(x + Math.cos(side) * 120, y + Math.sin(side) * 120)
+    await run(1.5)
+    expect(shortest(nose, engine.frame.angle)).toBeGreaterThan(0.3)
+    expect(shortest(nose, engine.frame.angle)).toBeLessThan(0.6)
+    expect(Math.hypot(at().x - x, at().y - y)).toBeLessThan(2)
+    const frames = vi.spyOn(window, "requestAnimationFrame")
+    await run(2)
+    expect(frames).not.toHaveBeenCalled()
+  })
+
+  it("a pointer that stays there and does nothing does not keep it from going", async () => {
+    await drifting()
+    const { x, y } = at()
+    hover(x + 140, y)
+    await run(1)
+    expect(engine.frame.speed).toBeLessThan(2)
+    page.innerHTML = `<p data-at="${at().x - 40},${at().y - 40},80,80">x</p>`
+    await run(8)
+    expect(clearance(at(), boxes())).toBeGreaterThan(RADIUS)
+  })
+
+  it("is pressed on all of its shape and a margin, at every size, and the target goes with it on every frame", async () => {
+    for (const [width, height, length] of [[1440, 900, 96], [390, 844, 68]] as const) {
+      size = { width, height }
+      start()
+      await run(8)
+      expect(parseFloat(mover.style.getPropertyValue("--ship-hit"))).toBeGreaterThanOrEqual(length * 1.12 + 12)
+      pilot!.dispose()
+    }
+    size = { width: 1440, height: 900 }
+    await drifting()
+    for (let i = 0; i < 20; i++) {
+      await run(0.017)
+      expect(Math.hypot(picture().x - at().x, picture().y - at().y)).toBeLessThan(1.6)
+    }
+  })
+
+  it("gives way to what it is over: a press there is for the star", async () => {
+    start()
+    await run(8)
+    const { x, y } = at()
+    const star = page.querySelector<HTMLElement>("[data-cursor-id=now]")!
+    let under: Element[] = [mover.firstElementChild!, star]
+    document.elementsFromPoint = () => under
+    hover(x + 20, y)
+    expect("yields" in mover.dataset).toBe(true)
+    under = [mover.firstElementChild!, page]
+    hover(x + 10, y)
+    expect("yields" in mover.dataset).toBe(false)
+    Reflect.deleteProperty(document, "elementsFromPoint")
+  })
+
+  it("a finger down on it while it drifts stops it under the finger", async () => {
+    await drifting()
+    const before = at()
+    mover.querySelector("button")!.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }))
+    await run(0.12)
+    expect(Math.hypot(at().x - before.x, at().y - before.y)).toBeLessThan(24)
+  })
+})
+
 const board = async (view = SKY) => {
   start({ view })
   await run(8)
   pilot!.take()
 }
-/** Turns the ship by hand until its nose points somewhere. */
-async function face(angle: number) {
-  for (let i = 0; i < 80 && Math.abs(shortest(engine.frame.angle, angle)) > 0.06; i++) {
-    const code = shortest(engine.frame.angle, angle) > 0 ? "KeyD" : "KeyA"
-    key(code)
-    await run(Math.min(Math.abs(shortest(engine.frame.angle, angle)) / 4, 0.12))
-    key(code, "keyup")
-    await run(0.25)
-  }
-  expect(Math.abs(shortest(engine.frame.angle, angle))).toBeLessThan(0.07)
-}
-
 /** Someone who looks and presses keys every 120 ms, as a person does. Returns the seconds it took, or Infinity. */
 async function play(to: () => { x: number; y: number }, there: () => boolean, { enter = false, seconds = 8 } = {}) {
   const down = new Set<string>()
@@ -543,6 +653,7 @@ describe("the ship in flight", () => {
     key("KeyW", "keyup")
     expect(calls.onNear).toHaveBeenCalledWith("writing", "Escritos")
     expect(calls.onEntered).not.toHaveBeenCalled()
+    pan.follow({ x: 0, y: 0 })
     engine.place(880, 189, Math.PI)
     key("KeyW")
     await run(0.15)
@@ -721,30 +832,39 @@ describe("the ship in flight", () => {
     expect(calls.onEntered.mock.calls).toEqual([["entry"]])
   })
 
-  it("takes the sky along near an edge, up to its end, and leaves it there", async () => {
+  it("led to an edge it holds there and takes the sky along, for as long as it is", async () => {
     await board()
     point(1430, 450)
     await run(6)
-    expect(pan.offset().x).toBe(-252)
+    expect(pan.offset().x).toBeLessThan(-900)
     pilot!.release()
+    await run(1)
+    const { x } = pan.offset()
     await run(6)
-    expect(pan.offset().x).toBe(-252)
+    expect(pan.offset().x).toBe(x)
   })
 
-  it("takes the sky along while it is pushed that way, although the mouse leaves the window, and then leaves it there", async () => {
+  it("flown on and on it never gets to an edge: the sky goes with it round and round, and stays where it is left", async () => {
     await board()
-    await face(0)
+    engine.place(700, 420, 0)
     key("ArrowUp")
-    await until(() => pan.offset().x < -20)
+    for (let i = 0; i < 140; i++) {
+      await run(0.1)
+      expect(1440 - at().x).toBeGreaterThan(1440 * 0.3)
+      expect(sound.play.mock.calls.some(([name]) => name === "bump")).toBe(false)
+    }
+    // More than a whole round of the world, with the mouse out of the window or not.
     document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))
-    await run(5)
-    expect(pan.offset().x).toBe(-252)
-    // Backwards, the sky follows its tail.
+    expect(pan.offset().x).toBeLessThan(-3744)
     key("ArrowUp", "keyup")
-    await run(1)
-    expect(pan.offset().x).toBe(-252)
+    await run(3)
+    const { x } = pan.offset()
+    await run(3)
+    expect(pan.offset().x).toBe(x)
+    // Backwards, the view keeps the room behind it.
     key("KeyS")
-    await until(() => pan.offset().x > 200)
+    await until(() => pan.offset().x > x + 200)
+    expect(at().x).toBeGreaterThan(1440 * 0.3)
     key("KeyS", "keyup")
   })
 

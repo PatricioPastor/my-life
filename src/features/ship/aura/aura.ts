@@ -44,7 +44,7 @@ export function auraFrame(size: number): CellFrame & { fontPx: number } {
 
 // ---- the tones ----------------------------------------------------------------------------------------------
 
-const HALO_STEPS = [0.22, 0.32, 0.46, 0.64, 0.86]
+const HALO_STEPS = [0.34, 0.46, 0.6, 0.78, 1]
 /** The far side of the orbit, the near one, over the hull, and the lights that run along it. */
 const ORBIT_STEPS = [0.26, 0.36, 0.52, 0.7, 1, 1]
 /** Over a light hull it has to be lit, or it would be a cut in it. */
@@ -94,12 +94,16 @@ const GAP = 0.034
 
 /** The orbit: its radius in ship units, how open it is seen, its slant, and the lights on it. */
 const ORBIT = 1.44
-const OPEN = 0.25
+const OPEN = 0.3
 const SLANT = -0.34
 const LIGHTS = 2
 const BEADS = 22
 const TAIL = 1.7
 const ORBIT_SAMPLES = 220
+/** A second, fainter line inside it, at this share of its radius: together they are a band and not a thread. */
+const INNER = 0.88
+/** Where a light is at its brightest it spreads over the cells beside it, this much fainter. */
+const BLOOM = 0.62
 
 /** How much farther an aura gets behind a ship at full speed. */
 const BEHIND = 1.1
@@ -247,36 +251,52 @@ export function createAura(id: WornAura, size: number, hull: CellFrame, hullCell
     const open = OPEN + sway * 0.12
     const [cs, sn] = [Math.cos(SLANT + sway * 0.2), Math.sin(SLANT + sway * 0.2)]
     const deep = Math.sqrt(1 - open * open)
-    const place = (a: number) => {
-      const [across, along] = [Math.cos(a) * radius, Math.sin(a) * radius]
+    const place = (a: number, share = 1) => {
+      const [across, along] = [Math.cos(a) * radius * share, Math.sin(a) * radius * share]
       const near = CAMERA_DISTANCE / (CAMERA_DISTANCE - along * deep)
       const y = along * open
       return { x: (across * cs - y * sn) * near * unit, y: (across * sn + y * cs) * near * unit, near }
     }
+    const put = (col: number, row: number, glyph: number, strength: number) => {
+      if (col < 0 || row < 0 || col >= cols || row >= rows) return
+      const i = row * cols + col
+      if (strength <= strengths[i]) return
+      strengths[i] = strength
+      glyphs[i] = glyph
+      tones[i] = Math.min(Math.floor(strength * ORBIT_STEPS.length), ORBIT_STEPS.length - 1)
+    }
     for (let k = 0; k < ORBIT_SAMPLES; k++) {
       const a = (k / ORBIT_SAMPLES) * Math.PI * 2
-      const { x, y, near } = place(a)
-      const [col, row] = [Math.floor(x / cellW + cols / 2), Math.floor(y / cellH + rows / 2)]
-      if (col < 0 || row < 0 || col >= cols || row >= rows) continue
-      // The ship is in front of it here.
-      const hullNear = nearAt(x, y)
-      if (hullNear > near) continue
       const front = Math.sin(a) > 0
       // How far behind one of the lights, in radians.
       const behind = wrapped((round * Math.PI * 2 - a) / ((Math.PI * 2) / LIGHTS)) * ((Math.PI * 2) / LIGHTS)
       const tail = TAIL * (1 + 0.5 * energy)
       const glow = behind < tail ? 1 - behind / tail : 0
-      const bead = wrapped((a / (Math.PI * 2) - round) * BEADS) < 0.5
-      const lit = (front ? 0.52 : 0.3) * (bead ? 1 : 0.62) + glow * 0.5 + 0.12 * energy + 0.2 * kick
-      const strength = hullNear > 0 ? Math.max(lit, OVER_HULL) : lit
-      const i = row * cols + col
-      if (strength <= strengths[i]) continue
-      strengths[i] = strength
-      const next = place(a + 0.05)
-      if (glow > 0.72) glyphs[i] = HEADS[Math.min(Math.floor((1 - glow) * 18), HEADS.length - 1)]
-      else if (front) glyphs[i] = bead ? NEAR_BEAD : lineAlong(next.x - x, next.y - y)
-      else glyphs[i] = bead ? FAR_BEAD : FAR_LINE
-      tones[i] = Math.min(Math.floor(strength * ORBIT_STEPS.length), ORBIT_STEPS.length - 1)
+      const stirred = glow * 0.5 + 0.12 * energy + 0.2 * kick
+      for (const share of [1, INNER]) {
+        const { x, y, near } = place(a, share)
+        // The ship is in front of it here.
+        const hullNear = nearAt(x, y)
+        if (hullNear > near) continue
+        const [col, row] = [Math.floor(x / cellW + cols / 2), Math.floor(y / cellH + rows / 2)]
+        const next = place(a + 0.05, share)
+        const line = lineAlong(next.x - x, next.y - y)
+        if (share !== 1) {
+          put(col, row, front ? line : FAR_LINE, (front ? 0.36 : 0.18) + stirred * 0.6)
+          continue
+        }
+        const bead = wrapped((a / (Math.PI * 2) - round) * BEADS) < 0.5
+        const lit = (front ? 0.66 : 0.34) * (bead ? 1 : 0.7) + stirred
+        const strength = hullNear > 0 ? Math.max(lit, OVER_HULL) : lit
+        const head = glow > 0.72
+        const glyph = head ? HEADS[Math.min(Math.floor((1 - glow) * 18), HEADS.length - 1)] : front ? (bead ? NEAR_BEAD : line) : bead ? FAR_BEAD : FAR_LINE
+        put(col, row, glyph, strength)
+        if (glow < 0.9) continue
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const [bx, by] = [x + dc * cellW, y + dr * cellH]
+          if (nearAt(bx, by) <= near) put(col + dc, row + dr, FAR_BEAD, strength * BLOOM)
+        }
+      }
     }
   }
 

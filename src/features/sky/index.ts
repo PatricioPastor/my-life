@@ -6,5 +6,7 @@ export type { SparkleAnchor } from "./sparkles"
 export type { SkyOrb } from "./create-sky-renderer"
 export { createSkyPan, type SkyPan } from "./pan-controller"
 export { attachPan } from "./pan-input"
-export { HIDDEN_REGION_IDS, hiddenRegions, MAX_PARALLAX_PX, onScreen, regionsInView, skyReach } from "./world"
+export {
+  foldedOffset, HIDDEN_REGION_IDS, hiddenRegions, MAX_PARALLAX_PX, nearestCopy, offsetOf, offsetOfPlace, onScreen, regionsInView, worldSize,
+} from "./world"
 export type { HiddenRegion, HiddenRegionId, Offset, Size, SkyPlace } from "./world"

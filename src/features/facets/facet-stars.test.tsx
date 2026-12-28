@@ -123,6 +123,23 @@ describe("FacetStars in a sky that moves", () => {
     expect(moved()).toBe("translate(105px, 17px)")
   })
 
+  it("hangs each star at its copy nearest to the view, and never moves the layer far, however far the view went", () => {
+    const { place, moved } = setupMoving()
+    const round = (name: string) => screen.getByRole("button", { name }).style.translate
+    for (const [x, y] of [[0, 0], [2, -1], [-70_000, 70_000]] as const) {
+      place({ x: 5, y: -3 }, { x: x * 3744 + 100, y: y * 1980 + 20 })
+      expect(moved()).toBe("translate(105px, 17px)")
+      expect(FACETS.map((f) => round(f.name))).toEqual(["", "", "", ""])
+    }
+    // Past half the world, Historias (left) is already coming in from the other side, and Proyectos not yet.
+    place(REST, { x: -1500, y: 0 })
+    expect(moved()).toBe("translate(-1500px, 0px)")
+    expect(round("Historias")).toBe("3744px 0px")
+    expect(round("Proyectos")).toBe("")
+    place(REST, { x: 0, y: 0 })
+    expect(round("Historias")).toBe("")
+  })
+
   it("turns a name to the other side of its star when the edge would cut it, and back", () => {
     const { place, label } = setupMoving()
     place(REST, { x: 252, y: 0 })

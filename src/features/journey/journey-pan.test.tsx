@@ -129,12 +129,88 @@ describe("moving the sky", () => {
     await toSky()
     await drag(skyEl(), -400, 0)
     await settle()
-    expect(panned().x).toBe(-175)
+    expect(panned().x).toBe(-400)
     const historias = star("Historias")
     vi.spyOn(historias, "matches").mockReturnValue(true)
     act(() => historias.focus())
     await settle()
     expect(210 + panned().x).toBeGreaterThanOrEqual(60)
+  })
+
+  /** The world here is 2600 x 1760. A long way is walked with the arrows held. */
+  const walk = async (key: string, presses: number) => {
+    for (let i = 0; i < presses; i++) fireEvent.keyDown(window, { key })
+    await settle()
+  }
+  /** Where a star is drawn: its place, its layer and the rounds of the world it hangs from. */
+  const starAt = (name: string, x: number, y: number) => {
+    const [rx, ry] = (star(name).style.translate || "0px 0px").split(" ").map(parseFloat)
+    return { x: x * W + panned().x + rx!, y: (1 - y) * H + panned().y + ry! }
+  }
+
+  it("goes round the world by either way and finds everything where it was", async () => {
+    await toSky()
+    const before = starAt("Proyectos", 0.75, 0.45)
+    for (const key of ["ArrowRight", "ArrowUp"]) {
+      // 2600 px in steps of 80, and the last ones by hand.
+      const [round, [dx, dy]] = key === "ArrowRight" ? [2600, [-1, 0]] : [1760, [0, 1]]
+      const presses = Math.floor(round / 80)
+      await walk(key, presses)
+      await drag(skyEl(), dx! * (round - presses * 80), dy! * (round - presses * 80))
+      await settle()
+      expect(starAt("Proyectos", 0.75, 0.45)).toEqual(before)
+      expect(panned()).toEqual({ x: 0, y: 0 })
+    }
+    fireEvent.keyDown(window, { key: "Home" })
+    await settle()
+    expect(panned()).toEqual({ x: 0, y: 0 })
+  })
+
+  it("dives into a star from the far side, where it has come round to, and comes back to the same view", async () => {
+    await toSky()
+    await walk("ArrowLeft", 27)
+    // 2160 px to the left: Proyectos is on the screen again, from its other side.
+    const at = starAt("Proyectos", 0.75, 0.45)
+    expect(at.x).toBe(750 + 2160 - 2600)
+    fireEvent.click(star("Proyectos"), { detail: 1 })
+    expect(skyEl().style.transformOrigin).toBe("31% 55%")
+    fireEvent.click(screen.getByRole("button", { name: "Universo" }))
+    await settle()
+    expect(starAt("Proyectos", 0.75, 0.45)).toEqual(at)
+  })
+
+  it("offers a way back when no star is in sight, which goes home the shortest way and leaves the keyboard on a star", async () => {
+    await toSky()
+    const offer = () => screen.queryByRole("button", { name: "Volver al inicio" })
+    await advance(3000)
+    expect(offer()).toBeNull()
+    await walk("ArrowRight", 18)
+    await advance(1500)
+    expect(offer()).toBeTruthy()
+    fireEvent.click(offer()!, { detail: 0 })
+    expect(document.activeElement).toBe(star("Historias"))
+    await advance(2500)
+    expect(panned()).toEqual({ x: 0, y: 0 })
+    await advance(300)
+    expect(offer()).toBeNull()
+  })
+
+  it("moves by the mouse at an edge of the screen, and not over a star that is there", async () => {
+    await toSky()
+    const hover = (x: number, y: number, target: Element = skyEl()) => fireEvent.pointerMove(target, pointer(x, y, 0))
+    hover(500, 400)
+    hover(995, 400)
+    await advance(1500)
+    expect(panned().x).toBeLessThan(-100)
+    hover(500, 400)
+    await settle()
+    const { x } = panned()
+    await advance(1500)
+    expect(panned().x).toBe(x)
+    hover(995, 400, star("Proyectos"))
+    await advance(1500)
+    expect(panned().x).toBe(x)
+    expect(explored()).toHaveLength(1)
   })
 
   it("moves with the arrows and goes home with Home", async () => {

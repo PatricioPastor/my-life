@@ -1,7 +1,9 @@
 /**
- * The sky is somewhat larger than the screen. Places in it are in screens, y up, from the bottom-left corner of the view
- * it rests on: that view is 0..1 on both axes (where the stars hang), and the rest of the sky goes a little below 0 and
- * above 1. A pan is how far the picture has been moved on the screen, in CSS px with y down; at rest it is zero.
+ * The sky has no end: past one side of the world comes the other. Places in it are in screens, y up, from the bottom-left
+ * corner of the view it rests on: that view is 0..1 on both axes (where the stars hang), and the world goes as far past
+ * it on one side as on the other. A pan is how far the picture has been moved on the screen, in CSS px with y down; at rest
+ * it is zero, and it has no limits: everything that hangs in the world is drawn at whichever of its copies is nearest to
+ * the view.
  */
 export interface Offset {
   x: number
@@ -20,49 +22,84 @@ export interface SkyPlace {
 /** The most the parallax leans the sparkles and their names (create-sky-renderer.ts: 28 px, a depth of 1.2). */
 export const MAX_PARALLAX_PX = 34
 
-/** The sky goes this far past each edge of the screen: 1.35 screens in all. A stroll, not a trip: no star is ever lost. */
-const REACH = 0.175
-/**
- * On a side under 640 px that would be some 60 px, most of it already shown by the parallax: a drag would hardly move
- * and nothing could hide there. Such a side gets 1.6 screens, which is over 100 px each way on any phone.
- */
-const SHORT_SIDE_REACH = 0.3
+/** How many screens the world is wide and tall; and either way on a side under 640 px, where a screen is a short trip. */
+const ACROSS = 2.6
+const DOWN = 2.2
+const SHORT_SIDE = 2.6
 const SHORT_SIDE_PX = 640
 
-const reachOf = (side: number) => Math.round(side * (side < SHORT_SIDE_PX ? SHORT_SIDE_REACH : REACH))
+/** The size of the world in CSS px: whole ones, so a copy of a star is drawn exactly as the star. */
+export const worldSize = ({ width, height }: Size): Offset => ({
+  x: Math.round(width * (width < SHORT_SIDE_PX ? SHORT_SIDE : ACROSS)),
+  y: Math.round(height * (height < SHORT_SIDE_PX ? SHORT_SIDE : DOWN)),
+})
 
-/** How far the picture can be moved from rest on each axis and either way, in CSS px. */
-export const skyReach = (width: number, height: number): Offset => ({ x: reachOf(width), y: reachOf(height) })
+/** The copy of a coordinate that is nearest to another, in something that comes round every `period`. */
+export const nearestCopy = (at: number, to: number, period: number): number => at + period * Math.round((to - at) / period) + 0
 
-/** How far the view has gone from rest, in screens (y up): against the picture. */
-export function viewOf(offset: Offset, { width, height }: Size): SkyPlace {
+/** Where the resting view is, going the shortest way: the pan that takes the view there. */
+export function homeOffset(offset: Offset, size: Size): Offset {
+  const world = worldSize(size)
+  return { x: nearestCopy(0, offset.x, world.x), y: nearestCopy(0, offset.y, world.y) }
+}
+
+/** A pan without its whole rounds of the world: at most half of it on each axis, and zero wherever the view is at rest. */
+export function foldedOffset(offset: Offset, size: Size): Offset {
+  const home = homeOffset(offset, size)
+  return { x: offset.x - home.x + 0, y: offset.y - home.y + 0 }
+}
+
+/**
+ * How far from its resting place something is drawn: the pan, and the rounds of the world that bring its nearest copy.
+ * `at` is that resting place in CSS px, y down. Two things in one view may take different ones: the seam runs between them.
+ */
+export function offsetOf(at: Offset, offset: Offset, size: Size): Offset {
+  const world = worldSize(size)
+  return {
+    x: nearestCopy(offset.x, size.width / 2 - at.x, world.x),
+    y: nearestCopy(offset.y, size.height / 2 - at.y, world.y),
+  }
+}
+
+const restOf = (at: SkyPlace, { width, height }: Size): Offset => ({ x: at.x * width, y: (1 - at.y) * height })
+
+/** The same, for a place of the sky. */
+export const offsetOfPlace = (at: SkyPlace, offset: Offset, size: Size): Offset => offsetOf(restOf(at, size), offset, size)
+
+/** How far the view has gone from rest, in screens (y up), the shortest way: against the picture. */
+export function viewOf(offset: Offset, size: Size): SkyPlace {
+  const { x, y } = foldedOffset(offset, size)
   // Adding 0 turns a -0 into a plain 0.
-  return { x: -offset.x / width + 0, y: offset.y / height + 0 }
+  return { x: -x / size.width + 0, y: y / size.height + 0 }
 }
 
 /** Where a place of the sky is on the screen, in the same 0..1, y up space as the resting view. */
 export function onScreen(at: SkyPlace, offset: Offset, size: Size): SkyPlace {
-  const view = viewOf(offset, size)
-  return { x: at.x - view.x, y: at.y - view.y }
+  const moved = offsetOfPlace(at, offset, size)
+  return { x: at.x + moved.x / size.width, y: at.y - moved.y / size.height }
 }
 
 /** The least room (CSS px) a star brought into the view keeps: its target and the parallax, or the controls' rows. */
 const ROOM = { left: 72, right: 72, top: 104, bottom: 124 }
 
 /**
- * The pan that brings a place of the resting view back into the view, moving the least. One that is as clear of the edges
- * as it is at rest is left alone, so at rest this never moves anything.
+ * The pan that brings a place of the sky into the view, moving the least and the shortest way round. One that is as clear
+ * of the edges as it is at rest is left alone, so at rest this never moves anything.
  */
-export function revealOffset(at: SkyPlace, offset: Offset, { width, height }: Size): Offset {
-  const axis = (rest: number, moved: number, before: number, after: number, side: number) =>
-    Math.min(Math.max(moved, Math.min(before - rest, 0)), Math.max(side - after - rest, 0))
+export function revealOffset(at: SkyPlace, offset: Offset, size: Size): Offset {
+  const rest = restOf(at, size)
+  const moved = offsetOf(rest, offset, size)
+  const axis = (from: number, by: number, before: number, after: number, side: number) =>
+    Math.min(Math.max(by, Math.min(before - from, 0)), Math.max(side - after - from, 0))
   return {
-    x: axis(at.x * width, offset.x, ROOM.left, ROOM.right, width),
-    y: axis((1 - at.y) * height, offset.y, ROOM.top, ROOM.bottom, height),
+    x: offset.x + axis(rest.x, moved.x, ROOM.left, ROOM.right, size.width) - moved.x,
+    y: offset.y + axis(rest.y, moved.y, ROOM.top, ROOM.bottom, size.height) - moved.y,
   }
 }
 
-export const HIDDEN_REGION_IDS = ["far-left", "far-right", "top", "bottom-left", "bottom-right"] as const
+export const HIDDEN_REGION_IDS = [
+  "far-left", "far-right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right",
+] as const
 export type HiddenRegionId = (typeof HIDDEN_REGION_IDS)[number]
 
 /** A part of the sky that is off the screen at rest: its lower-left corner and its size, in screens (y up). */
@@ -73,30 +110,45 @@ export interface HiddenRegion extends SkyPlace {
 }
 
 /**
- * The empty ends of the sky, for things to be found there later; nothing marks them. They start past what the parallax
- * can lean into the resting view. In the bottom ones the lowest 84 px sit behind the controls once the view is there.
+ * The empty parts of the sky, for things to be found there; nothing marks them. They are all of the world but the resting
+ * view, and start past what the parallax can lean into it. The far ends of two of them meet where the world comes round.
  */
-export function hiddenRegions({ width, height }: Size): HiddenRegion[] {
-  const reach = skyReach(width, height)
-  const [far, high] = [reach.x / width, reach.y / height]
-  const [gapX, gapY] = [MAX_PARALLAX_PX / width, MAX_PARALLAX_PX / height]
-  const corner = { y: -high, width: far + 0.25, height: high - gapY }
+export function hiddenRegions(size: Size): HiddenRegion[] {
+  const world = worldSize(size)
+  // How far the world goes past each side of the resting view, and how much of that the parallax may show from there.
+  const [far, high] = [(world.x / size.width - 1) / 2, (world.y / size.height - 1) / 2]
+  const [gapX, gapY] = [MAX_PARALLAX_PX / size.width, MAX_PARALLAX_PX / size.height]
+  const left = { x: -far, width: far - gapX }
+  const middle = { x: 0, width: 1 }
+  const right = { x: 1 + gapX, width: far - gapX }
+  const above = { y: 1 + gapY, height: high - gapY }
+  const level = { y: 0, height: 1 }
+  const below = { y: -high, height: high - gapY }
   return [
-    { id: "far-left", x: -far, y: 0.15, width: far - gapX, height: 0.7 },
-    { id: "far-right", x: 1 + gapX, y: 0.15, width: far - gapX, height: 0.7 },
-    { id: "top", x: 0.2, y: 1 + gapY, width: 0.6, height: high - gapY },
-    { id: "bottom-left", x: -far, ...corner },
-    { id: "bottom-right", x: 0.75, ...corner },
+    { id: "far-left", ...left, ...level },
+    { id: "far-right", ...right, ...level },
+    { id: "top", ...middle, ...above },
+    { id: "bottom", ...middle, ...below },
+    { id: "top-left", ...left, ...above },
+    { id: "top-right", ...right, ...above },
+    { id: "bottom-left", ...left, ...below },
+    { id: "bottom-right", ...right, ...below },
   ]
 }
 
 /** The hidden regions the view shows at a pan, and how much of each (0..1). None at rest. */
 export function regionsInView(offset: Offset, size: Size): { id: HiddenRegionId; share: number }[] {
+  const world = worldSize(size)
   const view = viewOf(offset, size)
-  const overlap = (from: number, length: number, seen: number) =>
-    Math.max(Math.min(from + length, seen + 1) - Math.max(from, seen), 0) / length
+  const overlap = (from: number, length: number, seen: number, period: number) => {
+    // Its nearest copy: a region and the view together are shorter than the world, so only one can show.
+    const start = nearestCopy(from + length / 2, seen + 0.5, period) - length / 2
+    return Math.max(Math.min(start + length, seen + 1) - Math.max(start, seen), 0) / length
+  }
   return hiddenRegions(size)
-    .map(({ id, x, y, width, height }) => ({ id, share: overlap(x, width, view.x) * overlap(y, height, view.y) }))
+    .map(({ id, x, y, width, height }) => ({
+      id, share: overlap(x, width, view.x, world.x / size.width) * overlap(y, height, view.y, world.y / size.height),
+    }))
     .filter(({ share }) => share > 1e-9)
     .map(({ id, share }) => ({ id, share: Math.min(Number(share.toFixed(6)), 1) }))
 }
