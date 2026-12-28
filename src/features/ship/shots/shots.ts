@@ -1,7 +1,6 @@
 import type { Point } from "../flight/flight"
 import type { Chance } from "../particles/emitters"
-import { lineGlyph, PARTICLE_GLYPHS, PARTICLE_TONES, type Pool } from "../particles/particles"
-import { PALETTE, PORTAL } from "@/shared/lib/palette"
+import { lineGlyph, PARTICLE_GLYPHS, TRAIL_SLOTS, type Pool } from "../particles/particles"
 import type { Gun } from "./gun"
 
 /** Something that answers when a shot reaches it: a star, the memory star, the planet, a portal. */
@@ -40,9 +39,8 @@ export const SHOTS = 16
 /** The characters behind the head, and how far apart. */
 const TAIL = 7
 const TAIL_PX = 6
-const [GOLD, , SANDY, BRONZE] = PORTAL.rings
-const HEAD = PARTICLE_TONES.indexOf(PALETTE.ink)
-const TAILS = [PALETTE.ink, GOLD, GOLD, SANDY, SANDY, BRONZE, BRONZE].map((tone) => PARTICLE_TONES.indexOf(tone))
+const HEAD = TRAIL_SLOTS.indexOf("hot")
+const TAILS = (["hot", "warm", "warm", "cool", "cool", "cold", "cold"] as const).map((slot) => TRAIL_SLOTS.indexOf(slot))
 /** Loose stars a shot shakes at most, and the px of its way for each grain of dust. */
 const LOOSE = 10
 const DUST_EVERY_PX = 42

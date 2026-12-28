@@ -64,6 +64,7 @@ export function AudioPlayer({ asset, name, ref }: AudioPlayerProps) {
           type="button"
           onClick={toggle}
           aria-label={`${on ? "Pausar" : "Reproducir"} ${name}`}
+          data-cursor-label={on ? "Pausar" : "Reproducir"}
           aria-busy={state === "loading"}
           data-magnetic="light"
           className="press flex size-12 shrink-0 items-center justify-center border border-ink-faint text-ink"

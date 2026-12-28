@@ -1,5 +1,7 @@
-import { EMBER_GAS, PALETTE, PORTAL } from "@/shared/lib/palette"
 import { rgba } from "@/shared/lib/color"
+import { PALETTE, PRISM } from "@/shared/lib/palette"
+import { PAINTS, type PaintId } from "../looks/paints"
+import { mix } from "../solid/tones"
 
 /** What a particle came from. Each kind has its own characters and cools down its own way. */
 export const KINDS = ["exhaust", "puff", "spark", "dust", "mote", "ring", "flash"] as const
@@ -9,22 +11,39 @@ interface Look {
   /** From birth to death. An empty string is drawn as the line its own movement draws, or across it with `across`. */
   glyphs: readonly string[]
   across?: boolean
-  tones: readonly string[]
+  tones: readonly TrailSlot[]
   /** Share of the speed lost per second. */
   drag: number
 }
 
-const [GOLD, , SANDY, BRONZE] = PORTAL.rings
-const DIM = EMBER_GAS.dusk
+/**
+ * The tones of everything that flies, by what they are for. The ship's own, from the mouth of an engine to nothing, follow
+ * its paint; what it stirs in the sky (dust, loose stars, a star that rings) keeps the colours of the sky.
+ */
+export const TRAIL_SLOTS = [
+  "hot", "warm", "cool", "cold", "gone", "puff", "puff thin", "puff last", "sky white", "sky blue", "sky green", "sky pink", "sky dim",
+] as const
+export type TrailSlot = (typeof TRAIL_SLOTS)[number]
+
+/** The colours of a paint for each of them, in the same order. */
+export function trailTones(id: PaintId): readonly string[] {
+  const { trail: [hot, warm, cool, cold], shadow, hull } = PAINTS[id]
+  return [
+    hot, warm, cool, cold, mix(shadow, cold, 0.35), rgba(hull, 0.8), rgba(hull, 0.5), rgba(hull, 0.28),
+    PALETTE.ink, PRISM.sky, PRISM.leaf, PRISM.rose, SKY_DIM,
+  ]
+}
+const SKY_DIM = "#46536b"
+
 const LOOKS: Record<ParticleKind, Look> = {
-  exhaust: { glyphs: ["#", "*", "*", "+", ":", "."], tones: [PALETTE.ink, GOLD, GOLD, SANDY, SANDY, BRONZE, BRONZE, DIM], drag: 2.6 },
-  puff: { glyphs: ["o", "o", ":", "."], tones: [rgba(PALETTE.ink, 0.8), rgba(PALETTE.ink, 0.5), rgba(PALETTE.ink, 0.28)], drag: 4.2 },
-  spark: { glyphs: [""], tones: [PALETTE.ink, GOLD, SANDY, BRONZE], drag: 3 },
-  dust: { glyphs: [".", "+", ".", "."], tones: [DIM, SANDY, BRONZE, DIM], drag: 2.4 },
+  exhaust: { glyphs: ["#", "*", "*", "+", ":", "."], tones: ["hot", "warm", "warm", "cool", "cool", "cold", "cold", "gone"], drag: 2.6 },
+  puff: { glyphs: ["o", "o", ":", "."], tones: ["puff", "puff thin", "puff last"], drag: 4.2 },
+  spark: { glyphs: [""], tones: ["hot", "warm", "cool", "cold"], drag: 3 },
+  dust: { glyphs: [".", "+", ".", "."], tones: ["sky dim", "sky blue", "sky green", "sky dim"], drag: 2.4 },
   // Shaken off its place, it comes back to it, and is a star of the sky again.
-  mote: { glyphs: ["*", "+", "+", ".", ".", "."], tones: [PALETTE.ink, GOLD, SANDY, SANDY, BRONZE, SANDY, GOLD], drag: 7 },
-  ring: { glyphs: [""], across: true, tones: [PALETTE.ink, GOLD, GOLD, SANDY, BRONZE, DIM], drag: 2.6 },
-  flash: { glyphs: ["#", "*", "+"], tones: [PALETTE.ink, GOLD], drag: 1 },
+  mote: { glyphs: ["*", "+", "+", ".", ".", "."], tones: ["sky white", "sky blue", "sky blue", "sky green", "sky pink", "sky green", "sky white"], drag: 7 },
+  ring: { glyphs: [""], across: true, tones: ["sky white", "sky blue", "sky blue", "sky green", "sky pink", "sky dim"], drag: 2.6 },
+  flash: { glyphs: ["#", "*", "+"], tones: ["hot", "warm"], drag: 1 },
 }
 /** The other characters of a shot (shots/gun.ts). */
 const SHOT_GLYPHS = ["@", "=", "o"]
@@ -32,7 +51,6 @@ const SHOT_GLYPHS = ["@", "=", "o"]
 const LINES = ["-", "\\", "|", "/"] as const
 
 export const PARTICLE_GLYPHS: readonly string[] = [...new Set([...KINDS.flatMap((k) => LOOKS[k].glyphs), ...SHOT_GLYPHS, ...LINES])].filter(Boolean)
-export const PARTICLE_TONES: readonly string[] = [...new Set(KINDS.flatMap((k) => LOOKS[k].tones))]
 
 /** The character that runs along (vx, vy) on the screen. */
 export function lineGlyph(vx: number, vy: number): string {
@@ -47,7 +65,7 @@ export interface Pool {
   emit(kind: ParticleKind, x: number, y: number, vx: number, vy: number, life: number): void
   /** One step of `dt` seconds. `ship` pushes the dust aside; null when it is not flying. */
   step(dt: number, ship: { x: number; y: number; speed: number } | null): void
-  /** Every live one, with its character and tone (indexes into the two lists above). */
+  /** Every live one, with its character and tone (indexes into PARTICLE_GLYPHS and TRAIL_SLOTS). */
   each(draw: (x: number, y: number, glyph: number, tone: number) => void): void
   /** The sky moved under them: they go with it. */
   slide(dx: number, dy: number): void
@@ -68,7 +86,7 @@ export function createPool(capacity: number): Pool {
   let next = 0
   let alive = 0
   const glyphIds = KINDS.map((k) => LOOKS[k].glyphs.map((g) => PARTICLE_GLYPHS.indexOf(g)))
-  const toneIds = KINDS.map((k) => LOOKS[k].tones.map((t) => PARTICLE_TONES.indexOf(t)))
+  const toneIds = KINDS.map((k) => LOOKS[k].tones.map((t) => TRAIL_SLOTS.indexOf(t)))
   const lineIds = new Map(LINES.map((g) => [g as string, PARTICLE_GLYPHS.indexOf(g)]))
   const drags = KINDS.map((k) => LOOKS[k].drag)
   const across = KINDS.map((k) => LOOKS[k].across === true)

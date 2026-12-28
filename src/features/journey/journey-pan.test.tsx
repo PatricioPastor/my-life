@@ -202,7 +202,7 @@ describe("when the sky does not move", () => {
   it("with the sign-in panel open", async () => {
     await toSky({ visitor: { status: "anonymous" } })
     fireEvent.click(screen.getByRole("button", { name: /nave/i }))
-    fireEvent.click(screen.getByRole("menuitem", { name: "Iniciar sesión" }))
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }))
     await push()
     fireEvent.click(screen.getByRole("button", { name: "Cerrar" }))
     await settle()

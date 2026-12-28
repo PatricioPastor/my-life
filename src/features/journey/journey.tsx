@@ -352,6 +352,12 @@ export function Journey({
       },
       part: (from, to, seconds) => skyRef.current?.part(from, to, seconds) ?? [],
       rang: (bell) => skyRef.current?.ring(bell),
+      zoomed: (at) => {
+        const [zoom, stage] = [zoomRef.current?.getBoundingClientRect(), stageRef.current?.getBoundingClientRect()]
+        if (!zoom?.width || !stage?.width) return at
+        const scale = zoom.width / stage.width
+        return { x: zoom.left - stage.left + at.x * scale, y: zoom.top - stage.top + at.y * scale }
+      },
       drawn: ({ width, height }) => [
         ...(planet ? [planetBox(planet, width, height, pan.offset())] : []),
         // Where the hint is about to be: the ship does not settle there to leave a moment later.
@@ -473,8 +479,8 @@ export function Journey({
     void signOut().then((done) => {
       if (!done) {
         setSignOutFailed(true)
-        // It is said in the ring, which may have been closed meanwhile.
-        shipRef.current?.openRing()
+        // It is said in the cabin, which may have been closed meanwhile.
+        shipRef.current?.openCabin()
         return
       }
       // The memories are for an approved account: signing out inside them goes back to the sky.
@@ -510,12 +516,10 @@ export function Journey({
   const from = journey.trail.at(-2)
   const fromTitle = from && (listed(from)?.title ?? loaded(from)?.title)
   const account = accountOf(visitor, signOutFailed)
-  const shipActions: ShipAction[] = [
-    // Signing out keeps the ring open: it is where the answer is seen.
-    ...(account.action ? [{ id: account.action.does, label: account.action.label, stays: account.action.does === "signOut" }] : []),
-    // In a star's place the bar has it already.
-    ...(isOwner && screen !== "place" ? [{ id: "write", label: "Escribir", href: "/estudio" }] : []),
-  ]
+  // Signing out keeps the cabin open: it is where the answer is seen.
+  const session: ShipAction | null = account.action && { id: account.action.does, label: account.action.label, stays: account.action.does === "signOut" }
+  // In a star's place the bar has it already.
+  const shipActions: ShipAction[] = isOwner && screen !== "place" ? [{ id: "write", label: "Escribir", href: "/estudio" }] : []
   const onShipAction = (id: string) => {
     if (id === "intro") onReplayIntro?.()
     else if (id === "signIn") openPanel(screen === "memories" ? "memories" : "sky")
@@ -702,6 +706,7 @@ export function Journey({
           sky={shipSky}
           who={account.who}
           alert={account.alert}
+          session={session}
           first={screen === "sky" && onReplayIntro ? REPLAY : undefined}
           rest={shipActions}
           onAction={onShipAction}

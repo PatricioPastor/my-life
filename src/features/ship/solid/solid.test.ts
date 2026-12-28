@@ -7,7 +7,7 @@ import { createMeshBuilder } from "./mesh"
 import { headingFor, project, viewMatrix } from "./projection"
 import { createRaster, createRasterizer, SAMPLES_X, SAMPLES_Y } from "./rasterize"
 import { shipFrame } from "./ship-painter"
-import { ALL_TONES, toneId } from "./tones"
+import { shipTones, toneId } from "./tones"
 
 const LEVEL = { heading: 0, pitch: 0, roll: 0 }
 const DEG = Math.PI / 180
@@ -176,7 +176,7 @@ describe.each(SHIP_IDS)("%s", (id) => {
     const { glyphs, tones } = drawing(id).draw(0.6)
     const used = [...glyphs].flatMap((g, i) => (g === BLANK ? [] : [tones[i]]))
     expect(used.length).toBeGreaterThan(120)
-    expect(Math.max(...used)).toBeLessThan(ALL_TONES.length)
+    expect(Math.max(...used)).toBeLessThan(shipTones("nacar").length)
     expect(used.some((t) => t >= toneId(0, 5) && t <= toneId(0, 6))).toBe(true)
     expect(used.some((t) => t <= toneId(0, 2))).toBe(true)
     expect(Math.max(...[...glyphs].filter((g) => g !== BLANK))).toBeLessThan(GLYPHS.length)

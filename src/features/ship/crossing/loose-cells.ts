@@ -2,7 +2,7 @@ import type { Point } from "../flight/flight"
 import { BLANK, type GlyphCells } from "../solid/glyph-cells"
 import { LIGHT_IDS } from "../solid/glyph-shapes"
 import { MATERIAL_ID } from "../solid/mesh"
-import type { ShipFrameSize } from "../solid/ship-painter"
+import type { CellFrame } from "../solid/cell-canvas"
 import { toneId } from "../solid/tones"
 
 /**
@@ -55,7 +55,7 @@ function hashOf(i: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
-export function createLooseCells(cells: GlyphCells, { cols, cellW, cellH, width, height }: ShipFrameSize): LooseCells {
+export function createLooseCells(cells: GlyphCells, { cols, cellW, cellH, width, height }: CellFrame): LooseCells {
   const count = cells.glyphs.length
   const held = new Uint8Array(count).fill(1)
   const progress = new Float32Array(count)

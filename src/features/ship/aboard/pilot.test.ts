@@ -3,14 +3,13 @@ import { createSkyPan } from "@/features/sky/pan-controller"
 import { createShip, type ShipEngine } from "../create-ship"
 import { shortest } from "../flight/flight"
 import { createChance } from "../particles/emitters"
-import { chooseShip, forgetForTests } from "../remembered"
+import { chooseAura, chooseShip, forgetForTests } from "../remembered"
 import { SHIP_IDS } from "../ships/catalog"
 import type { Bell } from "../shots/shots"
 import type { ShipSound } from "../sound/ship-sound"
 import { clearance, type Box } from "./calm-spot"
 import type { ShipTarget } from "./dwell"
 import { createPilot, type Pilot, type PilotOptions, type ShipView } from "./pilot"
-import { arrange, ringSize } from "./ring-layout"
 
 const SKY: ShipView = { id: "sky", kind: "sky", covered: false }
 const PLACE: ShipView = { id: "place now", kind: "place", star: "now", covered: false }
@@ -29,6 +28,9 @@ let sky: { part: Mock<() => { x: number; y: number }[]>; rang: Mock<(bell: Bell)
 let calls: { onNear: Mock<PilotOptions["onNear"]>; onEntered: Mock<PilotOptions["onEntered"]>; onLetGo: Mock<() => void> }
 let sound: ReturnType<typeof fakeSound>
 let size = { width: 1440, height: 900 }
+/** Where the sky's zoom takes a point of it. */
+let zoomed: (at: { x: number; y: number }) => { x: number; y: number }
+const BAY = { x: 720, y: 330, size: 320 }
 
 const fakeSound = () =>
   ({ start: vi.fn(), update: vi.fn(), play: vi.fn(), ring: vi.fn(), choose: vi.fn(), hush: vi.fn(), stop: vi.fn(), dispose: vi.fn() }) satisfies ShipSound
@@ -43,6 +45,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"] })
   size = { width: 1440, height: 900 }
   follows = false
+  zoomed = (at) => at
   localStorage.clear()
   forgetForTests()
   sky = { part: vi.fn(() => []), rang: vi.fn() }
@@ -89,6 +92,7 @@ function start(over: Partial<PilotOptions> = {}) {
       drawn: () => [],
       bells: () => Object.entries(STARS).map(([id, [x, y]]) => ({ id, x: x + pan.offset().x, y: y + pan.offset().y, radius: 22 })),
       ...sky,
+      zoomed: (at) => zoomed(at),
       targets: () =>
         Object.entries(STARS).map(([id, [x, y]]) => {
           const at = { x: x + pan.offset().x, y: y + pan.offset().y }
@@ -107,6 +111,12 @@ const at = () => {
 }
 const boxes = (): Box[] => [...page.querySelectorAll<HTMLElement>("[data-at]")].map((el) => rectOf(el))
 const shown = () => host.querySelector<HTMLElement>("[data-part=ship]")!.style.visibility === "visible"
+/** Where the ship is drawn: its canvas is centred on it. */
+const picture = () => {
+  const { style } = host.querySelector<HTMLElement>("[data-part=ship]")!
+  const [, x, y] = /translate3d\((-?[\d.]+)px, (-?[\d.]+)px/.exec(style.transform)!
+  return { x: Number(x) + parseFloat(style.width) / 2, y: Number(y) + parseFloat(style.height) / 2 }
+}
 /** Lets time go by until something is true. */
 async function until(what: () => boolean, seconds = 10) {
   for (let i = 0; i < seconds * 20 && !what(); i++) await run(0.05)
@@ -265,20 +275,19 @@ describe("the ship at rest", () => {
       expect(Math.hypot(at().x - START.x, at().y - START.y)).toBeLessThan(11)
     })
 
-    it("opens the ring there, with the ship in it, before it had come in or on its way", async () => {
-      const ring = ringSize(size.width, arrange(["a", "b", "c", "d", "e"]))
+    it("the cabin opens before it had come in or on its way: the ship comes from there", async () => {
       start({ start: START })
-      expect(pilot!.ring(ring)).toEqual(START)
+      pilot!.cabin(BAY)
       expect(at()).toEqual(START)
       expect(shown()).toBe(true)
+      expect(waits()).toBe(false)
       pilot!.dispose()
       start({ start: START })
       await run(0.2)
       expect(waits()).toBe(true)
-      expect(pilot!.ring(ring)).toEqual(START)
-      expect(at()).toEqual(START)
-      await run(5)
-      expect(Math.hypot(at().x - START.x, at().y - START.y)).toBeLessThan(11)
+      pilot!.cabin(BAY)
+      await run(1)
+      expect(Math.hypot(picture().x - BAY.x, picture().y - BAY.y)).toBeLessThan(2)
       expect(waits()).toBe(false)
     })
 
@@ -296,17 +305,82 @@ describe("the ship at rest", () => {
     })
   })
 
-  it("goes where the whole ring fits, and stays there while it is open", async () => {
+  describe("in its cabin", () => {
+    it("comes close and stays, whatever is under it, and goes back to its place when it closes", async () => {
+      start()
+      await run(8)
+      const before = at()
+      pilot!.cabin(BAY)
+      await run(1)
+      expect(Math.hypot(picture().x - BAY.x, picture().y - BAY.y)).toBeLessThan(2)
+      expect("afloat" in host.dataset).toBe(false)
+      page.insertAdjacentHTML("beforeend", `<div role="dialog" data-ship-cabin data-at="0,0,1440,900"></div>`)
+      await run(5)
+      expect(shown()).toBe(true)
+      expect(Math.hypot(picture().x - BAY.x, picture().y - BAY.y)).toBeLessThan(2)
+      page.querySelector("[data-ship-cabin]")!.remove()
+      pilot!.cabin(null)
+      await run(1)
+      expect(Math.hypot(picture().x - before.x, picture().y - before.y)).toBeLessThan(4)
+      expect(at()).toEqual(before)
+    })
+
+    it("taken from there, it flies from there, and does not go into what was behind", async () => {
+      start()
+      await run(8)
+      const [x, y] = STARS.writing!
+      pilot!.cabin({ ...BAY, x, y })
+      await run(1)
+      expect(pilot!.take()).toBe(true)
+      expect(Math.hypot(at().x - x, at().y - y)).toBeLessThan(2)
+      await run(3)
+      expect(calls.onEntered).not.toHaveBeenCalled()
+      key("KeyW")
+      await run(0.8)
+      key("KeyW", "keyup")
+      expect(Math.hypot(at().x - x, at().y - y)).toBeGreaterThan(60)
+    })
+
+    it("hidden for lack of room, it comes out for it, and hides again after", async () => {
+      start()
+      await run(6)
+      page.innerHTML = `<p data-at="0,0,1440,900">Todo ocupado</p>`
+      await run(2)
+      expect(shown()).toBe(false)
+      pilot!.cabin(BAY)
+      await run(1)
+      expect(shown()).toBe(true)
+      pilot!.cabin(null)
+      await run(3)
+      expect(shown()).toBe(false)
+    })
+
+    it("another screen takes it back to what it does there", async () => {
+      start()
+      await run(8)
+      pilot!.cabin(BAY)
+      await run(1)
+      pilot!.setView(PLACE)
+      page.innerHTML = `<p data-at="600,200,240,260">Un texto</p>`
+      await run(6)
+      expect(clearance(picture(), boxes())).toBeGreaterThan(RADIUS)
+    })
+  })
+
+  it("with an aura it asks for more room, and where there is none it goes without", async () => {
+    chooseAura("orbita")
     start()
-    await run(8)
-    const ring = ringSize(size.width, arrange(["a", "b", "c", "d", "e"]))
-    const place = pilot!.ring(ring)!
-    await run(3)
-    expect(Math.hypot(at().x - place.x, at().y - place.y)).toBeLessThan(5)
-    expect(place.x - ring.width / 2).toBeGreaterThanOrEqual(0)
-    expect(place.y + ring.height - ring.centre).toBeLessThanOrEqual(900)
-    await run(5)
-    expect(Math.hypot(at().x - place.x, at().y - place.y)).toBeLessThan(5)
+    await run(10)
+    const aura = () => host.querySelector("[data-part=aura]")
+    expect(clearance(at(), boxes())).toBeGreaterThan(96 * 0.75)
+    expect(aura()).not.toBeNull()
+    const { x, y } = at()
+    page.innerHTML = [
+      [0, 0, 1440, y - 60], [0, y + 60, 1440, 900 - y - 60], [0, 0, x - 60, 900], [x + 60, 0, 1440 - x - 60, 900],
+    ].map((b) => `<p data-at="${b}">x</p>`).join("")
+    await run(4)
+    expect(shown()).toBe(true)
+    expect(aura()).toBeNull()
   })
 })
 
@@ -541,8 +615,25 @@ describe("the ship in flight", () => {
     await board()
     const enter = vi.spyOn(engine, "enter")
     pilot!.setView({ ...PLACE, id: "place projects", star: "projects" })
-    expect(enter).toHaveBeenCalledWith({ x: 1080, y: 495 })
+    const pole = enter.mock.calls[0][0] as () => { x: number; y: number }
+    expect(pole()).toEqual({ x: 1080, y: 495 })
+    // The sky zooms into the star meanwhile: it goes where that is on the screen now.
+    zoomed = ({ x, y }) => ({ x: x + 18, y: y - 4 })
+    expect(pole()).toEqual({ x: 1098, y: 491 })
     await run(2)
+  })
+
+  it("comes out of the star where the sky, still zooming back, has it", async () => {
+    await board({ ...PLACE })
+    const leave = vi.spyOn(engine, "leave")
+    zoomed = ({ x, y }) => ({ x: x * 1.5, y })
+    pilot!.setView(SKY)
+    await run(0.6)
+    const pole = leave.mock.calls[0][0] as () => { x: number; y: number }
+    expect(pole()).toEqual({ x: 843, y: 639 })
+    zoomed = (at) => at
+    expect(pole()).toEqual({ x: 562, y: 639 })
+    await run(1)
   })
 
   describe("shooting", () => {
@@ -722,7 +813,7 @@ describe("the ship in flight", () => {
 
   it.each([[900, 350], [560, 450], [200, 450], [720, 180]])("waits beside a memory star that stays closed, at %i,%i, where the panel it opens does not hide it", async (x, y) => {
     const orb: ShipTarget = { id: "memory-orb", kind: "memories", box: { left: x, right: x, top: y, bottom: y }, wake: 110, core: 36 }
-    start({ sky: { pan, drawn: () => [], bells: () => [], ...sky, targets: () => [orb] } })
+    start({ sky: { pan, drawn: () => [], bells: () => [], ...sky, zoomed: (at) => at, targets: () => [orb] } })
     page.innerHTML = `<button data-cursor-id="memory-orb" data-cursor-label="Recuerdos"></button>`
     const panel = document.createElement("div")
     panel.setAttribute("role", "dialog")

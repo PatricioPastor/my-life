@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { STEP_S } from "../flight/flight"
 import { createChance } from "../particles/emitters"
-import { createPool, PARTICLE_GLYPHS, PARTICLE_TONES } from "../particles/particles"
+import { createPool, PARTICLE_GLYPHS, TRAIL_SLOTS } from "../particles/particles"
 import { SHIP_IDS } from "../ships/catalog"
 import { createTrigger, GUNS } from "./gun"
 import { createShots, SHOTS, type Bell } from "./shots"
@@ -55,7 +55,7 @@ describe("the shots", () => {
     const out: { x: number; y: number }[] = []
     shots.each((x, y, glyph, tone) => {
       expect(PARTICLE_GLYPHS[glyph]).toBeTruthy()
-      expect(PARTICLE_TONES[tone]).toBeTruthy()
+      expect(TRAIL_SLOTS[tone]).toBeTruthy()
       out.push({ x, y })
     })
     return out

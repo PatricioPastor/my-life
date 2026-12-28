@@ -2201,7 +2201,7 @@
     justify-content: center;
     text-align: center;
   }
-  /* The ship (src/features/ship): its two canvases lie over the area it flies in and never take a click. */
+  /* The ship (src/features/ship): its canvases lie over the area it flies in and never take a click. */
   .ship-layer {
     position: absolute;
     left: 0;
@@ -2212,10 +2212,6 @@
   /* At rest it floats by whole pixels, on the compositor: its characters never blur, and the page does nothing for it. */
   .ship-host[data-afloat] > [data-part="ship"] {
     animation: ship-float 4.2s steps(4, jump-none) 600ms infinite alternate;
-  }
-  [data-ship-ui] {
-    /* For the script to know what a notch takes from the ring (insetsOf in ring-layout.ts); nothing scrolls here. */
-    scroll-padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   }
   [data-engine="ready"] > .ship-host {
     animation: fade 360ms ease-out both;
@@ -2305,86 +2301,394 @@
     text-shadow: 0 0 2px #07070b, 0 0 5px rgba(7, 7, 11, 0.95), 0 1px 14px rgba(7, 7, 11, 0.95);
     animation: fade 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
-  /* The ring: everything on shared lines, on a ground of void that quiets what is behind. */
-  .ship-ring {
-    position: absolute;
+  /*
+   * The cabin (src/features/ship/cabin): the sky goes quiet, the ship comes close, and what it can be is round it. No
+   * boxes: a chosen one is lit and has a line, and what is not about the ship is at the foot, under a hairline.
+   */
+  [data-ship-ui][data-open] {
+    z-index: 60;
+  }
+  [data-open] > .ship-mover {
+    opacity: 0;
     pointer-events: none;
-    animation: fade 180ms ease-out both;
   }
-  .ship-ring-ground {
+  .cabin-ground {
     position: absolute;
-    margin: -56px -72px;
-    padding: 56px 72px;
-    box-sizing: content-box;
-    background: radial-gradient(closest-side, rgba(7, 7, 11, 0.95) 62%, rgba(7, 7, 11, 0.78) 78%, transparent);
-    animation: fade 180ms ease-out both;
+    inset: 0;
+    visibility: hidden;
+    opacity: 0;
+    background: radial-gradient(ellipse at 50% 42%, rgba(7, 7, 11, 0.97) 30%, rgba(7, 7, 11, 0.9));
+    transition:
+      opacity 360ms cubic-bezier(0.23, 1, 0.32, 1),
+      visibility 0s 360ms;
   }
-  .ship-ring-who {
-    position: relative;
+  [data-open] > .cabin-ground {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transition-delay: 0s;
+  }
+  .cabin {
+    --edge: var(--space-3);
+    --edge-x: max(var(--edge), calc(env(safe-area-inset-left) + 8px), calc(env(safe-area-inset-right) + 8px));
+    /* What is pressed is 12 px wider than its word on each side: the words are on the margin. */
+    --out: -12px;
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    display: grid;
+    grid-template: "name" auto "bay" minmax(120px, 1fr) "models" auto "paints" auto "auras" auto "fly" auto "quiet" auto / minmax(0, 1fr);
+    max-width: 560px;
+    margin-inline: auto;
+    padding: max(12px, env(safe-area-inset-top)) var(--edge-x) max(4px, env(safe-area-inset-bottom));
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: var(--ink);
+    outline: none;
+    /* A moment after the ship, which passes under it on its way. */
+    animation: fade 280ms cubic-bezier(0.23, 1, 0.32, 1) 100ms both;
+  }
+  .cabin p {
+    margin: 0;
+  }
+  .cabin-name {
+    grid-area: name;
+    min-width: 0;
+  }
+  .cabin-name > p:first-child {
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: var(--type-5);
+    line-height: 48px;
+    letter-spacing: 0;
+    animation: fade 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  .cabin-name > p:last-child {
+    font-family: var(--font-serif);
+    font-size: 16px;
+    line-height: 24px;
+    letter-spacing: 0;
+    color: var(--ink-muted);
+  }
+  .cabin-bay {
+    grid-area: bay;
     display: flex;
     align-items: center;
     justify-content: center;
-    margin: 0;
-    padding: 0 16px;
+    min-width: 0;
+    min-height: 0;
+    touch-action: pan-y;
+  }
+  .cabin-bay > p {
+    max-width: 24em;
+    font-family: var(--font-serif);
+    font-size: 16px;
+    line-height: 1.5;
+    letter-spacing: 0;
+    text-align: center;
+    text-wrap: balance;
+  }
+  .cabin-choices {
+    display: flex;
+    min-width: 0;
+    margin-inline: -4px;
+  }
+  .cabin-choices[data-of="models"] {
+    grid-area: models;
+  }
+  .cabin-choices[data-of="paints"] {
+    grid-area: paints;
+  }
+  .cabin-choices[data-of="auras"] {
+    grid-area: auras;
+  }
+  .ui .cabin-choice {
+    position: relative;
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+    min-height: 56px;
+    padding: 8px 0 12px;
+    font-size: 12px;
+    line-height: 16px;
+    letter-spacing: 0;
+    white-space: nowrap;
+    color: var(--ink-muted);
+    transition:
+      color 180ms cubic-bezier(0.23, 1, 0.32, 1),
+      transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .ui .cabin-choice[aria-checked="true"] {
+    color: var(--ink);
+  }
+  /* The line of the chosen one, on the side of the ship. */
+  .cabin-choice::after {
+    content: "";
+    position: absolute;
+    inset: auto 8px 4px;
+    height: 1px;
+    background: var(--signal);
+    scale: 0 1;
+    transition: scale 240ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .cabin-choice[aria-checked="true"]::after {
+    scale: 1 1;
+  }
+  .ui .cabin-choice:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+  }
+  .cabin-mark {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.62;
+    transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .cabin-choice[aria-checked="true"] > .cabin-mark {
+    opacity: 1;
+  }
+  .cabin-choices[data-of="models"] .cabin-mark {
+    width: 64px;
+    height: 44px;
+  }
+  .cabin-mark > canvas {
+    flex: none;
+    max-width: none;
+  }
+  /* Its trail is seen where there is room for it. */
+  .cabin-choices[data-of="paints"] .cabin-mark {
+    justify-content: flex-start;
+    width: 36px;
+    height: 12px;
+    overflow: hidden;
+    opacity: 1;
+  }
+  .cabin-mark > svg {
+    flex: none;
+  }
+  .ui .cabin-fly {
+    grid-area: fly;
+    height: 48px;
+    margin-top: 16px;
+    border: 1px solid var(--signal);
     font-size: 12px;
     letter-spacing: 0.08em;
-    color: var(--ink-muted);
   }
-  .ship-ring-who > * {
+  .ui .cabin-fly:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 3px;
+  }
+  .cabin-quiet {
+    grid-area: quiet;
+    display: flex;
+    flex-direction: column;
+    margin-top: 12px;
+  }
+  .cabin-session,
+  .cabin-options {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+  }
+  .cabin-session > p {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: var(--ink-muted);
   }
-  .ship-ring-who [role="alert"] {
+  .cabin-session [role="alert"] {
     font-family: var(--font-serif);
     font-size: 16px;
     letter-spacing: 0;
     color: var(--ink);
   }
-  .ui .ship-ring-item {
-    position: absolute;
+  .cabin-options {
+    margin-inline: var(--out);
+  }
+  .cabin-session > button {
+    margin-right: var(--out);
+  }
+  .ui .cabin-item,
+  .ui a.cabin-item {
     display: flex;
+    flex: none;
     align-items: center;
-    padding: 0 6px;
-    pointer-events: auto;
+    height: 44px;
+    padding: 0 12px;
     font-size: 12px;
     letter-spacing: 0.08em;
     white-space: nowrap;
-    color: var(--ink);
+    color: var(--ink-muted);
+    transition:
+      color 180ms cubic-bezier(0.23, 1, 0.32, 1),
+      transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
   }
-  .ship-ring-item[data-side="left"] {
-    right: calc(50% + var(--ship-room) / 2);
-    justify-content: flex-end;
-  }
-  .ship-ring-item[data-side="right"] {
-    left: calc(50% + var(--ship-room) / 2);
-  }
-  /* One that does not fit beside the ship takes two lines. */
-  .ship-ring-item:is([data-side="left"], [data-side="right"]) {
-    max-width: calc(50% - var(--ship-room) / 2);
-    line-height: 1.3;
-    text-wrap: balance;
-    white-space: normal;
-  }
-  .ship-ring-item:is([data-side="main"], [data-side="foot"]) {
-    left: 50%;
-    translate: -50% 0;
-  }
-  .ui .ship-ring-item[data-side="main"] {
-    color: var(--signal);
-  }
-  .ui .ship-ring-item:focus-visible {
+  .ui .cabin-item:focus-visible {
     outline: 1px solid currentColor;
     outline-offset: -4px;
   }
-  .ship-scrim {
-    background: rgba(7, 7, 11, 0.8);
-    animation: fade 240ms ease both;
+  .ui .cabin-close {
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top));
+    right: calc(var(--edge-x) + var(--out));
   }
-  .ship-panel {
-    background: rgba(7, 7, 11, 0.95);
-    animation: entry-in 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  @media (hover: hover) and (pointer: fine) {
+    .ui :is(.cabin-item, a.cabin-item, .cabin-choice):hover {
+      color: var(--ink);
+    }
+    .cabin-choice:hover > .cabin-mark {
+      opacity: 1;
+    }
+  }
+  /* The smallest phones: six names do not fit in a line, so only the chosen paint says its own. */
+  @media (max-width: 349px) {
+    .cabin-choices[data-of="paints"] > [aria-checked="false"] > .cabin-word {
+      opacity: 0;
+    }
+  }
+  @media (max-width: 639px) and (max-height: 599px) {
+    .cabin-name > p:first-child {
+      line-height: 40px;
+    }
+    .ui .cabin-fly {
+      margin-top: 8px;
+    }
+    .cabin-quiet {
+      margin-top: 4px;
+    }
+  }
+  /* With room, the ship is in the middle, its shapes on one side and what goes round it on the other. */
+  @media (min-width: 900px) and (min-height: 600px) {
+    .cabin {
+      --edge: var(--space-6);
+      grid-template:
+        "models bay auras" minmax(0, 1fr)
+        "models name auras" auto
+        "paints paints paints" auto
+        "fly fly fly" auto
+        "quiet quiet quiet" auto / 168px minmax(0, 1fr) 168px;
+      max-width: 1240px;
+      padding-block: 48px max(20px, env(safe-area-inset-bottom));
+    }
+    .cabin-name {
+      margin-top: 16px;
+      text-align: center;
+    }
+    .cabin-name > p:first-child {
+      font-size: var(--type-6);
+      line-height: 56px;
+    }
+    .cabin-name > p:last-child {
+      font-size: 18px;
+    }
+    .cabin-choices:is([data-of="models"], [data-of="auras"]) {
+      flex-direction: column;
+      align-self: center;
+      margin: 0;
+    }
+    .cabin-choices:is([data-of="models"], [data-of="auras"]) > .cabin-choice {
+      flex: none;
+      flex-direction: row;
+      justify-content: flex-start;
+      gap: 16px;
+      height: 72px;
+      padding: 0;
+      letter-spacing: 0.08em;
+    }
+    .cabin-choices[data-of="auras"] > .cabin-choice {
+      flex-direction: row-reverse;
+    }
+    .cabin-choices:is([data-of="models"], [data-of="auras"]) > .cabin-choice::after {
+      inset: 20px 0 20px auto;
+      width: 1px;
+      height: auto;
+      scale: 1 0;
+    }
+    .cabin-choices[data-of="auras"] > .cabin-choice::after {
+      inset: 20px auto 20px 0;
+    }
+    .cabin-choices:is([data-of="models"], [data-of="auras"]) > .cabin-choice[aria-checked="true"]::after {
+      scale: 1 1;
+    }
+    .cabin-choices[data-of="paints"] {
+      justify-content: center;
+      margin-top: 24px;
+    }
+    .cabin-choices[data-of="paints"] > .cabin-choice {
+      flex: 0 0 96px;
+      letter-spacing: 0.08em;
+    }
+    .cabin-choices[data-of="paints"] .cabin-mark {
+      width: 58px;
+    }
+    .ui .cabin-fly {
+      justify-self: center;
+      width: 288px;
+      margin-top: 24px;
+    }
+    .cabin-quiet {
+      flex-direction: row;
+      justify-content: space-between;
+      margin-top: 32px;
+    }
+    .cabin-session {
+      gap: 12px;
+    }
+    .ui .cabin-close {
+      top: 34px;
+    }
+  }
+  /* A screen that is only wide: the ship on one side, everything else on the other. */
+  @media (min-width: 640px) and (max-height: 599px) {
+    .cabin {
+      --edge: var(--space-4);
+      grid-template:
+        "bay models" auto
+        "bay paints" auto
+        "bay auras" auto
+        "name fly" auto
+        "quiet quiet" auto / minmax(0, 1fr) minmax(0, 1fr);
+      align-content: center;
+      column-gap: 48px;
+      max-width: 1040px;
+      padding-block: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom));
+    }
+    /* Over the ship: the choices take the other side from top to bottom. */
+    .ui .cabin-close {
+      right: auto;
+      left: calc(var(--edge-x) + var(--out));
+    }
+    .cabin-quiet {
+      flex-direction: row;
+      justify-content: space-between;
+      margin-top: 8px;
+    }
+    .cabin-session {
+      gap: 12px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cabin,
+    .cabin-name > p:first-child {
+      animation: none;
+    }
+    .cabin-ground,
+    .cabin-choice,
+    .cabin-choice::after,
+    .cabin-mark,
+    .cabin-item {
+      transition: none;
+    }
   }
   /* The way out, while the ship is flown: rings of characters that turn, each its own way. */
   .ship-portal {
@@ -2437,85 +2741,6 @@
     .ship-host[data-afloat] > [data-part="ship"],
     .ship-portal-ring {
       animation: none;
-    }
-    .ship-panel {
-      animation-name: fade;
-    }
-  }
-  /* The hangar: four ships in a row, two by two where they would be too small. The chosen one turns, and has a line. */
-  .ship-hangar {
-    container-type: inline-size;
-    color: var(--ink, #fbfef9);
-  }
-  .ship-hangar-row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-1);
-    touch-action: pan-y;
-  }
-  .ship-berth {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-1);
-    min-width: 0;
-    min-height: 44px;
-    padding: 0 0 var(--space-2);
-    background: none;
-    border: 0;
-    border-bottom: 1px solid transparent;
-    color: var(--ink-muted, rgba(251, 254, 249, 0.68));
-    cursor: pointer;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-      color 180ms cubic-bezier(0.23, 1, 0.32, 1),
-      border-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
-  }
-  .ship-berth > canvas {
-    max-width: none;
-    /* The canvas keeps room for any angle; the name does not need all of it. */
-    margin-block: calc(var(--space-2) * -1) calc(var(--space-1) * -1);
-    opacity: 0.6;
-    transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1);
-  }
-  .ship-berth[aria-checked="true"] {
-    color: var(--ink, #fbfef9);
-    border-bottom-color: var(--signal, #ffc600);
-  }
-  .ship-berth[aria-checked="true"] > canvas {
-    opacity: 1;
-  }
-  .ship-berth:focus-visible {
-    outline: 1px solid currentColor;
-    outline-offset: 2px;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .ship-berth:hover {
-      color: var(--ink, #fbfef9);
-    }
-    .ship-berth:hover > canvas {
-      opacity: 1;
-    }
-  }
-  @container (min-width: 560px) {
-    .ship-hangar-row {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-  }
-  .ship-line {
-    margin: var(--space-3) 0 0;
-    font-family: var(--font-serif);
-    font-size: var(--type-1);
-    line-height: var(--lh-body);
-    text-align: center;
-    color: var(--ink-muted, rgba(251, 254, 249, 0.68));
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .ship-berth,
-    .ship-berth > canvas {
-      transition: none;
     }
   }
   /* Locked: a dashed ring around the orb's window and a padlock on its shoulder. Shape, not colour. */
