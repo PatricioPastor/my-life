@@ -26,6 +26,24 @@ describe("the loose stars beside a way through the sky", () => {
     expect(looseStarsBeside(...PATH, 16, { ...FIELD, stars: 0 })).toEqual([])
   })
 
+  it("over a texture are about half, and leave calm places between", () => {
+    const wide = (field: LooseField) => looseStarsBeside({ x: 0, y: 1200 }, { x: 24_000, y: 1200 }, 1200, field)
+    const [all, some] = [wide(FIELD), wide({ ...FIELD, patches: true })]
+    expect(some.length / all.length).toBeGreaterThan(0.38)
+    expect(some.length / all.length).toBeLessThan(0.52)
+    // Each one was there before: none is added.
+    const known = new Set(all.map(({ x, y }) => `${x} ${y}`))
+    expect(some.every(({ x, y }) => known.has(`${x} ${y}`))).toBe(true)
+    // By squares of 240 px: before none was nearly empty, now a good share is.
+    const calm = (list: typeof all) => {
+      const squares = new Map<string, number>()
+      for (const { x, y } of list) if (x >= 0 && x < 24_000 && y >= 0 && y < 2400) squares.set(`${Math.floor(x / 240)} ${Math.floor(y / 240)}`, (squares.get(`${Math.floor(x / 240)} ${Math.floor(y / 240)}`) ?? 0) + 1)
+      return 1 - [...squares.values()].filter((n) => n > 8).length / 1000
+    }
+    expect(calm(all)).toBeLessThan(0.01)
+    expect(calm(some)).toBeGreaterThan(0.2)
+  })
+
   it("move as their layers do: down with time, and with the lean of the sky", () => {
     const all = looseStarsBeside({ x: 0, y: 300 }, { x: 4000, y: 300 }, 300, FIELD)
     const later = looseStarsBeside({ x: 0, y: 300 }, { x: 4000, y: 300 }, 300, { ...FIELD, time: 24, shift: (depth) => [Math.floor(depth * 20), 0] })

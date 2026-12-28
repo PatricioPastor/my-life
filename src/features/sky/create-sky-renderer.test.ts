@@ -468,3 +468,46 @@ describe("the pan", () => {
     expect(onScreen().length - before).toBeLessThanOrEqual(10)
   })
 })
+
+describe("the hand on a textured sky", () => {
+  const stirred = (texture: number, over: Partial<SkyRendererOptions> = {}) => {
+    const params = resolveSkyParams({ texture })
+    const sky = start({ getParams: () => params, ...over })
+    sky.canvas.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 600)
+    vi.advanceTimersByTime(100)
+    for (let i = 0; i <= 20; i++) {
+      sky.stage.dispatchEvent(new MouseEvent("pointermove", { clientX: 200 + i * 15, clientY: 300, bubbles: true }))
+      vi.advanceTimersByTime(16)
+    }
+    return sky
+  }
+
+  it("stirs the gas while it moves and lets it be a second after it stops", () => {
+    stirred(1)
+    expect(fake.uniforms.uStir[2]).toBeGreaterThan(0.5)
+    vi.advanceTimersByTime(1300)
+    expect(fake.uniforms.uStir[2]).toBeLessThan(0.05)
+  })
+
+  it("tells the published sky nothing", () => {
+    stirred(0)
+    expect(fake.uniforms.uStir).toBeUndefined()
+  })
+
+  it("is still under reduced motion", () => {
+    reduced = true
+    const { renderer } = stirred(3)
+    renderer?.moved()
+    vi.advanceTimersByTime(50)
+    expect(fake.uniforms.uStir?.slice(0, 3) ?? [0, 0, 0]).toEqual([0, 0, 0])
+  })
+
+  it("starts its cells on an even one wherever the sky is moved to, so their pairs never change", () => {
+    let x = 0
+    stirred(1, { getPan: () => ({ x, y: 0 }) })
+    for (x of [0, 5, 6, 7, 13, -20]) {
+      vi.advanceTimersByTime(40)
+      expect(Math.abs(fake.uniforms.uCellFrom[0] % 2)).toBe(0)
+    }
+  })
+})

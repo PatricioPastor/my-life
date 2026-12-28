@@ -33,6 +33,8 @@ export interface SkyParams {
   rippleSpeed: number
   vignette: number
   grain: number
+  /** How the gas is drawn (texture.ts). */
+  texture: number
   voidColor: string
   starColor: string
   /** The gas is a thin film that splits the light. Where round its three hues it starts, in turns, and how many it makes across the cloud. */
@@ -69,7 +71,7 @@ export const SKY: SkyParams = {
   stars: 1, twinkle: 1.4, starDrift: 1.2, seed: 11, spikeWidth: 1,
   planet: true, planetX: 0.87, planetY: 0.2, planetRadius: 0.07,
   parallax: 1, lens: 0.55, lensRadius: 170, lensPush: 0.3, rippleSpeed: 420,
-  vignette: 0.3, grain: 0.035,
+  vignette: 0.3, grain: 0.035, texture: 0,
   voidColor: PALETTE.void, starColor: PALETTE.ink,
   filmTurn: 0.85, filmZones: 0.35, filmBands: -1.4, filmWhiteFrom: 0.55, filmWhiteTo: 0.95,
   filmDim: 0.6, filmRise: 0.4, filmGlow: 0.4,

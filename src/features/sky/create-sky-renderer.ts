@@ -13,6 +13,7 @@ import { linkPrograms } from "./programs"
 import { QUALITY_LEVELS, UNCOVER_MS, frameDrawn, guessLevel, holdQuality, resizedQuality, startQuality } from "./quality"
 import { SKY_UNIFORM_SLOTS, buildCellFragment, buildScreenFragment, buildSkyFragment, uniformName } from "./shaders"
 import type { SkyParams } from "./sky-params"
+import { createStir } from "./stir"
 import { layoutSkySparkles, pickTint, pushSparkle, type Sparkle, type SparkleAnchor } from "./sparkles"
 import type { Offset } from "./world"
 
@@ -87,7 +88,7 @@ function createPass(ctx: WebGL2RenderingContext, program: WebGLProgram) {
     tuned: SKY_UNIFORM_SLOTS.map(([key, kind]) => ({ at: loc(uniformName(key)), key, kind })),
     at: {
       res: loc("uRes"), dpr: loc("uDpr"), time: loc("uTime"),
-      pointer: loc("uPointer"), pointerOn: loc("uPointerOn"), look: loc("uLook"), pan: loc("uPan"), cellFrom: loc("uCellFrom"),
+      pointer: loc("uPointer"), pointerOn: loc("uPointerOn"), stir: loc("uStir"), drops: loc("uDrops"), drop: loc("uDrop"), look: loc("uLook"), pan: loc("uPan"), cellFrom: loc("uCellFrom"),
       sparkCount: loc("uSparkCount"), spark: loc("uSpark"), sparkB: loc("uSparkB"),
       ripple: loc("uRipple"), planet: loc("uPlanet"), starTints: loc("uStarTints"),
       anchorCount: loc("uAnchorCount"), focusIndex: loc("uFocusIndex"), focusAmount: loc("uFocusAmount"),
@@ -158,6 +159,7 @@ export function createSkyRenderer(
   let lookX = 0
   let lookY = 0
   let lampOn = 0
+  const stir = createStir()
   let inside = false
   let lastTouched = -1e9
   /** What the light was last pointed at when that was a place of the sky, not the pointer: it moves with the sky. */
@@ -316,6 +318,9 @@ export function createSkyRenderer(
     const onTarget = reduced ? 0 : idle ? 0.55 : 1
     lampOn += (onTarget - lampOn) * (reduced ? 1 : 1 - Math.exp(-dt * 3))
 
+    // Only a hand that moves stirs the gas, and what it leaves lies in the sky, which may be moved under it.
+    if (p.texture > 0) stir.step(dt, t, targetX * cssW - panX, targetY * cssH - panY, !reduced && !idle && !aimedAt)
+
     focusAmount = reduced ? focusWant : stepFocusAmount(focusAmount, focusWant, dt)
     if (focusAmount === 0 && focusWant === 0) focusIndex = -1
     const fxTime = Math.max(t - focusStart, 0)
@@ -358,6 +363,11 @@ export function createSkyRenderer(
     body += (bodyWant - body) * (1 - Math.exp(-dt * BODY_RATE))
 
     const o = orbUniforms(orbGlow, cssH)
+    // The textures take their slopes from pairs of cells: they always start on an even one, so a pan never pairs them anew.
+    const from = (pan: number, { pixel, texture }: SkyParams) => {
+      const first = firstCell(pan, pixel, density)
+      return texture > 0 ? Math.floor(first / 2) * 2 : first
+    }
     const feed = (pass: Pass) => {
       const { at: U } = pass
       ctx.useProgram(pass.program)
@@ -378,9 +388,15 @@ export function createSkyRenderer(
       ctx.uniform1f(U.dpr, density)
       ctx.uniform1f(U.time, t)
       ctx.uniform2f(U.pan, panX, panY)
-      ctx.uniform2f(U.cellFrom, firstCell(panX, p.pixel, density), firstCell(panY, p.pixel, density))
+      ctx.uniform2f(U.cellFrom, from(panX, p), from(panY, p))
       ctx.uniform2f(U.pointer, lampX * cssW - panX, lampY * cssH - panY)
       ctx.uniform1f(U.pointerOn, lampOn)
+      if (p.texture > 0) {
+        ctx.uniform2f(U.pointer, stir.at.x, stir.at.y)
+        ctx.uniform4f(U.stir, stir.drag.x, stir.drag.y, stir.energy, stir.turn)
+        ctx.uniform1i(U.drops, stir.left(t))
+        ctx.uniform4fv(U.drop, stir.drops)
+      }
       ctx.uniform2f(U.look, lookX, lookY)
       ctx.uniform1i(U.sparkCount, n)
       ctx.uniform1i(U.anchorCount, Math.min(opts.getAnchors().length, n))
@@ -408,7 +424,7 @@ export function createSkyRenderer(
 
     ctx.bindVertexArray(vao)
     if (cells) {
-      const { cols, rows } = cellGrid(cssW, cssH, p.pixel)
+      const { cols, rows } = cellGrid(cssW + (p.texture > 0 ? p.pixel : 0), cssH + (p.texture > 0 ? p.pixel : 0), p.pixel)
       cells.resize(cols, rows)
       feed(passes[0])
       cells.begin()
@@ -490,7 +506,10 @@ export function createSkyRenderer(
   }
 
   function link() {
-    const fragments = cells ? [buildCellFragment(), buildScreenFragment()] : [buildSkyFragment()]
+    const { texture } = opts.getParams()
+    const fragments = cells
+      ? [buildCellFragment(undefined, texture), buildScreenFragment(undefined, texture)]
+      : [buildSkyFragment(undefined, texture)]
     cancelLink = linkPrograms(ctx, fragments, (programs) => {
       if (programs) {
         passes = programs.map((program) => createPass(ctx, program))
@@ -574,7 +593,7 @@ export function createSkyRenderer(
       parts = [...parts.slice(1 - MAX_PARTS), { way: [a.x, a.y, b.x, b.y], at: clock(), seconds }]
       const lean = (depth: number) =>
         [Math.floor(lookX * p.parallax * depth * 28), Math.floor(lookY * p.parallax * depth * 28)] as const
-      return looseStarsBeside(a, b, SHAKES_PX, { pixel: p.pixel, stars: p.stars, starDrift: p.starDrift, time: clock(), shift: lean })
+      return looseStarsBeside(a, b, SHAKES_PX, { pixel: p.pixel, stars: p.stars, patches: p.texture > 0, starDrift: p.starDrift, time: clock(), shift: lean })
         .map((star) => ({ x: star.x + panX, y: cssH - star.y + panY }))
     },
     ring: (at) => {

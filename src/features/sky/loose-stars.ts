@@ -8,6 +8,8 @@ export interface LooseField {
   /** Side of a cell, in CSS px, and the params of the stars. */
   pixel: number
   stars: number
+  /** Whether it comes in patches, as it does over a texture of the gas. */
+  patches?: boolean
   starDrift: number
   /** The clock of the shader. */
   time: number
@@ -20,6 +22,9 @@ const LAYERS = [
   { depth: 0.7, cells: 1, share: 0.014 },
   { depth: 1.1, cells: 2, share: 0.01 },
 ] as const
+/** In patches the near ones are fewer, and a patch is this many small cells wide. */
+const NEAR_SHARE = 0.006
+const PATCH = 40
 
 const f = Math.fround
 const fract = (v: number) => f(v - Math.floor(v))
@@ -36,7 +41,7 @@ function hash12(x: number, y: number): number {
 }
 
 /** Every small star within `reach` px of the straight way between two places of the sky (CSS px, y up). */
-export function looseStarsBeside(from: Offset, to: Offset, reach: number, { pixel, stars, starDrift, time, shift }: LooseField): Offset[] {
+export function looseStarsBeside(from: Offset, to: Offset, reach: number, { pixel, stars, patches = false, starDrift, time, shift }: LooseField): Offset[] {
   const found: Offset[] = []
   const [dx, dy] = [to.x - from.x, to.y - from.y]
   const length2 = Math.max(dx * dx + dy * dy, 1)
@@ -54,7 +59,9 @@ export function looseStarsBeside(from: Offset, to: Offset, reach: number, { pixe
         const along = Math.min(Math.max(((x - from.x) * dx + (y - from.y) * dy) / length2, 0), 1)
         const [ax, ay] = [x - from.x - dx * along, y - from.y - dy * along]
         if (ax * ax + ay * ay > reach * reach) continue
-        if (hash12(f(col + f(layer * f(71.3))), f(row + f(layer * f(71.3)))) > 1 - stars * share) found.push({ x, y })
+        const full = patches ? hash12(Math.floor((col * cells) / PATCH) + 191, Math.floor((row * cells) / PATCH) + 191) : 1
+        const chance = stars * (patches && cells === 2 ? NEAR_SHARE : share) * (patches ? Math.min(1.5 * full * full, 1) : 1)
+        if (hash12(f(col + f(layer * f(71.3))), f(row + f(layer * f(71.3)))) > 1 - chance) found.push({ x, y })
       }
     }
   })

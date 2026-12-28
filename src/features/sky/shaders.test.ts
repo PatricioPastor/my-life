@@ -69,7 +69,8 @@ describe("buildSkyFragment", () => {
   it("carves a dark halo around each sparkle instead of brightening the gas under it", () => {
     const field = src.slice(src.indexOf("vec3 field("), src.indexOf("void main()"))
     expect(field).not.toContain("d += exp(-dist")
-    expect(field).toContain("d -= exp(-(dist * dist)")
+    expect(field).toContain("float clear = exp(-(dist * dist)")
+    expect(field).toContain("d -= clear;")
     expect(field).toContain("clamp(d, 0.0, 1.0)")
   })
 
@@ -97,7 +98,7 @@ describe("buildSkyFragment", () => {
   it("dims only the gas with the focus amount, leaving stars and sparkles alone", () => {
     const field = src.slice(src.indexOf("vec3 field("), src.indexOf("void main()"))
     expect(field).toContain("1.0 - 0.4 * uFocusAmount")
-    expect(field.indexOf("gasDim")).toBeLessThan(field.indexOf("d -= exp(-(dist * dist)"))
+    expect(field.indexOf("gasDim")).toBeLessThan(field.indexOf("d -= clear;"))
     const main = src.slice(src.indexOf("void main()"))
     expect(main).not.toContain("gasDim")
   })
@@ -189,7 +190,7 @@ describe("the two-pass sky", () => {
 
   it("shares its code with the single pass, so the fallback cannot drift from it", () => {
     const body = (src: string, from: string, to: string) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)))
-    expect(body(cells, "vec3 field(", "uvec4 writeCell(").trim()).toBe(body(single, "vec3 field(", "// Erratic pixel motes").trim())
+    expect(body(cells, "vec3 field(", "uvec4 writeCell(").trim()).toBe(body(single, "vec3 field(", "// One stroke of a character").trim())
     expect(body(screen, "vec3 starAcc", "frag =")).toBe(body(single, "vec3 starAcc", "frag ="))
   })
 
@@ -225,7 +226,7 @@ describe("the pan in the shaders", () => {
 
   it("reads the cell the first pass drew for that place of the sky", () => {
     expect(cells).toContain("cellLook(floor(gl_FragCoord.xy) + uCellFrom, uRes / uDpr)")
-    expect(screen).toContain("readCell(ivec2(cell - uCellFrom))")
+    expect(screen).toContain(": cell) - uCellFrom))")
     expect(single).toContain("cellLook(cell, resCss)")
   })
 })
@@ -259,6 +260,30 @@ describe("the film in the shaders", () => {
   it("sends its colours already in OKLab", () => {
     for (const key of ["filmSkyColor", "filmLeafColor", "filmRoseColor", "filmPearlColor"]) {
       expect(SKY_UNIFORM_SLOTS.find(([k]) => k === key)?.[1], key).toBe("k")
+    }
+  })
+})
+
+describe("the textures of the gas", () => {
+  it("carry the code of one texture only, chosen when the sky is built: the published one unless told otherwise", () => {
+    for (const build of [buildCellFragment, buildScreenFragment, buildSkyFragment]) {
+      expect(build()).toContain("const float TEXTURE = 0.0;")
+      expect(build(undefined, 2)).toContain("const float TEXTURE = 2.0;")
+      expect(build()).not.toContain("uniform float uTexture")
+    }
+  })
+
+  it("take no light from the hand: it only moves the gas, and shows it for as long as it stirs", () => {
+    const cells = buildCellFragment(undefined, 1)
+    const hand = cells.slice(cells.indexOf("if (TEXTURE > 0.5) {"), cells.indexOf("float ring = 0.0;"))
+    expect(hand).toContain("lamp = 0.0;")
+    expect(hand).toContain("gNear = uStir.z * exp(")
+  })
+
+  it("read one texel a pixel and add no pass, like the halftone", () => {
+    for (const texture of [1, 2, 3]) {
+      expect(count(buildScreenFragment(undefined, texture), "texelFetch(")).toBe(1)
+      expect(buildScreenFragment(undefined, texture)).not.toContain("vnoise(")
     }
   })
 })
