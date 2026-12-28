@@ -1,7 +1,7 @@
 import { EDGE_IDS, EDGE_INK, LIGHT_IDS, SAMPLES, STRAIGHT } from "./glyph-shapes"
 import { MATERIAL_ID, MATERIALS } from "./mesh"
 import { SAMPLES_X, SAMPLES_Y, type Raster } from "./rasterize"
-import { TONES, toneId } from "./tones"
+import { TONE_STEPS, toneId } from "./tones"
 
 /** Nothing in this cell. */
 export const BLANK = 255
@@ -143,7 +143,7 @@ export function readCells(raster: Raster, cells: GlyphCells, glow: number): void
       let kind = 0
       for (let m = 1; m < votes.length; m++) if (votes[m] > votes[kind]) kind = m
       const lit = sum / covered
-      const steps = TONES[kind].length
+      const steps = TONE_STEPS[kind]
       const previousTone = previous === BLANK ? -1 : cells.tones[cell] - toneId(kind, 0)
 
       let level = kind === MATERIAL_ID.nozzle ? glow * 0.75 + lit * 0.25 : lit

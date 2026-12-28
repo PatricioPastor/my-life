@@ -18,21 +18,28 @@ export interface Berth {
   radius: number
   air: number
   edge: number
+  /** There is no room here for the ship's aura: it goes without. */
+  bare: boolean
 }
 
 /** A ship seen from any side stays inside this share of its length around its centre. */
 const REACH = 0.56
 
-export const berthFor = (size: number): Berth => ({ size, radius: size * REACH, air: 14, edge: 10 })
+export const berthFor = (size: number, reach = REACH): Berth => ({ size, radius: size * Math.max(reach, REACH), air: 14, edge: 10, bare: false })
 /** Squeezed between things, it keeps just enough to touch none. */
-export const tightBerth = (size: number): Berth => ({ size, radius: 23, air: 1, edge: 4 })
+export const tightBerth = (size: number): Berth => ({ size, radius: 23, air: 1, edge: 4, bare: true })
 
 const NARROW_PX = 700
 const SHORT_PX = 520
-/** The places a ship asks for on a screen: at its size, and squeezed for where that does not fit. */
-export function berthsFor({ width, height }: Space): [full: Berth, tight: Berth] {
+/**
+ * The places a ship asks for on a screen, the best one first: at its size, and squeezed for where that does not fit. With
+ * an aura (`reach`, a share of its length) it asks first for room for that too.
+ */
+export function berthsFor({ width, height }: Space, reach = 0): readonly [Berth, Berth] | readonly [Berth, Berth, Berth] {
   const small = width < NARROW_PX || height < SHORT_PX
-  return small ? [berthFor(68), tightBerth(44)] : [berthFor(96), tightBerth(52)]
+  const [size, least] = small ? [68, 44] : [96, 52]
+  if (reach <= REACH) return [berthFor(size), tightBerth(least)]
+  return [berthFor(size, reach), { ...berthFor(size), bare: true }, tightBerth(least)]
 }
 
 export function distanceTo(p: Point, b: Box): number {

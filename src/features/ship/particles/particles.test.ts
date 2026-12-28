@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { restAt, STEP_S } from "../flight/flight"
 import { createChance, createTrail } from "./emitters"
-import { createPool, KINDS, lineGlyph, PARTICLE_GLYPHS, PARTICLE_TONES, type Pool } from "./particles"
+import { createPool, KINDS, lineGlyph, PARTICLE_GLYPHS, TRAIL_SLOTS, type Pool } from "./particles"
 
 const list = (pool: Pool) => {
   const out: { x: number; y: number; glyph: string; tone: string }[] = []
-  pool.each((x, y, glyph, tone) => out.push({ x, y, glyph: PARTICLE_GLYPHS[glyph], tone: PARTICLE_TONES[tone] }))
+  pool.each((x, y, glyph, tone) => out.push({ x, y, glyph: PARTICLE_GLYPHS[glyph], tone: TRAIL_SLOTS[tone] }))
   return out
 }
 const NOZZLES = [{ x: -50, y: -10, dx: -1, dy: 0 }, { x: -50, y: 10, dx: -1, dy: 0 }]

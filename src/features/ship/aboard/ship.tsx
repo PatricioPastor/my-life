@@ -1,15 +1,15 @@
 "use client"
 
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type Ref } from "react"
+import { Dialog } from "radix-ui"
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type Ref } from "react"
+import { flushSync } from "react-dom"
 import { track } from "@/shared/analytics"
 import { markSeen, seen } from "@/shared/lib/seen"
-import type { Point } from "../flight/flight"
+import { Cabin, type ShipAction } from "../cabin/cabin"
+import type { Bay } from "../create-ship"
 import { followsMouse, setFollowsMouse, setSoundOn, soundOn, subscribeFollowsMouse, subscribeSoundOn } from "../remembered"
-import { HangarPanel } from "./hangar-panel"
 import type { LabelSide, Pilot, ShipSky, ShipView } from "./pilot"
 import { useMenuPlace } from "./menu-place"
-import { Ring, type ShipAction } from "./ring"
-import { arrange, insetsOf, NO_INSETS, ringPlace, ringSize, type RingSize } from "./ring-layout"
 
 /** Kept once the visitor knows the ship can be touched, and once they have flown it. */
 export const MET_KEY = "ship-met"
@@ -19,16 +19,24 @@ const HINT_AFTER_MS = 2600
 const HINT_STAYS_MS = 6000
 const HINT_BOX = { width: 128, height: 18 }
 const HELP_STAYS_MS = 9000
+/** The second click of a double one lands on the cabin the first one opened: it still means to fly. */
+const DOUBLE_MS = 500
 
 const HINT = "Toca la nave"
+/** What there is where the ship should be, by how its engine is. */
+const BAY_SAYS = {
+  waiting: { says: "Preparando la nave…", wrong: false },
+  ready: null,
+  failed: { says: "No se pudo cargar la nave. Vuelve a probar.", wrong: true },
+}
 const HELP = {
   fine: "Flechas o WASD para volar. Espacio dispara, Enter entra, Esc la suelta.",
   coarse: "Mantén el dedo para guiarla. Un toque en el cielo dispara, y en la nave la suelta.",
 }
 
 export interface ShipHandle {
-  /** Opens the ring, to show something that is said there. */
-  openRing: () => void
+  /** Opens the cabin, to show something that is said there. */
+  openCabin: () => void
 }
 
 interface ShipProps {
@@ -39,7 +47,9 @@ interface ShipProps {
   /** Who is here; null while the session is unknown. */
   who: string | null
   alert: string | null
-  /** What this page adds to the ship's own actions: one goes first, and the others last. */
+  /** The way in or out of an account; null while the session is unknown. */
+  session: ShipAction | null
+  /** What this page adds to the ship's own options: one goes first, and the others last. */
   first?: ShipAction
   rest: readonly ShipAction[]
   /** One of the page's was pressed. */
@@ -65,11 +75,11 @@ function whenIdle(then: () => void): () => void {
 const isCoarse = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches
 
 /**
- * The ship on the site: one real button that rides on it, the ring of actions around it, and the visitor's flight. The
- * engine comes after the first view; until then, and without it, the button is a word where the ship would be, with every
- * action in it.
+ * The ship on the site: one real button that rides on it, the cabin it opens, and the visitor's flight. The engine
+ * comes after the first view; until then, and without it, the button is a word where the ship would be, with everything
+ * in it.
  */
-export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction, reduced, slow, quiet, onNear, onFlying }: ShipProps) {
+export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, onAction, reduced, slow, quiet, onNear, onFlying }: ShipProps) {
   const root = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const mover = useRef<HTMLDivElement>(null)
@@ -79,15 +89,13 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
   const [engine, setEngine] = useState<"waiting" | "ready" | "failed">("waiting")
   const [flying, setFlying] = useState(false)
   const [near, setNear] = useState<string | null>(null)
-  const [ring, setRing] = useState<{ at: Point; view: string } | null>(null)
-  const [hangar, setHangar] = useState(false)
+  /** The screen its cabin was opened in; null while it is closed. */
+  const [cabin, setCabin] = useState<string | null>(null)
   const [hint, setHint] = useState<LabelSide | null>(null)
   const [help, setHelp] = useState<string | null>(null)
-  const [lost, setLost] = useState(false)
-  /** The visitor asked to fly and the engine is not here yet. The ref is what the answer looks at when it comes. */
-  const [preparing, setPreparing] = useState(false)
+  /** They asked to fly and the engine is not here yet: what the answer looks at when it comes. */
   const asked = useRef(false)
-  /** What went wrong has been said, in the ring or where the visitor was. */
+  /** What went wrong has been said, in the cabin or where the visitor was. */
   const [told, setTold] = useState(false)
   /** The last press gave the controls back: the second of a double click is still that one. */
   const freed = useRef(false)
@@ -95,15 +103,20 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
   const mouse = useSyncExternalStore(subscribeFollowsMouse, followsMouse, () => false)
   const [hasMouse] = useState(() => !isCoarse())
 
-  // Another screen, or something over this one, closes the ring.
-  if (ring && (ring.view !== view.id || view.covered)) setRing(null)
-  if (hint && (ring || flying || view.covered)) setHint(null)
-  if (preparing && !ring) setPreparing(false)
-  if (told !== (alert !== null && (told || ring !== null))) setTold(!told)
-  const telling = alert !== null && !told && !ring && !view.covered
+  // Another screen, or something over this one, closes the cabin.
+  if (cabin !== null && (cabin !== view.id || view.covered)) setCabin(null)
+  const open = cabin !== null
+  if (hint && (open || flying || view.covered)) setHint(null)
+  if (told !== (alert !== null && (told || open))) setTold(!told)
+  const telling = alert !== null && !told && !open && !view.covered
 
-  const live = useRef({ view, sky, reduced, slow, onNear, ring: null as RingSize | null })
-  const place = useMenuPlace({ on: engine !== "ready", stage, mover, view, sky, ring: ring?.at ?? null })
+  const live = useRef({ view, sky, reduced, slow, onNear })
+  useLayoutEffect(() => {
+    live.current = { view, sky, reduced, slow, onNear }
+  })
+  /** Where the cabin shows the ship, while it is open. */
+  const bay = useRef<Bay | null>(null)
+  const place = useMenuPlace({ on: engine !== "ready", stage, mover, view, sky })
 
   const letGo = useCallback(() => {
     pilot.current?.release()
@@ -114,6 +127,7 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
 
   /** Brings the engine, once; after a failure, again. */
   const load = useCallback((): Promise<Pilot | null> => {
+    setEngine((now) => (now === "failed" ? "waiting" : now))
     loading.current ??= import("./launch")
       .then(({ launch }) => {
         if (!stage || !host.current || !mover.current) return null
@@ -123,6 +137,7 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
           sky: {
             pan: now.sky.pan, targets: () => live.current.sky.targets(), drawn: (space) => live.current.sky.drawn(space),
             bells: () => live.current.sky.bells(), part: (from, to, seconds) => live.current.sky.part(from, to, seconds), rang: (bell) => live.current.sky.rang(bell),
+            zoomed: (at) => live.current.sky.zoomed(at),
           },
           followsMouse,
           onNear: (id, name) => {
@@ -133,7 +148,7 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
           onLetGo: letGo,
           start: place.current,
         })
-        if (now.ring) pilot.current.ring(now.ring)
+        if (bay.current) pilot.current.cabin(bay.current)
         setEngine("ready")
         return pilot.current
       })
@@ -173,30 +188,48 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
     }
   }, [covered])
 
-  // ---- the ring ---------------------------------------------------------------------------------------------
+  // ---- the cabin --------------------------------------------------------------------------------------------
 
-  const closeRing = useCallback((focus: boolean) => {
-    if (focus) button.current?.focus({ preventScroll: true })
-    pilot.current?.ring(null)
-    setRing(null)
-    setLost(false)
-  }, [])
+  const openedAt = useRef(0)
+  const openCabin = () => {
+    if (flying || view.covered) return
+    openedAt.current = performance.now()
+    setCabin(view.id)
+    markSeen(MET_KEY)
+    // Its place is in there: what has not come yet, or did not arrive, is asked for at once.
+    if (!pilot.current) void load()
+  }
+  useImperativeHandle(ref, () => ({ openCabin: () => !open && openCabin() }))
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true
+      return
+    }
+    if (!wasOpen.current) return
+    wasOpen.current = false
+    asked.current = false
+    bay.current = null
+    pilot.current?.cabin(null)
+    // What had the keyboard went with the cabin: the ship has it.
+    if (!document.activeElement || document.activeElement === document.body) button.current?.focus({ preventScroll: true })
+  }, [open])
+
   const board = async () => {
     // From the visitor's own press: that is when a browser lets sound start.
     let ship = pilot.current
     if (!ship) {
       asked.current = true
-      setLost(false)
-      setPreparing(true)
       ship = await load()
-      // They closed the ring or went somewhere else meanwhile: it is not what they want any more.
+      // They closed the cabin or went somewhere else meanwhile: it is not what they want any more.
       if (!asked.current) return
       asked.current = false
-      setPreparing(false)
-      if (!ship) return setLost(true)
+      if (!ship) return
     }
-    closeRing(true)
-    if (!ship.take()) return
+    // Before the cabin closes: it takes off from there.
+    const taken = ship.take()
+    setCabin(null)
+    if (!taken) return
     setFlying(true)
     markSeen(MET_KEY)
     track("ship_boarded")
@@ -205,56 +238,29 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
       setHelp(isCoarse() ? HELP.coarse : HELP.fine)
     }
   }
-  const actions: ShipAction[] = [
-    { id: "pilot", label: "Pilotar", stays: true },
+  const options: ShipAction[] = [
     ...(first ? [first] : []),
-    { id: "hangar", label: "Cambiar nave" },
     { id: "sound", label: sound ? "Sonido: sí" : "Sonido: no", stays: true },
     ...(hasMouse ? [{ id: "mouse", label: mouse ? "Seguir el mouse: sí" : "Seguir el mouse: no", stays: true }] : []),
     ...rest,
   ]
   const onPress = ({ id, stays }: ShipAction) => {
-    // The ring closes, and the keyboard is back on the ship, before the action takes it anywhere.
-    if (!stays) closeRing(true)
-    if (id === "pilot") void board()
-    else if (id === "hangar") setHangar(true)
-    else if (id === "sound") setSoundOn(!sound)
+    // The cabin closes, and the keyboard is back on the ship, before the action takes it anywhere.
+    if (!stays) flushSync(() => setCabin(null))
+    if (id === "sound") setSoundOn(!sound)
     else if (id === "mouse") setFollowsMouse(!mouse)
     else onAction(id)
   }
-  const rows = arrange(actions)
-  const space = () => ({ width: stage?.clientWidth || window.innerWidth, height: stage?.clientHeight || window.innerHeight })
-  const [room, setRoom] = useState({ width: 0, insets: NO_INSETS })
-  const size = ringSize(room.width, rows, room.insets)
-  useLayoutEffect(() => {
-    live.current = { view, sky, reduced, slow, onNear, ring: ring && size }
-  })
-
-  const openRing = () => {
-    if (flying || view.covered) return
-    const { width, height } = space()
-    const insets = root.current ? insetsOf(root.current) : NO_INSETS
-    const wanted = ringSize(width, rows, insets)
-    setRoom({ width, insets })
-    setRing({ at: pilot.current?.ring(wanted) ?? ringPlace(place.current ?? { x: width, y: height }, wanted, { width, height }), view: view.id })
-    markSeen(MET_KEY)
+  const onClickCapture = (e: MouseEvent) => {
+    if (!open || e.detail !== 2 || performance.now() - openedAt.current > DOUBLE_MS) return
+    e.preventDefault()
+    e.stopPropagation()
+    void board()
   }
-  useImperativeHandle(ref, () => ({ openRing: () => !ring && openRing() }))
-
-  const open = ring !== null
-  useLayoutEffect(() => {
-    if (!open) asked.current = false
-  }, [open])
-  useEffect(() => {
-    if (!open) return
-    const onResize = () => closeRing(false)
-    window.addEventListener("resize", onResize)
-    return () => window.removeEventListener("resize", onResize)
-  }, [open, closeRing])
 
   // ---- once in a browser's life -----------------------------------------------------------------------------
 
-  const waiting = engine === "ready" && view.kind === "sky" && !covered && !quiet && !open && !flying && !hangar && hint === null
+  const waiting = engine === "ready" && view.kind === "sky" && !covered && !quiet && !open && !flying && hint === null
   useEffect(() => {
     if (!waiting || seen(MET_KEY)) return
     let id = setTimeout(function show() {
@@ -283,34 +289,44 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
   }, [telling])
 
   return (
-    <div ref={root} data-ship-ui data-engine={engine} inert={covered} className="pointer-events-none absolute inset-0 z-30 clip-overflow">
-      {/* Under the ship, and over everything else: what is behind the ring is quieter while it is open. */}
-      {ring && (
-        <div
-          aria-hidden="true"
-          className="ship-ring-ground"
-          style={{ left: ring.at.x - size.width / 2, top: ring.at.y - size.centre, width: size.width, height: size.height }}
-        />
-      )}
+    <div
+      ref={root}
+      data-ship-ui
+      data-engine={engine}
+      data-open={open || undefined}
+      inert={covered}
+      onClickCapture={onClickCapture}
+      className="pointer-events-none absolute inset-0 z-30 clip-overflow"
+    >
+      {/* Under the ship, and over everything else: a press on it is a press outside the cabin. */}
+      <div aria-hidden="true" className="cabin-ground" />
       <div ref={host} aria-hidden="true" className="ship-host absolute inset-0" />
-      {ring && (
-        <Ring
-          at={ring.at}
-          size={size}
-          rows={rows}
-          who={who}
-          alert={lost ? "No se pudo cargar la nave. Vuelve a probar." : alert}
-          status={preparing ? "Preparando la nave…" : null}
-          onPress={onPress}
-          onClose={closeRing}
-        />
-      )}
+      <Dialog.Root open={open} onOpenChange={(next) => !next && setCabin(null)}>
+        {open && (
+          <Cabin
+            who={who}
+            alert={alert}
+            session={session}
+            rest={options}
+            bay={BAY_SAYS[engine]}
+            onPilot={() => void board()}
+            onPress={onPress}
+            onShip={(id) => pilot.current?.setShip(id)}
+            onPaint={(id) => pilot.current?.setPaint(id)}
+            onAura={(id) => pilot.current?.setAura(id)}
+            onBay={(at) => {
+              bay.current = at
+              pilot.current?.cabin(at)
+            }}
+          />
+        )}
+      </Dialog.Root>
       <div ref={mover} className="ship-mover">
         <button
           ref={button}
           type="button"
           aria-label={flying ? "Soltar la nave" : engine === "waiting" ? "Menú de la nave" : "Nave"}
-          aria-haspopup={flying ? undefined : "menu"}
+          aria-haspopup={flying ? undefined : "dialog"}
           aria-expanded={flying ? undefined : open}
           data-magnetic={flying || open ? undefined : "light"}
           // While its name is written where it will be, the reticle does not say it again.
@@ -321,13 +337,12 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
             if (detail > 1 && freed.current) return
             freed.current = flying
             if (flying) letGo()
-            else if (open) closeRing(false)
-            else openRing()
+            else openCabin()
           }}
           onDoubleClick={({ detail }) => {
             if (flying || (detail > 1 && freed.current)) return
-            // The ring is where it is said that the ship is on its way, and where it can be called off.
-            if (!pilot.current && !open) openRing()
+            // The cabin is where it is said that the ship is on its way, and where it can be called off.
+            if (!pilot.current && !open) openCabin()
             void board()
           }}
         >
@@ -349,13 +364,6 @@ export function Ship({ ref, stage, view, sky, who, alert, first, rest, onAction,
       <p aria-live="polite" className="sr-only">
         {flying ? (near ? `${near}. Quédate ahí o pulsa Enter para entrar.` : (help ?? "Tienes los mandos. Esc suelta la nave.")) : ""}
       </p>
-      <HangarPanel
-        open={hangar}
-        container={stage}
-        onClose={() => setHangar(false)}
-        onClosed={() => button.current?.focus({ preventScroll: true })}
-        onChoose={(id) => pilot.current?.setShip(id)}
-      />
     </div>
   )
 }

@@ -73,12 +73,13 @@ Three things follow from that:
 
 ## Exploring the sky
 
-The sky is a little larger than the screen, and the visitor can move it: by dragging, with the trackpad or the arrow keys. `Home` or a double tap goes back.
+The sky has no end. The visitor moves it by going to the screen's edges, dragging, with the trackpad, the arrow keys or the ship. Going far enough one way comes back from the other. `Home` or a double tap goes back to the start.
 
-- It is 1.35 screens wide and tall, 1.6 on a side under 640 px. The resting view has everything that matters: nothing outside it is needed.
-- It moves as one picture, stays where it is left, and never moves by itself.
+- The world is about 2.6 screens wide and 2.2 tall before it comes around, 2.6 on a side under 640 px. The resting view still has everything that matters: nothing outside it is needed.
+- Coming around is never seen: no jump, no seam, nothing popping in or out on the screen.
+- It moves as one picture and stays where it is left. The mouse moves it only by staying a moment in the outer strip, slowly at first; never over a control, and never as the pointer just crosses to leave the window.
 - What hangs in the sky moves with it. What is a control stays, and a name fades before it touches the edge.
-- No arrows, minimap or marks. One hint, once. What is hidden in the empty ends (`src/features/sky/world.ts`) is never announced.
+- No minimap or marks. One hint, once. When no star is in sight, one quiet word offers the way back. What is hidden far away is never announced.
 - It holds still during a zoom, inside a place and under a dialog. While the ship is flown it follows the ship, and the hand does not move it. The work galaxy does not move.
 
 ## Controls over the sky
@@ -96,15 +97,18 @@ The ship is the visitor inside the sky. It is a way to explore, never the only w
 
 - It is a solid made only of characters, seen in perspective. Characters are chosen by light and by the direction of each edge, again on every turn; it is never a rotated or scaled picture.
 - The characters hold still: a slow turn changes a few of them at a time, never all, and nothing shimmers.
-- A smaller ship has smaller characters, not fewer. Its shadow side stays faintly lit in umber, so the outline always closes.
+- A smaller ship has smaller characters, not fewer. Its shadow side stays faintly lit in the shadow of its paint, so the outline always closes.
 - Its volumes are rounded and sturdy, never a needle. It leans into turns and shows its side.
-- The visitor chooses among a few ships that differ in silhouette, handling and voice, recognisable at their real size: Ballena, Grillo, Mula and Aro. All of them are in sight while choosing, with their names in text. The choice is remembered on that device.
+- The visitor chooses among a few ships that differ in silhouette, handling and voice, recognisable at their real size: Ballena, Grillo, Mula and Aro.
 - It has weight: it gathers speed, slides a little in the turns, brakes over a distance and rebounds softly at the edges. With nothing pressed it settles soon and is completely still.
 - Particles answer to something that happened: thrust, braking, a bump, a shot. Never decoration on a loop.
-- Its sound is quiet, made in the browser, starts only when the visitor takes the controls or chooses a ship, and is silenced from its own menu. It is silent while an entry's audio plays. Nothing depends on hearing it.
-- White hull, a warm engine and one yellow light: the only warm thing in a cool sky. The trail dies out in under a second.
-- Touching it opens a ring with everything that is not a star: who is here above it, "Pilotar" under it in `--signal`, and the other actions in pairs that share a line, as far from the ship on one side as on the other. It is never cut by the screen.
-- It is flown like a ship: forward and back push along its nose, left and right turn it, space shoots. The mouse stays the mouse of the sky, unless the visitor turns on in the ship's menu that it leads. A finger leads it on touch, and a quick tap on the empty sky shoots.
+- Its sound is quiet, made in the browser, starts only when the visitor takes the controls or chooses a ship, and is silenced from its cabin. It is silent while an entry's audio plays. Nothing depends on hearing it.
+- It has six paints: Nácar (the sky's own light, and the first one), Brasa, Marea, Jade, Cereza and Noche. Each one is a shadow, a body, a hull and an accent, and the trail, the shots and the sparks leave in it. Every step of the hull is lighter than the last, on the void and over white gas. The cabin light is `--signal` in all of them. The trail dies out in under a second.
+- It may wear an aura, none at first: a halo, an orbit that passes behind and in front of it, or a prism whose colors slide with speed and turning. It is made of the ship's own characters, answers to thrust and to shots, and needs its own room to rest; where there is none, the ship goes without. Still with less motion, and nothing at all when it is off.
+- The ship, its paint and its aura are remembered on that device.
+- Touching it opens its cabin: the sky goes quiet and the real ship comes close and turns in the middle, with everything it can be around it. A change is seen on it at once, never in a preview. "Pilotar" is the only button with a border; who is here, the session and the options are one quiet line at the foot.
+- In the cabin there are no boxes nor headings. All the choices are in sight with their names, and the chosen one is lit and has a line on the side of the ship. It never scrolls, from 360 px up; on a phone the ship is on top and what is pressed is under the thumb.
+- It is flown like a ship: forward and back push along its nose, left and right turn it, space shoots. The mouse stays the mouse of the sky, unless the visitor turns on in the cabin that it leads. A finger leads it on touch, and a quick tap on the empty sky shoots.
 - Shots are play: short bursts of characters from its nose. They burst dust and loose stars that come back, and make a star, the planet or a portal ring; they never open, close or remove anything.
 - It crosses a portal by coming apart into its own characters and putting itself together on the other side. Beside something it may go into it already loosens, more the longer it stays, and recovers if it leaves. The place opens at once; the show never delays it. With less motion it only fades.
 - It is flown only after taking the controls, and `Esc` or a press on the ship gives them back. Until then the pointer, the arrow keys and touch do what they always do.

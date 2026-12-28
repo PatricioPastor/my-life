@@ -60,7 +60,8 @@ export function createTrail(pool: Pool, chance: Chance = createChance()): Trail 
         while (owed >= 1) {
           owed--
           const nozzle = nozzles[engine++ % nozzles.length]
-          const push = (90 + 210 * s.thrust) * (0.75 + 0.5 * chance())
+          // Seen close, it is as much longer as the ship is.
+          const push = (90 + 210 * s.thrust) * (0.75 + 0.5 * chance()) * Math.max(size / 160, 1)
           const width = size * (nozzles.length > 1 ? 0.05 : 0.085)
           pool.emit(
             "exhaust",

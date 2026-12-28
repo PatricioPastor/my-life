@@ -49,3 +49,8 @@ export function project(m: ViewMatrix, p: Vec3, distance = CAMERA_DISTANCE): { x
 export function headingFor(dx: number, dy: number, tilt = CAMERA_TILT): number {
   return Math.atan2(dy / Math.sin(tilt), dx)
 }
+
+/** The other way round: where a nose with this heading points on the screen. */
+export function angleFor(heading: number, tilt = CAMERA_TILT): number {
+  return Math.atan2(Math.sin(heading) * Math.sin(tilt), Math.cos(heading))
+}

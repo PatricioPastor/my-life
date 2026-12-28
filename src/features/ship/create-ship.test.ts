@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createShip, type ShipEngine, type ShipOptions } from "./create-ship"
+import { PAINTS } from "./looks/paints"
 import { SHIPS } from "./ships/catalog"
 import type { Bell } from "./shots/shots"
+import { shipTones } from "./solid/tones"
 import type { ShipSound } from "./sound/ship-sound"
 
 const ctx = () =>
@@ -248,6 +250,27 @@ describe("the ship", () => {
       expect(drawn).not.toHaveBeenCalled()
     })
 
+    it("follows what it goes into while that moves, down to the last character", async () => {
+      const drawn = spy()
+      const s = create()
+      let star = { x: 520, y: 410 }
+      const inside = s.enter(() => star)
+      let last: number[] = []
+      for (let i = 0; i < 26; i++) {
+        star = { x: star.x + 3, y: star.y - 1 }
+        drawn.mockClear()
+        run(1 / 60)
+        // Their left edge on the layer: copies of nine arguments, one per character.
+        const xs = drawn.mock.calls.filter((call) => call.length === 9 && s.frame.loose > 0).map((call) => Number(call[5]))
+        if (xs.length > 3) last = [star.x, ...xs]
+      }
+      run(1)
+      await inside
+      const [x, ...xs] = last
+      expect(xs.length).toBeGreaterThan(3)
+      expect(Math.abs(xs.reduce((a, b) => a + b, 0) / xs.length - x)).toBeLessThan(16)
+    })
+
     it("does not loosen with less motion", () => {
       const s = create({ reduced: true })
       s.take()
@@ -448,6 +471,216 @@ describe("the ship", () => {
       return top
     }
     expect(most(true)).toBeLessThan(most(false) * 0.75)
+  })
+
+  describe("its paint and its aura", () => {
+    /** Every colour written with, on any canvas. */
+    const inks = () => {
+      const used = new Set<string>()
+      vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(
+        (() => new Proxy({}, { get: () => () => {}, set: (_, key, value) => (key === "fillStyle" && used.add(String(value)), true) })) as never,
+      )
+      return used
+    }
+    const auraCanvas = () => host.querySelector<HTMLCanvasElement>("[data-part=aura]")
+
+    it("is drawn in the tones of its paint, and changes in place", () => {
+      const used = inks()
+      const s = create({ paint: "nacar" })
+      const of = (paint: "nacar" | "jade") => shipTones(paint).filter((tone) => used.has(tone) && !shipTones(paint === "jade" ? "nacar" : "jade").includes(tone))
+      expect(of("nacar").length).toBeGreaterThan(6)
+      used.clear()
+      s.setPaint("jade")
+      expect(of("jade").length).toBeGreaterThan(6)
+      expect(of("nacar")).toEqual([])
+      expect(s.frame).toMatchObject({ x: 500, y: 400, visible: true })
+    })
+
+    it("the trail and the shots leave in it too", () => {
+      const used = inks()
+      const s = create({ paint: "cereza" })
+      s.take()
+      s.steer({ helm: AHEAD })
+      run(0.8)
+      expect(used).toContain(PAINTS.cereza.trail[1])
+      used.clear()
+      s.setPaint("marea")
+      run(0.6)
+      expect(used).toContain(PAINTS.marea.trail[1])
+      expect(used).not.toContain(PAINTS.cereza.trail[1])
+    })
+
+    it("with no aura there is nothing of it: no canvas, no frame, no clock", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const s = create({ aura: "ninguna" })
+      s.breathe(true)
+      run(1)
+      expect(auraCanvas()).toBeNull()
+      expect(frames.size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+      vi.useRealTimers()
+    })
+
+    it("at rest it breathes slowly on a clock of its own, never on every frame, and only when it is let", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const s = create({ aura: "halo" })
+      run(1)
+      expect(auraCanvas()!.style.visibility).toBe("visible")
+      expect([frames.size, vi.getTimerCount()]).toEqual([0, 0])
+      s.breathe(true)
+      expect([frames.size, vi.getTimerCount()]).toEqual([0, 1])
+      const beats = vi.spyOn(globalThis, "setTimeout")
+      vi.advanceTimersByTime(1000)
+      expect(beats.mock.calls.length).toBeGreaterThan(4)
+      expect(beats.mock.calls.length).toBeLessThanOrEqual(20)
+      expect(frames.size).toBe(0)
+      s.breathe(false)
+      expect(vi.getTimerCount()).toBe(0)
+      vi.useRealTimers()
+    })
+
+    it.each<[string, (s: ShipEngine) => void]>([
+      ["less motion", (s) => s.setReduced(true)],
+      ["a slow device", (s) => s.setSimple(true)],
+      ["the ship away", (s) => s.show(false)],
+      ["no aura", (s) => s.setAura("ninguna")],
+    ])("with %s it does not breathe", (_what, change) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const s = create({ aura: "orbita" })
+      run(1)
+      s.breathe(true)
+      expect(vi.getTimerCount()).toBe(1)
+      change(s)
+      expect(vi.getTimerCount()).toBe(0)
+      vi.useRealTimers()
+    })
+
+    it("squeezed where there is no room for it, the ship takes it off, and puts it on again", () => {
+      const s = create({ aura: "prisma" })
+      s.setSize(44, true)
+      expect(auraCanvas()).toBeNull()
+      s.setSize(96, false)
+      expect(auraCanvas()!.style.visibility).toBe("visible")
+    })
+
+    it("flown and still again, nothing is asked for", () => {
+      const s = create({ aura: "prisma" })
+      s.take()
+      s.steer({ helm: AHEAD })
+      run(0.5)
+      s.steer({ helm: { thrust: 0, turn: 0 } })
+      run(9)
+      expect(frames.size).toBe(0)
+    })
+
+    it("goes out as the ship comes apart into a point, and comes back with it", async () => {
+      const s = create({ aura: "halo" })
+      const going = s.enter({ x: 520, y: 410 })
+      run(0.3)
+      expect(Number(auraCanvas()!.style.opacity)).toBeLessThan(0.3)
+      run(1)
+      await going
+      expect(auraCanvas()!.style.visibility).toBe("hidden")
+      const coming = s.leave({ x: 300, y: 300 }, 0)
+      run(1)
+      await coming
+      expect(auraCanvas()!.style.opacity).toBe("1")
+    })
+  })
+
+  describe("shown close, in its cabin", () => {
+    const hull = () => host.querySelector<HTMLCanvasElement>("[data-part=ship]")!
+    const middle = () => {
+      const [, x, y] = /translate3d\((-?[\d.]+)px, (-?[\d.]+)px/.exec(hull().style.transform)!
+      return { x: Number(x) + parseFloat(hull().style.width) / 2, y: Number(y) + parseFloat(hull().style.height) / 2 }
+    }
+    const BAY = { x: 720, y: 330, size: 300 }
+
+    it("goes there from where it is without a jump, in the time of a control, and its own place waits for it", () => {
+      const s = create({ size: 96 })
+      s.present(BAY)
+      let [last, far] = [{ x: 500, y: 400 }, 0]
+      for (let i = 0; i < 24; i++) {
+        run(1 / 60)
+        const at = middle()
+        far = Math.max(far, Math.hypot(at.x - last.x, at.y - last.y))
+        last = at
+      }
+      expect(Math.abs(last.x - 720)).toBeLessThan(1)
+      expect(Math.abs(last.y - 330)).toBeLessThan(1)
+      expect(far).toBeLessThan(60)
+      expect(s.frame).toMatchObject({ x: 500, y: 400, speed: 0 })
+    })
+
+    it("turns slowly while it is there, and coming back it is at rest where it was, as it was", () => {
+      const s = create({ size: 96 })
+      const small = hull().style.width
+      s.present(BAY)
+      run(1)
+      expect(parseFloat(hull().style.width)).toBeGreaterThan(400)
+      expect(frames.size).toBe(1)
+      s.present(null)
+      run(1)
+      expect(frames.size).toBe(0)
+      expect(hull().style.width).toBe(small)
+      expect(Math.abs(middle().x - 500)).toBeLessThan(1)
+      expect(s.frame).toMatchObject({ x: 500, y: 400, angle: 0 })
+    })
+
+    it("follows its place when the screen changes under it, at once", () => {
+      const s = create()
+      s.present(BAY)
+      run(1)
+      s.present({ ...BAY, x: 300, y: 240 })
+      run(1 / 60)
+      expect(Math.abs(middle().x - 300)).toBeLessThan(1)
+    })
+
+    it("taken from there, it flies from there", () => {
+      const s = create({ size: 96 })
+      s.present(BAY)
+      run(1)
+      s.take()
+      expect(s.frame.x).toBeCloseTo(720, 0)
+      s.steer({ helm: AHEAD })
+      run(1)
+      expect(Math.hypot(s.frame.x - 720, s.frame.y - 330)).toBeGreaterThan(20)
+      expect(parseFloat(hull().style.width)).toBeLessThan(200)
+      s.steer({ helm: { thrust: 0, turn: 0 } })
+      run(9)
+      expect(frames.size).toBe(0)
+    })
+
+    it("another ship, paint or aura is put on right there, and answers with its engines", () => {
+      const s = create()
+      s.present(BAY)
+      run(1)
+      expect(s.frame.particles).toBe(0)
+      s.setPaint("marea")
+      run(0.2)
+      expect(s.frame.particles).toBeGreaterThan(5)
+      s.setShip("aro")
+      s.setAura("orbita")
+      run(0.1)
+      expect(parseFloat(hull().style.width)).toBeGreaterThan(400)
+      expect(host.querySelector<HTMLElement>("[data-part=aura]")!.style.visibility).toBe("visible")
+      run(3)
+      expect(s.frame.particles).toBe(0)
+    })
+
+    it("with less motion it is simply there, still, seen from its front corner", () => {
+      const s = create({ reduced: true, aura: "prisma" })
+      s.present(BAY)
+      expect(Math.abs(middle().x - 720)).toBeLessThan(1)
+      run(0.1)
+      expect(frames.size).toBe(0)
+      s.setPaint("jade")
+      run(0.1)
+      expect(s.frame.particles).toBe(0)
+      expect(frames.size).toBe(0)
+      s.present(null)
+      expect(Math.abs(middle().x - 500)).toBeLessThan(1)
+    })
   })
 
   it("a hidden tab stops it, and it goes on when it is back", () => {

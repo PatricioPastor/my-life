@@ -21,13 +21,17 @@ export interface GlyphSheetSpec {
    * Without it a tile is only ink.
    */
   ground?: string
+  /** The ground fades out before the edge of its tile: a dot of dark and not a square, for what is thin and all around. */
+  soft?: boolean
 }
 
+/** Half of a soft ground, as a share of its tile. */
+const SOFT_DOT = 0.5
 const FONT = "ui-monospace, Menlo, Consolas, monospace"
 
 /** One column per character, one row per tone. Null where the browser gives no canvas. */
 export function createGlyphSheet(doc: Document, spec: GlyphSheetSpec, dpr: number): GlyphSheet | null {
-  const { glyphs, tones, cellW, cellH, fontPx, ground } = spec
+  const { glyphs, tones, cellW, cellH, fontPx, ground, soft } = spec
   const canvas = doc.createElement("canvas")
   // Cells land on whole pixels, so some are one wider than others.
   const tileW = Math.ceil(cellW * dpr)
@@ -46,6 +50,18 @@ export function createGlyphSheet(doc: Document, spec: GlyphSheetSpec, dpr: numbe
     if (up + down >= tileH) return (tileH + up - down) / 2
     return Math.min(Math.max(wanted, up), tileH - Math.max(down, 0))
   })
+  /** The ground of the tile whose corner is at (0, 0). */
+  function fillGround(color: string) {
+    if (!ctx) return
+    ctx.fillStyle = color
+    if (soft) {
+      ctx.beginPath()
+      ctx.ellipse(tileW / 2, tileH / 2, tileW * SOFT_DOT, tileH * SOFT_DOT, 0, 0, Math.PI * 2)
+      ctx.globalAlpha = 0.86
+      ctx.fill()
+      ctx.globalAlpha = 1
+    } else ctx.fillRect(0, 0, tileW, tileH)
+  }
   const written = new Uint8Array(glyphs.length * tones.length)
 
   function ready(glyph: number, tone: number) {
@@ -58,8 +74,9 @@ export function createGlyphSheet(doc: Document, spec: GlyphSheetSpec, dpr: numbe
     ctx.rect(x, y, tileW, tileH)
     ctx.clip()
     if (ground) {
-      ctx.fillStyle = ground
-      ctx.fillRect(x, y, tileW, tileH)
+      ctx.translate(x, y)
+      fillGround(ground)
+      ctx.translate(-x, -y)
     }
     ctx.fillStyle = tones[tone]
     ctx.fillText(glyphs[glyph], x + tileW / 2, y + baselines[glyph])

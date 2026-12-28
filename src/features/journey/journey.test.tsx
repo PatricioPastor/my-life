@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const listMemories = vi.fn()
@@ -61,14 +61,15 @@ const NOW: PublishedSummary = {
   id: "n1", facet: "now", slug: "foco", visibility: "public", title: "Foco actual", dateLabel: "Diciembre", summary: "", project: null, minutes: 1, publishedAt: "2026-12-26T00:00:00.000Z",
 }
 
-/** What the ship offers, from its ring. */
+/** What the ship offers, from its cabin. */
 const openShip = () => fireEvent.click(screen.getByRole("button", { name: /nave/i }))
-const offered = (name: string) => screen.queryByRole("menuitem", { name })
+const offered = (name: string) => within(screen.getByRole("dialog", { name: "Nave" })).queryByRole("button", { name })
 /** Under a tunnel or the intro it is out of everyone's reach. */
 const shipOff = () => document.querySelector("[data-ship-ui]")!.hasAttribute("inert")
+const closeShip = () => fireEvent.click(offered("Cerrar")!)
 const pressShip = (name: string) => {
   openShip()
-  fireEvent.click(screen.getByRole("menuitem", { name }))
+  fireEvent.click(offered(name)!)
 }
 
 const ANON: Visitor = { status: "anonymous" }
@@ -410,6 +411,7 @@ describe("Journey memory orb", () => {
     openShip()
     expect(offered("Cerrar sesión")).toBeTruthy()
     expect(offered("Ver intro")).toBeNull()
+    closeShip()
 
     fireEvent.click(screen.getByRole("button", { name: "Universo" }))
     // The way back runs the tunnel too: the sky is not here yet, and the trip is faster than the way in.
@@ -442,6 +444,7 @@ describe("Journey memory orb", () => {
     expect(screen.queryByRole("heading", { name: "Recuerdos" })).toBeNull()
     openShip()
     expect(offered("Ver intro")).toBeTruthy()
+    closeShip()
     expect(document.querySelector("[data-portal]")).not.toBeNull()
     await act(() => vi.advanceTimersByTimeAsync(ORB_RETURN_EXIT_MS + 50))
     expect(document.querySelector("[data-portal]")).toBeNull()
@@ -715,7 +718,7 @@ describe("Journey session, from the ship", () => {
   it("signed in: the username and Cerrar sesión", async () => {
     signOut.mockResolvedValue(true)
     await toSky({ visitor: PENDING })
-    // Nobody's name hangs in the sky: it is said once, in the ring.
+    // Nobody's name hangs in the sky: it is said once, in the cabin.
     expect(screen.queryByText("@ana")).toBeNull()
     openShip()
     expect(screen.getAllByText("@ana")).toHaveLength(1)
@@ -748,13 +751,13 @@ describe("Journey session, from the ship", () => {
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
-  it("a sign-out that fails after the ring was closed opens it again to say so", async () => {
+  it("a sign-out that fails after the cabin was closed opens it again to say so", async () => {
     let answer!: (done: boolean) => void
     signOut.mockReturnValueOnce(new Promise((r) => (answer = r)))
     await toSky({ visitor: PENDING })
     pressShip("Cerrar sesión")
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
-    expect(screen.queryByRole("menu")).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
     await act(async () => answer(false))
     expect(screen.getByRole("alert").textContent).toBe("No se cerró la sesión.")
     expect(offered("Reintentar")).toBeTruthy()

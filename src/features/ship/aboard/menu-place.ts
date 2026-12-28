@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, type RefObject } from "react"
 import type { Point } from "../flight/flight"
 import { createBoxReader, obstaclesIn } from "./boxes"
 import { berthsFor, calmSpot, isClear, KEPT, type Berth } from "./calm-spot"
+import { AURAS } from "../looks/auras"
+import { chosenAura } from "../remembered"
 import type { ShipSky, ShipView } from "./pilot"
 
 const LOOK_MS = 600
@@ -13,15 +15,13 @@ interface MenuPlaceOptions {
   mover: RefObject<HTMLElement | null>
   view: ShipView
   sky: ShipSky
-  /** The middle of the ring, while it is open. */
-  ring: Point | null
 }
 
 /**
  * Where the written menu is while there is no ship: the place the ship itself would take, so when it comes it only has to
  * take it over. Like the ship, it moves away from what arrives under it, and hides where there is no room.
  */
-export function useMenuPlace({ on, stage, mover, view, sky, ring }: MenuPlaceOptions): RefObject<Point | null> {
+export function useMenuPlace({ on, stage, mover, view, sky }: MenuPlaceOptions): RefObject<Point | null> {
   const place = useRef<Point | null>(null)
   const { id, covered } = view
   const now = useRef({ view, sky })
@@ -36,7 +36,6 @@ export function useMenuPlace({ on, stage, mover, view, sky, ring }: MenuPlaceOpt
       place.current = at
       el.style.setProperty("transform", `translate3d(${Math.round(at.x)}px, ${Math.round(at.y)}px, 0)`)
     }
-    if (ring) return put(ring)
     const read = createBoxReader(stage)
     let berth: Berth | null = null
     let timer: ReturnType<typeof setTimeout>
@@ -45,7 +44,7 @@ export function useMenuPlace({ on, stage, mover, view, sky, ring }: MenuPlaceOpt
       if (document.hidden) return
       const space = { width: stage.clientWidth || window.innerWidth, height: stage.clientHeight || window.innerHeight }
       const boxes = obstaclesIn(now.current.view, now.current.sky, read, space)
-      const berths = berthsFor(space)
+      const berths = berthsFor(space, AURAS[chosenAura()].reach)
       if (place.current && isClear(place.current, boxes, berth ?? berths[0], space, KEPT)) return
       const found = berths.map((b) => ({ b, at: calmSpot(space, boxes, b, { x: space.width / 2, y: space.height }) })).find(({ at }) => at)
       berth = found?.b ?? null
@@ -56,7 +55,7 @@ export function useMenuPlace({ on, stage, mover, view, sky, ring }: MenuPlaceOpt
     }
     look()
     return () => clearTimeout(timer)
-  }, [on, stage, mover, id, covered, ring])
+  }, [on, stage, mover, id, covered])
 
   return place
 }

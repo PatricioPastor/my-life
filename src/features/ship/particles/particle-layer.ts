@@ -1,5 +1,6 @@
 import { createGlyphSheet, type GlyphSheet } from "../solid/glyph-sheet"
-import { PARTICLE_GLYPHS, PARTICLE_TONES } from "./particles"
+import type { PaintId } from "../looks/paints"
+import { PARTICLE_GLYPHS, trailTones } from "./particles"
 
 /** For a ship of the desktop size; the trail of a smaller one is finer, down to a point. */
 const CELL = { cellW: 7, cellH: 9, fontPx: 10 }
@@ -19,10 +20,11 @@ export interface ParticleLayer {
   resize(width: number, height: number, dpr: number, shipSize: number): void
   /** `loose` are the ship's own, away from its hull, with the sheet they are in. */
   draw(trail: readonly Characters[], loose?: Characters, looseSheet?: GlyphSheet | null): void
+  setPaint(id: PaintId): void
   dispose(): void
 }
 
-export function createParticleLayer(canvas: HTMLCanvasElement): ParticleLayer {
+export function createParticleLayer(canvas: HTMLCanvasElement, paint: PaintId): ParticleLayer {
   let ctx: CanvasRenderingContext2D | null = null
   let sheet: GlyphSheet | null = null
   let size = { width: 0, height: 0, dpr: 1, scale: 1 }
@@ -53,7 +55,7 @@ export function createParticleLayer(canvas: HTMLCanvasElement): ParticleLayer {
     if (sheet?.dpr !== size.dpr || sheetScale !== size.scale) {
       const { dpr, scale } = size
       const cell = { cellW: CELL.cellW * scale, cellH: CELL.cellH * scale, fontPx: CELL.fontPx * scale }
-      sheet = createGlyphSheet(canvas.ownerDocument, { glyphs: PARTICLE_GLYPHS, tones: PARTICLE_TONES, ...cell }, dpr)
+      sheet = createGlyphSheet(canvas.ownerDocument, { glyphs: PARTICLE_GLYPHS, tones: trailTones(paint), ...cell }, dpr)
       sheetScale = scale
     }
     return ctx !== null && sheet !== null
@@ -99,6 +101,11 @@ export function createParticleLayer(canvas: HTMLCanvasElement): ParticleLayer {
       wipe()
       for (const some of trail) stamp(ctx, some, sheet)
       if (loose && looseSheet) stamp(ctx, loose, looseSheet)
+    },
+    setPaint(id) {
+      if (id === paint) return
+      paint = id
+      sheet = null
     },
     dispose() {
       canvas.width = canvas.height = 0
