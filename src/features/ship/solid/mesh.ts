@@ -40,6 +40,8 @@ export interface MeshBuilder {
   ellipsoid(center: Vec3, radii: Vec3, material: Material, around?: number, along?: number): void
   /** A ring lying flat around `center`; `tube` is its half width and half height. */
   ring(center: Vec3, radius: number, tube: readonly [number, number], material: Material, around?: number, along?: number): void
+  /** Any surface round the centre, as points and the triangles between them. It may be open: the centre is its inside. */
+  surface(points: readonly Vec3[], faces: readonly Vec3[], material: Material): void
   build(): Mesh
 }
 
@@ -174,5 +176,5 @@ export function createMeshBuilder(): MeshBuilder {
     }
   }
 
-  return { loft, ellipsoid, ring, build }
+  return { loft, ellipsoid, ring, surface: add, build }
 }

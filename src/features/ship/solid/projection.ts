@@ -45,6 +45,16 @@ export function project(m: ViewMatrix, p: Vec3, distance = CAMERA_DISTANCE): { x
   }
 }
 
+/** The other way round: the point of the solid seen at (x, y), given how near it is there. Written into `out`. */
+export function unproject(m: ViewMatrix, x: number, y: number, near: number, out: [number, number, number], distance = CAMERA_DISTANCE): void {
+  const vx = x / near
+  const vy = y / near
+  const vz = distance - distance / near
+  out[0] = m[0] * vx + m[3] * vy + m[6] * vz
+  out[1] = m[1] * vx + m[4] * vy + m[7] * vz
+  out[2] = m[2] * vx + m[5] * vy + m[8] * vz
+}
+
 /** The heading whose nose points along (dx, dy) on the screen: the tilted camera flattens the plane it flies in. */
 export function headingFor(dx: number, dy: number, tilt = CAMERA_TILT): number {
   return Math.atan2(dy / Math.sin(tilt), dx)

@@ -98,7 +98,7 @@ describe("the ship's sound", () => {
     const s = sound()
     s.start(timbre)
     const [c] = contexts
-    for (const name of ["brake", "bump", "enter", "leave", "shot"] as const) {
+    for (const name of ["brake", "bump", "enter", "leave", "shot", "crack", "glass", "inward", "tear", "seal"] as const) {
       const from = c.nodes.length
       s.play(name, 1)
       const added = c.nodes.slice(from)
@@ -151,6 +151,26 @@ describe("the ship's sound", () => {
     const from = c.nodes.length
     s.ring(2)
     expect(c.nodes).toHaveLength(from)
+  })
+
+  it("rocks and disc portals are quieter than a bump, and a portal is the lowest of all", () => {
+    const s = sound()
+    s.start(timbre)
+    const [c] = contexts
+    const played = (name: Parameters<ShipSound["play"]>[0]) => {
+      const from = c.nodes.length
+      s.play(name, 1)
+      const added = c.nodes.slice(from)
+      return {
+        loudest: Math.max(...added.filter((n) => n.kind === "gain").flatMap((n) => n.gain.calls.map((k) => k.value))),
+        lowest: Math.min(...added.filter((n) => n.kind === "oscillator").flatMap((n) => n.frequency.calls.map((k) => k.value))),
+      }
+    }
+    const bump = played("bump").loudest
+    for (const name of ["crack", "glass", "inward", "tear", "seal"] as const) expect(played(name).loudest, name).toBeLessThan(bump * 0.6)
+    expect(played("tear").lowest).toBeLessThan(120)
+    expect(played("seal").lowest).toBeLessThan(120)
+    expect(played("glass").lowest).toBeGreaterThan(400)
   })
 
   it("fades out when released, then stops every source and closes", () => {

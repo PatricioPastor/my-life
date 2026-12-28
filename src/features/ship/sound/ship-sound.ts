@@ -9,7 +9,8 @@ export const FADE_S = 0.3
 /** How long a chosen ship's two notes keep the context open when nobody is flying. */
 const CHIME_S = 1.4
 
-export type ShipNoise = "brake" | "bump" | "enter" | "leave" | "shot"
+/** The ship's own, those of a rock (it cracks, opens and is drawn in) and those of a disc portal (it opens and closes). */
+export type ShipNoise = "brake" | "bump" | "enter" | "leave" | "shot" | "crack" | "glass" | "inward" | "tear" | "seal"
 /** The notes of what a shot can ring, as ratios of the first: whichever two are heard together go together. */
 const NOTES = [1, 1.125, 1.25, 1.5, 1.6667, 2] as const
 const FIRST_NOTE = 440
@@ -342,5 +343,37 @@ const NOISES: Record<ShipNoise, (session: Session, strength: number, timbre: Tim
   leave: (s) => {
     tonePulse(s, { wave: "sine", from: 720, to: 150, level: 0.42, attack: 0.03, length: 0.6 })
     airPulse(s, { band: "bandpass", from: 2400, to: 240, level: 0.5, attack: 0.02, length: 0.6 })
+  },
+  // Dry and small: two ticks of stone and a grain of glass.
+  crack: (s, k) => {
+    airPulse(s, { band: "bandpass", from: 2600, to: 900, level: 0.4 * k, attack: 0.002, length: 0.06 })
+    airPulse(s, { band: "bandpass", from: 3800, to: 1500, level: 0.26 * k, attack: 0.002, length: 0.05, delay: 0.045 })
+    tonePulse(s, { wave: "triangle", from: 1320, to: 990, level: 0.1 * k, attack: 0.003, length: 0.18, delay: 0.01 })
+  },
+  // Four panes of the same chord as the stars, one after another.
+  glass: (s, k) => {
+    for (const [i, ratio] of [1.5, 2, 2.5, 3.3334].entries()) {
+      const pitch = FIRST_NOTE * ratio
+      tonePulse(s, { wave: "sine", from: pitch, to: pitch * 1.004, level: (0.2 - i * 0.03) * k, attack: 0.006, length: 0.9 - i * 0.1, delay: i * 0.055 })
+    }
+    airPulse(s, { band: "highpass", from: 3200, to: 6200, level: 0.12 * k, attack: 0.02, length: 0.4 })
+  },
+  // Air that gathers instead of leaving: it swells, and stops.
+  inward: (s, k) => {
+    airPulse(s, { band: "bandpass", from: 420, to: 2100, level: 0.3 * k, attack: 0.42, length: 0.52 })
+    tonePulse(s, { wave: "sine", from: 220, to: 660, level: 0.14 * k, attack: 0.4, length: 0.52 })
+  },
+  // Wet and round: a low drop that opens its mouth, and bubbles that rise after it.
+  tear: (s, k) => {
+    tonePulse(s, { wave: "sine", from: 62, to: 148, level: 0.5 * k, attack: 0.05, length: 0.46 })
+    airPulse(s, { band: "lowpass", from: 240, to: 1150, level: 0.36 * k, attack: 0.07, length: 0.42 })
+    for (const [delay, pitch] of [[0.16, 210], [0.25, 290], [0.36, 250]] as const) {
+      tonePulse(s, { wave: "sine", from: pitch, to: pitch * 1.9, level: 0.16 * k, attack: 0.012, length: 0.085, delay })
+    }
+  },
+  seal: (s, k) => {
+    tonePulse(s, { wave: "sine", from: 170, to: 54, level: 0.5 * k, attack: 0.04, length: 0.4 })
+    airPulse(s, { band: "lowpass", from: 1000, to: 170, level: 0.34 * k, attack: 0.03, length: 0.38 })
+    tonePulse(s, { wave: "sine", from: 260, to: 620, level: 0.18 * k, attack: 0.01, length: 0.07, delay: 0.37 })
   },
 }
