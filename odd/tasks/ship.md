@@ -33,7 +33,8 @@
 - **S22 Endless sky.** "al irme a los bordes externos, que empiece a desplazar si me voy a los bordes exteriores y dale mas marge de exploracion, idealmente, que sea como un canvas infinito pero si me voy mucho para la derecha o arriba, aparezca a la izquierda o abajo". Going to the screen's edges moves the sky; there is more to explore; the world wraps around.
 - **S23 Rocks.** "que haya rocas flotando y les pueda disparar y hagan algun efecto medio raro con brillos y demas".
 - **S24 Fewer dots.** "menor densidad en la cantidad de puntos creo qeu permitira poder agregar otros elementos".
-- **S25 Golden rocks.** "Las rocas, les pondria algun tono amarillo o algo, le daria personalidad."
+- **S25 Golden rocks.** "Las rocas, les pondria algun tono amarillo o algo, le daria personalidad." Then: "Las rocas estan muy amarillas, solo algunos detalles, no 100%".
+- **S26 Prism colours.** "el color ese prisma, no me gusta como se complementan el celeste rosa y verde [...] tienen que ser complementarios pero esos colores se ven como cutres".
 
 ## Tasks
 
@@ -47,6 +48,7 @@
 - [x] **T7** (S18) Lighter nebula: textures on the real sky, the user picks.
 - [x] **T8** (S19, S20, S22) Endless sky, edge scrolling, an easy ship to grab, the audit.
 - [ ] **T9** (S21, S23, S25) Portals and rocks. S24 goes with T7.
+- [ ] **T10** (S25, S26) Rocks with gold details only; a better prism, chosen by the user on the real sky.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
@@ -83,3 +85,4 @@
   - Rocks live inside `.sky`, over the canvas and under the stars' names and the memory star, so they zoom away with the sky and no page, panel or dialog is ever under them. Outside the sky view they freeze.
   - A green disc opens where the ship goes in and another where it comes out: under the hull, over the page. At a star it opens as soon as the ship stays on it (the dwell), never for passing by. The ship comes out about 0.2 s after its disc starts to open. Both close by themselves, also when the ship is let go or something interrupts the trip.
   - A parked ship is not moved by a rock: the rock goes round it. A flown one is pushed back, with the same knock as an edge.
+- **L26 (2026-12-31, user, on the gold rocks and their veins):** "Las rocas estan muy amarillas, solo algunos detalles, no 100% Otra cosa, el color ese prisma, no me gusta como se complementan el celeste rosa y verde, podria mejorar un poco mas eso, tienen que ser complementarios pero esos colores se ven como cutres"
