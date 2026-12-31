@@ -54,4 +54,19 @@ describe("the stick under a finger", () => {
     drawStick(el, null)
     expect([el.dataset.on, el.dataset.boost]).toEqual([undefined, undefined])
   })
+
+  it("beside an edge a shorter way is all of it, toward that edge only, and it still points where the finger goes", () => {
+    const screen = { width: 390, height: 844 }
+    const from = (x: number, y: number, dx: number, dy: number) => pullStick({ x, y }, { x: x + dx, y: y + dy }, false, screen)
+    // A thumb 60 px from the right side boosts before the 12 px the phone keeps for itself.
+    expect(from(330, 500, 48, 0)).toMatchObject({ amount: 1, boost: true, way: 0 })
+    expect(from(60, 500, -48, 0)).toMatchObject({ amount: 1, boost: true })
+    expect(from(200, 790, 0, 42)).toMatchObject({ amount: 1, boost: true })
+    // The other way, and away from every edge, nothing changes.
+    expect(from(330, 500, -48, 0)).toEqual(pullStick({ x: 330, y: 500 }, { x: 282, y: 500 }, false))
+    expect(from(200, 500, 40, 0)).toEqual(pull(40))
+    expect(from(330, 500, 30, -30).way).toBeCloseTo(-Math.PI / 4, 6)
+    // Right at the side it is not all or nothing.
+    expect(from(384, 500, 4, 0).amount).toBeLessThan(0.3)
+  })
 })

@@ -264,7 +264,7 @@ export function attachHand({ stage, steer, letGo, enter, entering, fire, shootAt
       return say()
     }
     const late = performance.now() - finger.at > TAP_MS
-    const pulled = pullStick(finger.stick.origin, placeOf(e), finger.stick.boost)
+    const pulled = pullStick(finger.stick.origin, placeOf(e), finger.stick.boost, { width: stage.clientWidth || Infinity, height: stage.clientHeight || Infinity })
     finger.moved ||= !isTap(e.clientX - finger.x, e.clientY - finger.y, finger.type) || (late && pulled.amount > 0)
     if (!finger.moved) return
     if (steering === null || !fingers.get(steering)?.moved) steering = e.pointerId
