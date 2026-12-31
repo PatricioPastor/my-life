@@ -55,8 +55,8 @@
 - [x] **T9** (S21, S23, S25) Portals and rocks. S24 goes with T7.
 - [x] **T10** (S25) Rocks with gold details only (`af8cf7c`).
 - [x] **T11** (S26, S27) The new sky: palette, spirals, planets, comets.
-- [ ] **T12** (S28, S29, S31) Touch that does not depend on the edges, nothing selectable in the sky, drift and boost.
-- [ ] **T13** (S30) A vibrant ship that stands out over the galaxies.
+- [x] **T12** (S28, S29, S31) Touch that does not depend on the edges, nothing selectable in the sky, drift and boost.
+- [x] **T13** (S30) A vibrant ship that stands out over the galaxies.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
@@ -106,3 +106,4 @@
   - Unflown, dragging the sky starts anywhere, with inertia, and never needs an edge.
   - `Shift` drifts: the nose turns freely and faster while the ship keeps sliding the way it went, with sparks from its side; letting go gives a small push along the nose, larger the longer the slide.
   - `Ctrl` boosts, and so does a double tap of forward, held. `Ctrl+W` closes the tab and no page can stop it: while flying with both down the page asks before leaving; other `Ctrl` combinations of the flight keys do nothing else.
+- **L32 (2026-12-31):** T12 and T13 merged. Tried in Brave with keys and as a 390 px phone: 415 px/s plain and 746 boosted, the ship stays in the middle of the screen however near an edge the finger is, nothing gets selected. Beside an edge the stick counts a shorter way as all of it. A real iPhone, the copy menu of a long press and the sound are not tried.

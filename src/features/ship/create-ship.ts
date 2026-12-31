@@ -251,7 +251,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   let sheet: GlyphSheet | null = null
   let painter: ShipPainter | null = null
   let loose: LooseCells | null = null
-  /** The ship's characters without their ground, for those that are away from it: made the first time one is. */
+  /** The ship's characters as loose pieces, for those that are away from it: made the first time one is. */
   let looseSheet: GlyphSheet | null = null
   let bare = false
   /** It is shown close; and the size its picture was made at, which may outlast that for a moment. */

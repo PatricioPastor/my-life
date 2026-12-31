@@ -52,7 +52,7 @@ Three things follow from that:
 
 - Characters follow the form they draw: around a ring, along a branch.
 - Each material or place may have its own alphabet.
-- Density makes the light. Shadow is empty black, not gray characters.
+- Density makes the light. Shadow is empty black, not gray characters. The ship is the exception: under each of its characters there is a deep tone of its paint, always darker than the character, so no sky shows through it.
 - The sky is made of square cells on one grid. How much gas there is shows in the size of each square, from a speck to nearly its whole cell.
 - A galaxy is a drawing: a few arms that wind out of the core, clean on the side they turn to and frayed on the other, with dark gaps between them.
 - What touches the gas, a pointer, a star or a shot, bends the arms it has: it never makes gas in the void, breaks an arm or knots it, and it is over in about two seconds.
@@ -114,7 +114,7 @@ The ship is the visitor inside the sky. It is a way to explore, never the only w
 - It has weight: it gathers speed, slides a little in the turns, brakes over a distance and rebounds softly at the edges. With nothing pressed it settles soon and is completely still.
 - Particles answer to something that happened: thrust, braking, a slide, a bump, a shot. Never decoration on a loop.
 - Its sound is quiet, made in the browser, starts only when the visitor takes the controls or chooses a ship, and is silenced from its cabin. It is silent while an entry's audio plays. Nothing depends on hearing it.
-- It has six paints: Nácar (the sky's own light, and the first one), Brasa, Marea, Jade, Cereza and Noche. Each one is a shadow, a body, a hull and an accent, and the trail, the shots and the sparks leave in it. Every step of the hull is lighter than the last, on the void and over the gas. The cabin light is `--signal` in all of them. The trail dies out in under a second.
+- It has six paints: Nácar (white, and the first one), Brasa, Marea, Jade, Cereza and Noche. Each one is a hull from shadow to light, wings and a glass, in colors that stand out from the pink, the violet and the ice, and the trail, the shots and the sparks leave in it. Every step of the hull is lighter than the last, on the void and over the gas. Only Marea's glass is `--signal`. A thin band of void goes round the ship, and its rim is lit. The trail dies out in under a second.
 - It may wear an aura, none at first: a halo, an orbit that passes behind and in front of it, or a prism whose colors slide with speed and turning. It is made of the ship's own characters, answers to thrust and to shots, and needs its own room to rest; where there is none, the ship goes without. Still with less motion, and nothing at all when it is off.
 - The ship, its paint and its aura are remembered on that device.
 - Touching it opens its cabin: the sky goes quiet and the real ship comes close and turns in the middle, with everything it can be around it. A change is seen on it at once, never in a preview. "Pilotar" is the only button with a border; who is here, the session and the options are one quiet line at the foot.
