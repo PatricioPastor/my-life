@@ -159,6 +159,8 @@ export function createRocks(host: HTMLElement, { seed = 1, reduced: calm = false
   let rocks: Rock[] = []
   let halves: Rock[] = []
   const inSight: SeenRock[] = []
+  /** What will be needed soon and takes a moment to make: one in each frame, so none of them is felt. */
+  const chores: (() => void)[] = []
   let openings: Opening[] = []
   let quality = 0
   let visible = true
@@ -219,7 +221,9 @@ export function createRocks(host: HTMLElement, { seed = 1, reduced: calm = false
     }
     rock.painter = createRockPainter(rock.canvas, sheets, rock.solid, rock.length, room.dpr)
     rock.picturedAt = -Infinity
-    return rock.painter !== null
+    const { painter } = rock
+    if (painter) chores.push(() => sheets?.loose(painter.scale))
+    return painter !== null
   }
   function put(rock: Rock, on: boolean) {
     if (on === rock.shown || !rock.canvas) return
@@ -489,7 +493,7 @@ export function createRocks(host: HTMLElement, { seed = 1, reduced: calm = false
     openings = []
     sheets?.dispose()
     sheets = null
-    inSight.length = 0
+    inSight.length = chores.length = 0
   }
 
   return {
@@ -546,7 +550,8 @@ export function createRocks(host: HTMLElement, { seed = 1, reduced: calm = false
         }
       }
       const opened = stepOpenings(dt)
-      return opened || !still
+      chores.shift()?.()
+      return opened || !still || chores.length > 0
     },
     seen: () => inSight,
     hit(x, y, vx, vy) {
@@ -563,6 +568,11 @@ export function createRocks(host: HTMLElement, { seed = 1, reduced: calm = false
       if (rock.hits < HITS[seen.size]) {
         seen.state = "cracked"
         breakAt(rock, dx, dy)
+        // Once cracked, it is likely to split.
+        for (const half of rock.halves ?? []) {
+          if (half.painter || reduced) continue
+          chores.push(() => (half.solid ??= rockShape(half.shape, half.part)), () => ready(half))
+        }
         rock.picturedAt = -Infinity
         if (!reduced) {
           const light = 0.4 + massOf(body.radius)

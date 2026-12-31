@@ -71,8 +71,8 @@ export function createHang(): Hang {
       const [y2, z2] = [y * cb - z1 * sb, y * sb + z1 * cb]
       const near = 2.6 / (2.6 - z2)
       const corner = corners[i]
-      corner.x = x1 * near * 1.1
-      corner.y = y2 * near * 1.1
+      corner.x = x1 * near * 0.96
+      corner.y = y2 * near * 0.96
       corner.near = Math.min(Math.max(z2 * 1.4, -1), 1)
       corner.w = w
     }

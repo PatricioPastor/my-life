@@ -32,6 +32,13 @@ const AROUND = 22
 const ALONG = 7
 /** How sharp an edge between two faces stays. */
 const WORN = 20
+/** `x` to the power of `WORN`, by hand: this runs for every face at thousands of points. */
+const worn = (x: number) => {
+  if (x <= 0) return 0
+  const four = x * x * x * x
+  const eight = four * four
+  return eight * eight * four
+}
 /** The centre of a half is this far from the cut, as a share of how far it reaches. */
 const MIDDLE = 0.375
 
@@ -51,6 +58,14 @@ interface Plan {
   reach(way: Vec3): number
   veins: readonly Vein[]
   cut: Vec3
+}
+
+const plans = new Map<number, Plan>()
+/** The same for the whole rock and for its halves. */
+function planOf(index: number): Plan {
+  let known = plans.get(index)
+  if (!known) plans.set(index, (known = plan(index)))
+  return known
 }
 
 function plan(index: number): Plan {
@@ -75,15 +90,15 @@ function plan(index: number): Plan {
   const dents = Array.from({ length: 3 }, () => ({ n: way(), deep: 0.1 + 0.12 * chance(), wide: 9 + 12 * chance() }))
   const raw = (d: Vec3) => {
     // Nothing sticks out past a ball around it all.
-    let sum = 1.0 ** -WORN
-    for (const { n, at } of faces) sum += Math.max(dot(d, n) / at, 0) ** WORN
+    let sum = 1
+    for (const { n, at } of faces) sum += worn(dot(d, n) / at)
     let r = sum ** (-1 / WORN)
     for (const { n, deep, wide } of dents) r *= 1 - deep * Math.exp((dot(d, n) - 1) * wide)
     return r
   }
   let most = 0
-  for (let i = 0; i < 1600; i++) {
-    const z = 1 - (2 * (i + 0.5)) / 1600
+  for (let i = 0; i < 700; i++) {
+    const z = 1 - (2 * (i + 0.5)) / 700
     const r = Math.sqrt(1 - z * z)
     most = Math.max(most, raw([r * Math.cos(i * 2.399963), r * Math.sin(i * 2.399963), z]))
   }
@@ -98,7 +113,7 @@ function plan(index: number): Plan {
 }
 
 function build(index: number, part: RockPart): RockShape {
-  const { reach, veins, cut } = plan(index)
+  const { reach, veins, cut } = planOf(index)
   const a = unit(cross(cut, Math.abs(cut[2]) < 0.8 ? [0, 0, 1] : [0, 1, 0]))
   const b = cross(cut, a)
   /** A point of the surface: `down` from the pole (0) to the cut (1) and on to the other pole (2). */

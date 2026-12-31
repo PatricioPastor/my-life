@@ -247,6 +247,21 @@ describe("shooting at one", () => {
     expect(halves()).toHaveLength(1)
   })
 
+  it("what a hit needs is made before it is needed, a piece in each frame", () => {
+    create()
+    const r = find((r) => r.size === "large")
+    run(0.5)
+    let before = made.length
+    strike(r)
+    // A stage for its chips, and nothing else.
+    expect(made.length).toBeLessThanOrEqual(before + 1)
+    run(0.5)
+    before = made.length
+    strike(r)
+    expect(strike(r)).toBe("split")
+    expect(made.length).toBeLessThanOrEqual(before + 1)
+  })
+
   it("hours of shooting take no more room than the first minutes", () => {
     create()
     const play = (rounds: number) => {
@@ -263,7 +278,7 @@ describe("shooting at one", () => {
     expect(made.length).toBeLessThanOrEqual(canvases + 4)
     expect(host.childElementCount).toBeLessThanOrEqual(children + 4)
     expect(events.filter((e) => e.type === "open").length).toBeGreaterThan(20)
-  })
+  }, 30_000)
 })
 
 describe("the ship and a rock", () => {

@@ -136,14 +136,14 @@ export function createRockPainter(canvas: HTMLCanvasElement, sheets: Sheets, { m
       }
       const sample = sampleOf(i)
       pointAt(sample)
+      look.glyphs[i] = STONE[solid.glyphs[i]]
+      look.tones[i] = solid.tones[i]
       if (cut && raster.material[sample] === 1) {
         const { n, at, radius } = cut
         const [x, y, z] = [point[0] - n[0] * at, point[1] - n[1] * at, point[2] - n[2] * at]
         toHeart[i] = Math.hypot(x, y, z) / radius + 0.05 * Math.sin(7 * x + 5 * y) + 0.05 * Math.sin(8 * z - 4 * y + 2)
         continue
       }
-      look.glyphs[i] = STONE[solid.glyphs[i]]
-      look.tones[i] = solid.tones[i]
       const [x, y, z] = [point[0] + home[0], point[1] + home[1], point[2] + home[2]]
       for (let v = 0; v < veins.length; v++) far[v * cells + i] = veinAt(veins[v], x, y, z)
       hues[i] = (x * n0 + y * n1 + z * n2 + z * 0.6) * VEIN_TURNS + matrix[8]
