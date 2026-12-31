@@ -785,6 +785,36 @@ describe("the ship in flight", () => {
       expect(page.querySelectorAll("button")).toHaveLength(4)
     })
 
+    it.each(["a finger's taps", "space"])("pushed onto a star by its own shots, with %s, it does not go in until it is steered", async (by) => {
+      await board()
+      // Right under the star, nose down: every shot sends it up, to the star.
+      engine.place(821, 330, Math.PI / 2)
+      const away = () => Math.hypot(engine.frame.x - 821 - pan.offset().x, engine.frame.y - 189 - pan.offset().y)
+      let nearest = Infinity
+      for (let i = 0; i < 40; i++) {
+        if (by === "space") {
+          key("Space")
+          key("Space", "keyup")
+        } else {
+          finger("pointerdown", 821, 860)
+          finger("pointerup", 821, 860)
+        }
+        await run(0.3)
+        nearest = Math.min(nearest, away())
+      }
+      expect(shots()).toBeGreaterThan(20)
+      expect(nearest).toBeLessThan(34)
+      await run(2)
+      expect(calls.onEntered).not.toHaveBeenCalled()
+      // Steered, it is a choice again.
+      engine.place(821 + pan.offset().x, 240 + pan.offset().y, -Math.PI / 2)
+      key("ArrowUp")
+      await run(0.12)
+      key("ArrowUp", "keyup")
+      await run(4)
+      expect(calls.onEntered).toHaveBeenCalledWith("star")
+    })
+
     it("inside a place it is the portal that rings, and the sky behind is left alone", async () => {
       await board(PLACE)
       page.innerHTML = `<div data-ship-back><button>Universo</button><i data-ship-portal data-at="150,28,48,48"></i></div>`

@@ -123,6 +123,8 @@ const SCROLL_SPEED = 620
 const HOLD = 0.6
 /** A portal is only ever flown into, so it takes the ship from farther. */
 const PORTAL_HOLD = 0.7
+/** Slower than this (px per second) nobody took it here: a shot is all that moves it. */
+const AT_REST = 60
 const PORTAL_BELL_PX = 24
 /** A pointer this near the edge of a star is on it. */
 const SENT_PX = 18
@@ -180,6 +182,8 @@ export function createPilot(options: PilotOptions): Pilot {
   let waiting: Point | null = null
   /** The visitor has steered since the ship came out of a portal. */
   let steered = false
+  /** Nobody sends it: it is moving because it shot, and where that takes it was not chosen. */
+  let recoils = false
   /** What the visitor's hand is asking for. */
   let hand: { helm: Helm | null; target: Point | null } = { helm: IDLE_HELM, target: null }
   /** The last hand on it was a finger: neither the ship nor the finger is to need an edge. */
@@ -490,7 +494,7 @@ export function createPilot(options: PilotOptions): Pilot {
     const list = view.kind === "sky" ? sky.targets() : spots
     if (view.kind === "sky") world.stars = starsOf(list)
     // Whatever it happens to come out on was not chosen.
-    if (!steered) {
+    if (!steered || recoils) {
       world.rests = []
       engine.loosen(null, 0)
       call(null)
@@ -521,6 +525,10 @@ export function createPilot(options: PilotOptions): Pilot {
   const middleOf = ({ kind, box }: ShipTarget): Point => {
     const y = (box.top + box.bottom) / 2
     return { x: kind === "entry" ? Math.min(Math.max(engine.frame.x, box.left), box.right) : (box.left + box.right) / 2, y }
+  }
+  /** Shot from rest, with nobody sending it anywhere. */
+  function shooting() {
+    if (!pushed() && !hand.target && engine.frame.speed < AT_REST) recoils = true
   }
   /** The hand asks for somewhere past it, so however slowly the ship goes over it, it is not staying. */
   const pushed = () => hand.helm !== null && (hand.helm.thrust !== 0 || hand.helm.turn !== 0)
@@ -906,15 +914,20 @@ export function createPilot(options: PilotOptions): Pilot {
           waiting = null
           // What it does not say stays as it was: the mouse going away does not let go of a key.
           hand = { helm: intent.helm === undefined ? hand.helm : intent.helm, target: intent.target === undefined ? hand.target : intent.target }
+          if (pushed() || hand.target) recoils = false
           const steering = aimed(intent)
           exactly = steering.exact === true
           engine.steer(steering)
         },
         fire: (on) => {
-          if (!suspended) engine.fire(on)
+          if (suspended) return
+          if (on) shooting()
+          engine.fire(on)
         },
         shootAt: (point) => {
-          if (!warping && !suspended) engine.shootAt(point)
+          if (warping || suspended) return
+          shooting()
+          engine.shootAt(point)
         },
         stick: (at) => {
           if (options.stick) drawStick(options.stick, at)
@@ -927,7 +940,10 @@ export function createPilot(options: PilotOptions): Pilot {
         },
         letGo: onLetGo,
         enter: () => {
-          if (!near || warping) return false
+          if (warping) return false
+          recoils = false
+          if (!near) judge()
+          if (!near) return false
           enter(near)
           return true
         },
