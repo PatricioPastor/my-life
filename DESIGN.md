@@ -21,6 +21,7 @@ Three things follow from that:
 - Neutral black void, light ink, and white light split as by a prism: a white edge, then light blue, green and pink, always in that order.
 - The sky is a thin veil, like a film of soap: long bands on mostly void, a few strong and most faint. White is their edge, a line and never an area. No yellow, orange or red in the sky, the stars or the portals.
 - The rocks are gold ore: a cold shadow, gold where the light falls, veins of the prism. It is the sky's one warm thing, always duller than `--signal`, so it never reads as something to press.
+- The ship goes in and comes out through a disc of thick green light, there only while it passes. Nothing else is that green.
 - Pink is always in sight in the bands. Under a third of the sky is lit; the calm void is where other things live.
 - A star, its name and the title of its place share one color. Words over the veil stand on a soft patch of void.
 - `--signal` yellow marks what matters: the primary action, focus, a marked phrase. It is a border or a line, never a fill or a long text.
@@ -56,7 +57,7 @@ Three things follow from that:
 
 ## Motion
 
-- Motion explains where you are going or what changed. Otherwise it does not exist.
+- Motion explains where you are going or what changed. Otherwise it does not exist. The one exception is the rocks, which drift slowly in the sky because they are there to play with.
 - Controls take 160 to 360 ms with `cubic-bezier(0.23, 1, 0.32, 1)`. Crossing the portal takes 1.5 s at most.
 - Actions work while an animation plays.
 - With `prefers-reduced-motion`, content appears in place, without travel.
@@ -80,6 +81,7 @@ The sky has no end. The visitor moves it by going to the screen's edges, draggin
 - Coming around is never seen: no jump, no seam, nothing popping in or out on the screen.
 - The veil never repeats, however far one goes. Its bands settle on the way, so any view has a few and mostly void.
 - It moves as one picture and stays where it is left. The mouse moves it only by staying a moment in the outer strip, slowly at first; never over a control, and never as the pointer just crosses to leave the window.
+- A few rocks float in it, far apart. They go round the stars, their names, the planet, the memory star and the calm corners, and are always drawn under words and controls. Inside a place they stop, and with less motion they are still.
 - What hangs in the sky moves with it. What is a control stays, and a name fades before it touches the edge.
 - No minimap or marks. One hint, once. When no star is in sight, one quiet word offers the way back. What is hidden far away is never announced.
 - It holds still during a zoom, inside a place and under a dialog. While the ship is flown it follows the ship, and the hand does not move it. The work galaxy does not move.
@@ -111,8 +113,10 @@ The ship is the visitor inside the sky. It is a way to explore, never the only w
 - Touching it opens its cabin: the sky goes quiet and the real ship comes close and turns in the middle, with everything it can be around it. A change is seen on it at once, never in a preview. "Pilotar" is the only button with a border; who is here, the session and the options are one quiet line at the foot.
 - In the cabin there are no boxes nor headings. All the choices are in sight with their names, and the chosen one is lit and has a line on the side of the ship. It never scrolls, from 360 px up; on a phone the ship is on top and what is pressed is under the thumb.
 - It is flown like a ship: forward and back push along its nose, left and right turn it, space shoots. The mouse stays the mouse of the sky, unless the visitor turns on in the cabin that it leads. A finger leads it on touch, and a quick tap on the empty sky shoots.
-- Shots are play: short bursts of characters from its nose. They burst dust and loose stars that come back, and make a star, the planet or a portal ring; they never open, close or remove anything.
+- Shots are play: short bursts of characters from its nose. They burst dust and loose stars that come back, and make a star, the planet or a portal ring. Only a rock breaks: it cracks, opens in light, and comes back later where nobody sees it. A shot never opens, closes or removes a star, a name, a place or a control.
+- A rock pushes back the ship that is flown, with the knock of an edge. One at rest is not moved: the rock goes round it.
 - It crosses a portal by coming apart into its own characters and putting itself together on the other side. Beside something it may go into it already loosens, more the longer it stays, and recovers if it leaves. The place opens at once; the show never delays it. With less motion it only fades.
+- A green disc tears open where it goes in, and another where it comes out, just before the ship. At a star it opens when the ship stays, never for passing by. Both are under the ship and close by themselves, also when the trip is cut short.
 - It is flown only after taking the controls, and `Esc` or a press on the ship gives them back. Until then the pointer, the arrow keys and touch do what they always do.
 - Flying close to a star wakes it up; staying on it 0.3 s goes in. Letting go of the keys beside it is enough to stay. Passing over with a key held never goes in, however slowly. An entry asks for 0.7 s, because its title is read first; `Enter` opens it at once.
 - When the mouse leads the ship, the reticle is a small mark that only says where to: it frames nothing. The keyboard's mark is a thin round line around the ship; flown, the ship is its own mark, and the line fades.

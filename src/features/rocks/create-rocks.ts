@@ -617,6 +617,13 @@ export function createRocks(host: HTMLElement, { seed = 1, reduced: calm = false
             const push = (closing * 0.75 + 10) / (1 + mass)
             body.vx -= nx * push
             body.vy -= ny * push
+            // It goes on by its side: on the course it had it would come back at it.
+            if (body.cruiseX * nx + body.cruiseY * ny > 0) {
+              const pace = Math.hypot(body.cruiseX, body.cruiseY)
+              const side = body.cruiseY * nx - body.cruiseX * ny >= 0 ? pace : -pace
+              body.cruiseX = -ny * side
+              body.cruiseY = nx * side
+            }
           }
           const back = Math.min((closing * mass) / (1 + mass) + 26, 150)
           bounce.x = nx * back

@@ -398,6 +398,57 @@ describe("where the ship is", () => {
     expect([Math.round(planet.x), Math.round(planet.y), Math.round(planet.radius)]).toEqual([870, 640, 56])
   })
 
+  describe("what floats round it", () => {
+    type Box = { left: number; top: number; right: number; bottom: number; fixed?: boolean }
+    const sky = () => flight.options!.sky as unknown as { far(): HTMLElement | null; keepOut(): Box[] }
+    const covers = (x: number, y: number, fixed: boolean) => sky().keepOut().some((b) => !!b.fixed === fixed && b.left < x && b.right > x && b.top < y && b.bottom > y)
+
+    it("has its place in the sky, under every name and star, and is nothing for a hand or a reader", async () => {
+      await toSky()
+      const far = sky().far()!
+      expect(far.closest(".sky")).not.toBeNull()
+      expect(far.getAttribute("aria-hidden")).toBe("true")
+      expect(far.className).toContain("pointer-events-none")
+      for (const over of ["[data-stars]", ".orb-mover", "[data-ship-ui]"]) {
+        expect(far.compareDocumentPosition(document.querySelector(over)!) & Node.DOCUMENT_POSITION_FOLLOWING, over).toBeTruthy()
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Ahora" }))
+      expect(sky().far()).toBe(far)
+      cleanup()
+      render(<Journey projects={[PROJECT]} mode="work" />)
+      await advance(1000)
+      expect(document.querySelector(".rocks")).toBeNull()
+    })
+
+    it("is told what to leave free: names, corners, planet and the memory star, and the hint only while it matters", async () => {
+      await toSky()
+      const projects = targets().find((t) => t.id === "projects")!.box
+      expect(covers(projects.left + 60, projects.top, false)).toBe(true)
+      expect(covers(870, 640, false)).toBe(true)
+      expect(covers(40, 30, true)).toBe(true)
+      const orb = () => targets().find((t) => t.id === "memory-orb")!.box
+      expect(covers(orb().left, orb().top, false)).toBe(true)
+      expect(covers(orb().left + 40, orb().top - 40, false)).toBe(true)
+      // The hint is still to come, then up, then gone for good.
+      const hint = () => sky().keepOut().filter((b) => b.fixed && b.left === W / 2 - 125 && b.top === H - 116).length
+      expect(hint()).toBe(1)
+      await advance(1500)
+      expect(screen.getByText("Arrastra para explorar")).toBeTruthy()
+      expect(hint()).toBe(1)
+      await advance(7000)
+      await advance(300)
+      expect(hint()).toBe(0)
+      // The sky moved: what hangs in it, the memory star too, is told where it would be with the sky at rest.
+      fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight" })
+      await advance(600)
+      expect(covers(projects.left + 60, projects.top, false)).toBe(true)
+      const moved = targets().find((t) => t.id === "projects")!.box.left - projects.left
+      expect(moved).toBeLessThan(-70)
+      const { right } = sky().keepOut().find((b) => !b.fixed && Math.abs((b.left + b.right) / 2 - (orb().left - moved)) < 1)!
+      expect(right).toBeGreaterThan(orb().left - moved + 40)
+    })
+  })
+
   it("is told every screen, and what covers it", async () => {
     const { update } = await toSky({ onReplayIntro: vi.fn() })
     fireEvent.click(screen.getByRole("button", { name: "Ahora" }))

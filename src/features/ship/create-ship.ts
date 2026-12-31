@@ -108,6 +108,11 @@ export interface ShipEngine {
   /** The view moved and the ship is in the sky, so it goes along too, with everything it left. */
   carry(dx: number, dy: number): void
   /**
+   * Something knocks on it at a point, and gives it this speed (px per second), with the knock of an edge. `strength` 0 is
+   * a touch that goes on: it only pushes. Only while the visitor has the controls.
+   */
+  bump(at: Point, push: Point, strength: number): void
+  /**
    * Comes apart into a point and disappears. The place can open at once: nothing has to wait for the promise. A point that
    * moves meanwhile (a star of a sky that zooms) is given as the way to ask where it is.
    */
@@ -408,6 +413,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       ? {
           bells: range.bells,
           part: range.part,
+          hit: range.hit,
           rang(bell) {
             sound.ring(range.bells().findIndex((b) => b.id === bell.id))
             range.rang(bell)
@@ -853,6 +859,13 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       }
       pool.slide(dx, dy)
       shots.slide(dx, dy)
+    },
+    bump(at, push, strength) {
+      if (!piloted || !visible || warp || stand) return
+      kick(state, push.x, push.y, SHIPS[id].handling)
+      const length = Math.hypot(push.x, push.y) || 1
+      if (strength > 0) events.push({ type: "bump", x: at.x, y: at.y, nx: push.x / length, ny: push.y / length, strength })
+      wake()
     },
     enter(spot) {
       const pole = live(spot)

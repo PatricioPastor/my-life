@@ -169,12 +169,13 @@ export function createWarp(host: HTMLElement, { size: wide, dpr: density = 1, se
       return size
     },
     open() {
-      if (mouth.state === "open" || mouth.state === "opening") return
       if (reduced) {
+        // Also while it fades out: until that is over it still counts as open.
         mouth.set(true)
         fading = 1
         return
       }
+      if (mouth.state === "open" || mouth.state === "opening") return
       if (mouth.state === "closed") {
         wantLean(wanted)
         look.leanX = wanted.x

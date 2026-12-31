@@ -297,6 +297,28 @@ describe("the ship and a rock", () => {
   })
 })
 
+it("goes round something that does not move, instead of coming back at it", () => {
+  create()
+  const r = find((r) => r.size === "small")
+  const id = r.id
+  run(1)
+  const [x, y] = [r.x, r.y]
+  run(1)
+  const pace = Math.hypot(r.x - x, r.y - y)
+  const [ux, uy] = [(r.x - x) / pace, (r.y - y) / pace]
+  // Right in its way.
+  const wall = { x: r.x + ux * (r.radius + 41), y: r.y + uy * (r.radius + 41), vx: 0, vy: 0, radius: 40 }
+  let touched = 0
+  for (let i = 0; i < 60 * 40; i++) {
+    run(1 / 60)
+    if (rocks.touch(wall)) touched++
+  }
+  expect(touched).toBeGreaterThan(0)
+  expect(touched).toBeLessThan(5)
+  const now = rocks.seen().find((s) => s.id === id)
+  if (now) expect(Math.hypot(now.x - wall.x, now.y - wall.y)).toBeGreaterThan(wall.radius + now.radius * 1.3)
+})
+
 describe("with less motion", () => {
   it("rocks are still and ask for nothing; one that is hit fades and leaves a ring", () => {
     create({ reduced: true })

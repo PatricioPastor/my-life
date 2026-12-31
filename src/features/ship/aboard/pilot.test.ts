@@ -9,6 +9,7 @@ import type { Bell } from "../shots/shots"
 import type { ShipSound } from "../sound/ship-sound"
 import { clearance, type Box } from "./calm-spot"
 import type { ShipTarget } from "./dwell"
+import { createAround } from "./around"
 import { createPilot, type Pilot, type PilotOptions, type ShipView } from "./pilot"
 
 const SKY: ShipView = { id: "sky", kind: "sky", covered: false }
@@ -19,6 +20,9 @@ let stage: HTMLElement
 let host: HTMLElement
 let mover: HTMLElement
 let page: HTMLElement
+/** Where the rocks and the discs are drawn. */
+let far: HTMLElement
+let discs: HTMLElement
 let pilot: Pilot | null
 let pan: ReturnType<typeof createSkyPan>
 let engine: ShipEngine
@@ -56,8 +60,10 @@ beforeEach(() => {
   host = document.createElement("div")
   mover = document.createElement("div")
   mover.append(document.createElement("button"))
-  ui.append(host, mover)
-  stage.append(page, ui)
+  far = document.createElement("div")
+  discs = document.createElement("div")
+  ui.append(discs, host, mover)
+  stage.append(far, page, ui)
   document.body.append(stage)
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     return rectOf(this)
@@ -93,6 +99,8 @@ function start(over: Partial<PilotOptions> = {}) {
       bells: () => Object.entries(STARS).map(([id, [x, y]]) => ({ id, x: x + pan.offset().x, y: y + pan.offset().y, radius: 22 })),
       ...sky,
       zoomed: (at) => zoomed(at),
+      far: () => far,
+      keepOut: () => [],
       targets: () =>
         Object.entries(STARS).map(([id, [x, y]]) => {
           const at = { x: x + pan.offset().x, y: y + pan.offset().y }
@@ -933,7 +941,7 @@ describe("the ship in flight", () => {
 
   it.each([[900, 350], [560, 450], [200, 450], [720, 180]])("waits beside a memory star that stays closed, at %i,%i, where the panel it opens does not hide it", async (x, y) => {
     const orb: ShipTarget = { id: "memory-orb", kind: "memories", box: { left: x, right: x, top: y, bottom: y }, wake: 110, core: 36 }
-    start({ sky: { pan, drawn: () => [], bells: () => [], ...sky, zoomed: (at) => at, targets: () => [orb] } })
+    start({ sky: { pan, drawn: () => [], bells: () => [], ...sky, zoomed: (at) => at, targets: () => [orb], far: () => null, keepOut: () => [] } })
     page.innerHTML = `<button data-cursor-id="memory-orb" data-cursor-label="Recuerdos"></button>`
     const panel = document.createElement("div")
     panel.setAttribute("role", "dialog")
@@ -988,5 +996,242 @@ describe("the ship in flight", () => {
     expect(vi.getTimerCount()).toBe(0)
     expect(stage.dataset.piloting).toBeUndefined()
     expect(host.children).toHaveLength(0)
+  })
+})
+
+describe("the sky it flies in", () => {
+  const boardWith = async (view = SKY, over: Partial<PilotOptions> = {}) => {
+    start({ view, around: createAround, discs, ...over })
+    await run(8)
+    pilot!.take()
+  }
+  const centres = (of: HTMLElement) =>
+    [...of.querySelectorAll<HTMLElement>("[data-part]")].filter((el) => el.style.display !== "none").map(({ style }) => {
+      const [, x, y] = /translate3d\((-?[\d.e-]+)px, (-?[\d.e-]+)px/.exec(style.transform)!
+      return { x: Number(x) + parseFloat(style.width) / 2, y: Number(y) + parseFloat(style.height) / 2 }
+    })
+  /** The discs that are open, by the whole tens of px they are at. */
+  const opened = () => centres(discs).map(({ x, y }) => `${Math.round(x / 10) * 10},${Math.round(y / 10) * 10}`)
+  const heard = (noise: string) => sound.play.mock.calls.filter(([name]) => name === noise).length
+  /** Moves the sky until there is a rock with free sky round it. */
+  async function rock() {
+    for (let y = 0; y < 1980; y += 300) {
+      for (let x = 0; x < 3744; x += 400) {
+        pan.follow({ x, y })
+        await run(0.05)
+        const found = centres(far).find((r) => r.x > 400 && r.x < 1000 && r.y > 250 && r.y < 650)
+        if (found) return found
+      }
+    }
+    throw new Error("no rock")
+  }
+
+  it("a disc opens on a star as soon as the ship stays there, and closes if it leaves", async () => {
+    await boardWith()
+    engine.place(821 + 20, 189, 0)
+    await run(0.1)
+    expect(heard("tear")).toBe(1)
+    expect(opened()).toEqual(["820,190"])
+    expect(calls.onEntered).not.toHaveBeenCalled()
+    key("KeyW")
+    await run(1.5)
+    key("KeyW", "keyup")
+    expect(heard("seal")).toBe(1)
+    expect(opened()).toEqual([])
+    expect(calls.onEntered).not.toHaveBeenCalled()
+  })
+
+  it("never for passing by, nor over an entry", async () => {
+    await boardWith()
+    engine.place(560, 189, 0)
+    key("KeyW")
+    await run(2)
+    key("KeyW", "keyup")
+    expect(calls.onNear).toHaveBeenCalledWith("writing", "Escritos")
+    expect(heard("tear")).toBe(0)
+    pilot!.dispose()
+    await boardWith(PLACE)
+    page.innerHTML = `<button data-ship-entry="0" data-at="48,130,500,72">Uno</button>`
+    point(400, 166)
+    await until(() => calls.onNear.mock.lastCall?.[1] !== undefined && page.querySelector("[data-near]") !== null)
+    await run(0.3)
+    expect(calls.onEntered).not.toHaveBeenCalled()
+    expect(heard("tear")).toBe(0)
+  })
+
+  it("goes in through one and comes out of another, a moment after it opens, and both close", async () => {
+    await boardWith()
+    page.querySelector("[data-cursor-id=writing]")!.addEventListener("click", () => {
+      page.innerHTML = ""
+      pilot!.setView({ ...PLACE, id: "place writing", star: "writing" })
+    })
+    engine.place(821 + 20, 189, Math.PI)
+    await until(() => calls.onEntered.mock.calls.length > 0, 2)
+    // The one it stayed on is the one it goes into.
+    expect(heard("tear")).toBe(1)
+    expect(opened()).toEqual(["820,190"])
+    await until(() => heard("tear") === 2, 2)
+    expect(shown()).toBe(false)
+    await run(0.1)
+    expect(opened()).toHaveLength(2)
+    expect(shown()).toBe(false)
+    await run(0.2)
+    expect(shown()).toBe(true)
+    await run(2)
+    expect(opened()).toEqual([])
+    expect([heard("tear"), heard("seal")]).toEqual([2, 2])
+    expect(stage.dataset.piloting).toBe("")
+    key("KeyW")
+    const { x, y } = engine.frame
+    await run(0.4)
+    expect(Math.hypot(engine.frame.x - x, engine.frame.y - y)).toBeGreaterThan(20)
+    key("KeyW", "keyup")
+  })
+
+  it("the disc stays on its star while the sky zooms into it", async () => {
+    await boardWith()
+    pilot!.setView({ ...PLACE, id: "place projects", star: "projects" })
+    await run(0.1)
+    const near = (x: number, y: number) => centres(discs).map((c) => Math.hypot(c.x - x, c.y - y) < 2)
+    expect(near(1080, 495)).toEqual([true])
+    zoomed = ({ x, y }) => ({ x: x + 60, y: y - 45 })
+    await run(0.05)
+    expect(near(1140, 450)).toEqual([true])
+  })
+
+  it.each([["going in", 0.2], ["waiting for the way out", 0.56], ["coming out", 0.85]])("let go while %s, no disc is left and the ship is back", async (_when, seconds) => {
+    await boardWith()
+    page.innerHTML = ""
+    pilot!.setView({ ...PLACE })
+    await run(seconds)
+    pilot!.release()
+    await run(1.5)
+    expect(opened()).toEqual([])
+    await run(6)
+    expect(shown()).toBe(true)
+    expect(clearance(at(), [])).toBeGreaterThan(RADIUS)
+    expect(pilot!.take()).toBe(true)
+    key("KeyW")
+    await run(0.5)
+    expect(engine.frame.speed).toBeGreaterThan(30)
+    key("KeyW", "keyup")
+  })
+
+  it("another trip while it waits for the way out: it comes out once, in the last place", async () => {
+    await boardWith()
+    page.innerHTML = ""
+    pilot!.setView({ ...PLACE })
+    await run(0.56)
+    expect(shown()).toBe(false)
+    const leave = vi.spyOn(engine, "leave")
+    pilot!.setView(SKY)
+    await run(1.5)
+    expect(leave).toHaveBeenCalledTimes(1)
+    expect(shown()).toBe(true)
+    const [x, y] = STARS.now!
+    expect(Math.hypot(at().x - x, at().y - y)).toBeLessThan(260)
+    await run(1)
+    expect(opened()).toEqual([])
+  })
+
+  it("a dialog, or the intro, that comes while it waits for the way out does not lose it", async () => {
+    await boardWith()
+    page.innerHTML = ""
+    pilot!.setView({ ...PLACE })
+    await run(0.5)
+    const dialog = document.createElement("div")
+    dialog.setAttribute("role", "dialog")
+    dialog.dataset.at = "0,0,1440,900"
+    stage.append(dialog)
+    await run(2)
+    expect(shown()).toBe(false)
+    dialog.remove()
+    await run(1)
+    expect(shown()).toBe(true)
+    pilot!.setView({ ...SKY })
+    await run(0.56)
+    pilot!.setView({ ...SKY, covered: true })
+    await run(2)
+    expect(shown()).toBe(false)
+    expect(opened()).toEqual([])
+    pilot!.setView({ ...SKY })
+    await run(1.5)
+    expect(shown()).toBe(true)
+    key("KeyW")
+    await run(0.5)
+    expect(engine.frame.speed).toBeGreaterThan(30)
+    key("KeyW", "keyup")
+  })
+
+  it("through a tunnel, the disc closes by itself under it", async () => {
+    await boardWith()
+    pilot!.setView({ id: "warp", kind: "sky", star: "now", covered: true })
+    await run(0.3)
+    expect(opened()).toHaveLength(1)
+    await run(1.5)
+    expect(opened()).toEqual([])
+  })
+
+  it("a flown ship is pushed back by a rock and heard; one that nobody flies stays", async () => {
+    await boardWith()
+    const { x, y } = await rock()
+    engine.place(x - 130, y, 0)
+    key("KeyW")
+    let before = 0
+    for (let i = 0; i < 100 && heard("bump") === 0; i++) {
+      before = engine.frame.vx
+      await run(0.017)
+    }
+    expect(heard("bump")).toBe(1)
+    // With the push still held: alone it would only go faster.
+    await run(0.034)
+    expect(engine.frame.vx).toBeLessThan(before - 15)
+    // Leaning on it is not a drum.
+    await run(0.4)
+    key("KeyW", "keyup")
+    expect(heard("bump")).toBeLessThan(3)
+    pilot!.dispose()
+    sound.play.mockClear()
+    start({ around: createAround, discs })
+    await run(8)
+    const parked = at()
+    for (let i = 0; i < 40; i++) {
+      const found = centres(far)[0] ?? { x: 0, y: 0 }
+      const { x: px, y: py } = pan.offset()
+      pan.follow({ x: px + parked.x - found.x + 50, y: py + parked.y - found.y })
+      await run(0.1)
+    }
+    expect(Math.hypot(engine.frame.x - parked.x, engine.frame.y - parked.y)).toBeLessThan(1)
+    expect(heard("bump")).toBe(0)
+  })
+
+  it("a shot that reaches a rock breaks it and rings nothing", async () => {
+    await boardWith()
+    const { x, y } = await rock()
+    engine.place(x - 200, y, 0)
+    key("Space")
+    key("Space", "keyup")
+    await run(0.6)
+    expect(heard("crack")).toBe(1)
+    expect(sound.ring).not.toHaveBeenCalled()
+    expect(sky.rang).not.toHaveBeenCalled()
+    expect(page.querySelectorAll("button")).toHaveLength(4)
+  })
+
+  it("the rocks are still inside a place, and gone with the ship", async () => {
+    await boardWith()
+    await rock()
+    pilot!.setView({ ...PLACE })
+    await run(3)
+    const before = centres(far)
+    expect(before.length).toBeGreaterThan(0)
+    await run(5)
+    expect(centres(far)).toEqual(before)
+    pilot!.setView(SKY)
+    await run(3)
+    expect(centres(far)).not.toEqual(before)
+    pilot!.dispose()
+    expect(far.childElementCount + discs.childElementCount).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

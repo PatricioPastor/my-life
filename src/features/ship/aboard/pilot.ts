@@ -1,3 +1,4 @@
+import type { KeepOut } from "@/features/rocks"
 import type { SkyPan } from "@/features/sky/pan-controller"
 import type { ShipTargetKind } from "@/shared/analytics/events"
 import { focusedByKeyboard } from "@/shared/lib/focus-visible"
@@ -9,6 +10,7 @@ import { chosenAura } from "../remembered"
 import type { ShipId } from "../ships/catalog"
 import type { Bell } from "../shots/shots"
 import type { ShipSound } from "../sound/ship-sound"
+import type { createAround } from "./around"
 import { createBoxReader, obstaclesIn } from "./boxes"
 import { berthsFor, calmSpot, clearance, course, distanceTo, isClear, KEPT, type Berth, type Box, type Space } from "./calm-spot"
 import { createDwell, loosening, nearestTarget, type Near, type ShipTarget } from "./dwell"
@@ -40,6 +42,10 @@ export interface ShipSky {
   rang(bell: Bell): void
   /** Where a point of the sky is on the screen right now: while a star opens or closes, the sky zooms under it. */
   zoomed(at: Point): Point
+  /** Where what only floats in the sky is drawn, under everything that hangs in it. Null where there is no such place. */
+  far(): HTMLElement | null
+  /** What a rock never covers: the stars and their names, the planet, the memory star and the calm corners. */
+  keepOut(): readonly KeepOut[]
   pan: SkyPan
 }
 
@@ -50,6 +56,9 @@ export interface PilotOptions {
   /** Rides on the ship, with its button. */
   mover: HTMLElement
   create: typeof createShip
+  /** The rocks, and the discs it goes in and comes out through, which open in `discs`. Without them it only flies. */
+  around?: typeof createAround
+  discs?: HTMLElement
   view: ShipView
   sky: ShipSky
   reduced: boolean
@@ -117,6 +126,8 @@ const SENT_PX = 18
 /** This near the written menu the ship is there; and this many times its size away, the word has to start leaving it room. */
 const ARRIVED_PX = 10
 const ROOM_FOR_IT = 1.6
+/** The way out tears open this long before the ship comes out of it. */
+const TEARS_MS = 220
 
 type Steering = Parameters<ShipEngine["steer"]>[0]
 
@@ -132,6 +143,8 @@ export function createPilot(options: PilotOptions): Pilot {
   /** Where it could be, the best one first: at its size and dressed, down to squeezed. */
   let berths: readonly Berth[] = berthsFor(space, AURAS[aura].reach)
   let full = berths[0]
+  /** How long it is right now, in px. */
+  let length = full.size
   let read = createBoxReader(stage)
 
   /** Where it stays when nobody flies it. */
@@ -155,6 +168,10 @@ export function createPilot(options: PilotOptions): Pilot {
   let entering = false
   /** The trip went in and has not come out yet: what it leads to is still covered. */
   let within = false
+  /** The way out is tearing open, and the ship waits to come out of it: this ends the wait. */
+  let tearing: (() => void) | null = null
+  /** The star a disc is open on because the ship stays there, and the way to close it. */
+  let called: { id: string; close(): void } | null = null
   let suspended = false
   /** Where it is going to wait beside the memory star. */
   let waiting: Point | null = null
@@ -198,8 +215,21 @@ export function createPilot(options: PilotOptions): Pilot {
     rang: (bell: Bell) => {
       if (view.kind === "sky") sky.rang(bell)
     },
+    hit: (x: number, y: number, vx: number, vy: number) => around?.hit(x, y, vx, vy) ?? false,
   }
   const engine: ShipEngine = options.create(host, { reduced, sound: options.sound, range, onFrame, onMove })
+  const around =
+    (options.discs &&
+      options.around?.({
+        rocksHost: sky.far(), warpHost: options.discs, sky, sound: options.sound, reduced, slow,
+        ship: {
+          frame: engine.frame, size: () => length, flown: () => mode === "flying" && !warping && !suspended,
+          staying: () => (warping ? 1 : dwell.share(performance.now())), bump: engine.bump,
+        },
+      })) ??
+    null
+  /** The rocks are of the sky, and only float while that is what is seen. */
+  const lookOut = () => around?.setLive(view.kind === "sky" && !view.covered)
   const at = (): Point => ({ x: engine.frame.x, y: engine.frame.y })
   const media = listenToMedia(doc, (on) => engine.hush(on))
 
@@ -222,6 +252,7 @@ export function createPilot(options: PilotOptions): Pilot {
     engine.setWorld(world)
   }
   function resize(berth: Berth) {
+    length = berth.size
     engine.setSize(berth.size, berth.bare)
     hit = hitSize(berth.size)
     mover.style.setProperty("--ship-hit", `${hit}px`)
@@ -440,17 +471,24 @@ export function createPilot(options: PilotOptions): Pilot {
     onNear(next && view.kind === "sky" ? next.id : null, shipName ?? cursorLabel ?? null)
   }
 
+  /** Staying on a star is enough for its disc to open; null closes it. */
+  function call(star: ShipTarget | null) {
+    if (star?.id === called?.id) return
+    called?.close()
+    called = star && around ? { id: star.id, close: around.open("in", starAt(star.id) ?? middleOf(star)) } : null
+  }
   /** Whether where the ship is now takes it somewhere. */
   function judge() {
     clearTimeout(staying)
     staying = undefined
-    if (disposed || mode !== "flying" || warping || suspended) return
+    if (disposed || mode !== "flying" || warping || suspended) return call(null)
     const list = view.kind === "sky" ? sky.targets() : spots
     if (view.kind === "sky") world.stars = starsOf(list)
     // Whatever it happens to come out on was not chosen.
     if (!steered) {
       world.rests = []
       engine.loosen(null, 0)
+      call(null)
       return setNear(null)
     }
     const found: Near | null = nearestTarget(list, at())
@@ -462,6 +500,7 @@ export function createPilot(options: PilotOptions): Pilot {
     if (found && found.target.id !== dwell.left()) engine.loosen(middleOf(found.target), loosening(found, at(), dwell.share(now)))
     else engine.loosen(null, 0)
     const due = dwell.wait()
+    call(due !== null && found?.target.kind === "star" ? found.target : null)
     // Holding on it, the ship asks for no frames: the wait is a clock's.
     if (due !== null) staying = setTimeout(judge, Math.max(due - performance.now(), 0) + 4)
   }
@@ -549,6 +588,7 @@ export function createPilot(options: PilotOptions): Pilot {
     }
     if (!arriving) follow(frame)
     if (mode === "idle") heed()
+    around?.stirred()
     if (mode !== "flying" || warping || suspended) return
     judge()
   }
@@ -582,21 +622,44 @@ export function createPilot(options: PilotOptions): Pilot {
     engine.steer({ ...hand, brake: false })
     // A star that was pressed takes the ship from wherever it is.
     const star = from.kind === "sky" ? starAt(view.star) : null
-    await engine.enter(star ?? exit ?? at())
+    const into = star ?? exit ?? at()
+    // Out of sight it goes through nothing.
+    const shut = engine.frame.visible ? around?.open("in", into) : undefined
+    // The disc it was staying on is this one now.
+    call(null)
+    await engine.enter(into)
+    shut?.()
     exit = null
   }
+  /** A moment for the way out to open. Whatever interrupts the trip ends it. */
+  const tears = () =>
+    new Promise<void>((done) => {
+      const end = () => {
+        clearTimeout(clock)
+        tearing = null
+        done()
+      }
+      const clock = setTimeout(end, TEARS_MS)
+      tearing = end
+    })
   async function travel(from: ShipView) {
     const mine = ++trip
+    tearing?.()
     if (!within) await goIn(from)
     if (mine !== trip || disposed) return
     measure()
     const { point, angle } = entrance(from)
-    within = false
     steered = false
+    const shut = around?.open("out", point)
+    if (shut) await tears()
+    // Covered meanwhile, it is still inside: it comes out when that goes.
+    if (mine !== trip || disposed || view.covered) return shut?.()
+    within = false
     out = true
     bringBack()
     follow(typeof point === "function" ? point() : point)
     await engine.leave(point, angle)
+    shut?.()
     if (mine !== trip || disposed) return
     warping = false
     goOn()
@@ -623,6 +686,7 @@ export function createPilot(options: PilotOptions): Pilot {
       if (!suspended) {
         suspended = true
         clearTimeout(staying)
+        call(null)
         engine.fire(false)
         if (mode === "flying" && !waiting) {
           engine.loosen(null, 0)
@@ -683,6 +747,7 @@ export function createPilot(options: PilotOptions): Pilot {
   doc.documentElement.addEventListener("mouseleave", onPointerGone)
 
   measure()
+  lookOut()
   engine.setSimple(slow)
   engine.show(false)
   if (start) {
@@ -706,6 +771,9 @@ export function createPilot(options: PilotOptions): Pilot {
     delete stage.dataset.led
     setNear(null)
     trip++
+    tearing?.()
+    call(null)
+    around?.close()
     engine.release()
     keepIn(DRIFT_EDGE_PX)
     mode = "idle"
@@ -725,6 +793,7 @@ export function createPilot(options: PilotOptions): Pilot {
       const from = view
       if (next.id === from.id && next.covered === from.covered) return
       view = next
+      lookOut()
       arrive()
       if (next.id !== from.id) {
         read = createBoxReader(stage)
@@ -746,6 +815,7 @@ export function createPilot(options: PilotOptions): Pilot {
           void goIn(from)
         } else {
           engine.show(false)
+          around?.clear()
           out = false
         }
         return
@@ -756,11 +826,13 @@ export function createPilot(options: PilotOptions): Pilot {
     setReduced(next) {
       reduced = next
       engine.setReduced(next)
+      around?.setReduced(next)
       afloat(still() && mode === "idle")
     },
     setSlow(next) {
       slow = next
       engine.setSimple(next)
+      around?.setSlow(next)
       afloat(still() && mode === "idle")
     },
     setShip: (id) => engine.setShip(id),
@@ -897,6 +969,7 @@ export function createPilot(options: PilotOptions): Pilot {
       disposed = true
       arrive()
       trip++
+      tearing?.()
       clearTimeout(timer)
       clearTimeout(staying)
       controls?.detach()
@@ -911,6 +984,7 @@ export function createPilot(options: PilotOptions): Pilot {
       window.removeEventListener("pointermove", onPointer, { capture: true })
       doc.documentElement.removeEventListener("mouseleave", onPointerGone)
       media()
+      around?.dispose()
       engine.dispose()
     },
   }

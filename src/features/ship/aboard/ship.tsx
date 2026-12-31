@@ -85,6 +85,7 @@ const isCoarse = () => typeof matchMedia === "function" && matchMedia("(pointer:
 export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, onAction, reduced, slow, quiet, onNear, onFlying }: ShipProps) {
   const root = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
+  const discs = useRef<HTMLDivElement>(null)
   const mover = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const pilot = useRef<Pilot | null>(null)
@@ -133,14 +134,14 @@ export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, 
     setEngine((now) => (now === "failed" ? "waiting" : now))
     loading.current ??= import("./launch")
       .then(({ launch }) => {
-        if (!stage || !host.current || !mover.current) return null
+        if (!stage || !host.current || !discs.current || !mover.current) return null
         const now = live.current
         pilot.current = launch({
-          stage, host: host.current, mover: mover.current, view: now.view, reduced: now.reduced, slow: now.slow,
+          stage, host: host.current, discs: discs.current, mover: mover.current, view: now.view, reduced: now.reduced, slow: now.slow,
           sky: {
             pan: now.sky.pan, targets: () => live.current.sky.targets(), drawn: (space) => live.current.sky.drawn(space),
             bells: () => live.current.sky.bells(), part: (from, to, seconds) => live.current.sky.part(from, to, seconds), rang: (bell) => live.current.sky.rang(bell),
-            zoomed: (at) => live.current.sky.zoomed(at),
+            zoomed: (at) => live.current.sky.zoomed(at), far: () => live.current.sky.far(), keepOut: () => live.current.sky.keepOut(),
           },
           followsMouse,
           onNear: (id, name) => {
@@ -303,6 +304,8 @@ export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, 
     >
       {/* Under the ship, and over everything else: a press on it is a press outside the cabin. */}
       <div aria-hidden="true" className="cabin-ground" />
+      {/* The discs it goes in and comes out through: under it, and over the page. */}
+      <div ref={discs} aria-hidden="true" className="absolute inset-0" />
       <div ref={host} aria-hidden="true" className="ship-host absolute inset-0" />
       <Dialog.Root open={open} onOpenChange={(next) => !next && setCabin(null)}>
         {open && (

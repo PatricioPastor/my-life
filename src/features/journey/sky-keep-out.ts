@@ -1,7 +1,8 @@
 import { FACETS, facetKeepOut, type Facet, type KeepOutRect } from "@/features/facets"
 import { estimateLabelWidth, labelSide } from "@/features/facets/label-side"
-import { LABEL_FROM_PX, LABEL_HALF_HEIGHT_PX, otherSide } from "@/features/facets/star-label"
-import { offsetOfPlace, type Offset } from "@/features/sky/world"
+import { LABEL_FROM_PX, LABEL_HALF_HEIGHT_PX, labelBox, otherSide } from "@/features/facets/star-label"
+import type { KeepOut } from "@/features/rocks"
+import { MAX_PARALLAX_PX, offsetOfPlace, type Offset } from "@/features/sky/world"
 
 interface Planet {
   /** 0..1 stage fractions, y up, as the sky shader reads them. */
@@ -71,6 +72,25 @@ export function skyKeepOut(width: number, height: number, planet?: Planet, pan =
     return { left: box.left + at.x, top: box.top + at.y, right: box.right + at.x, bottom: box.bottom + at.y }
   })
   return [...stars, ...cornerBoxes(width, height), ...(planet ? [planetBox(planet, width, height, pan)] : [])]
+}
+
+const grown = ({ left, top, right, bottom }: KeepOutRect, by: number): KeepOut => ({
+  left: left - by, top: top - by, right: right + by, bottom: bottom + by,
+})
+
+/**
+ * What a rock never covers, of what does not move by itself. The stars with their names and the planet are where they
+ * hang with the sky at rest, with room for all they can lean: a rock does not lean with them.
+ */
+export function rockKeepOut(width: number, height: number, planet?: Planet, turned = NONE_TURNED): KeepOut[] {
+  const stars = FACETS.map((f) => {
+    const name = labelBox(f, sideOf(f, width, turned), REST, { width, height })
+    const [x, y] = [f.x * width, (1 - f.y) * height]
+    const both = { left: Math.min(name.left, x - STAR_HALF_PX), right: Math.max(name.right, x + STAR_HALF_PX), top: y - STAR_HALF_PX, bottom: y + STAR_HALF_PX }
+    return grown(both, MAX_PARALLAX_PX)
+  })
+  const corners = cornerBoxes(width, height).map((box) => ({ ...box, fixed: true }))
+  return [...stars, ...corners, ...(planet ? [grown(planetBox(planet, width, height, REST), MAX_PARALLAX_PX * PLANET_LEANS)] : [])]
 }
 
 /**

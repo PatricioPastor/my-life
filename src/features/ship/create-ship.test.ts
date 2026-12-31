@@ -131,6 +131,63 @@ describe("the ship", () => {
     expect(onEvent.mock.calls.some(([e]) => e.type === "bump")).toBe(true)
   })
 
+  describe("something of the sky knocks on it", () => {
+    const [AT, BACK] = [{ x: 538, y: 400 }, { x: -120, y: 0 }]
+    const bumps = (sound: ReturnType<typeof fakeSound>) => sound.play.mock.calls.filter(([n]) => n === "bump")
+
+    it("flown it is pushed back, heard and seen as at an edge; a touch that goes on only pushes", () => {
+      const [sound, onEvent] = [fakeSound(), vi.fn()]
+      const s = create({ sound, onEvent })
+      s.take()
+      s.bump(AT, BACK, 0.5)
+      run(0.1)
+      expect(s.frame.vx).toBeLessThan(-30)
+      expect(s.frame.x).toBeLessThan(498)
+      expect(bumps(sound)).toEqual([["bump", 0.5]])
+      expect(onEvent.mock.calls.map(([e]) => e)).toEqual([{ type: "bump", ...AT, nx: -1, ny: 0, strength: 0.5 }])
+      expect(s.frame.particles).toBeGreaterThan(5)
+      const { vx } = s.frame
+      s.bump(AT, BACK, 0)
+      run(1 / 60)
+      expect(s.frame.vx).toBeLessThan(vx)
+      expect(bumps(sound)).toHaveLength(1)
+    })
+
+    it("nobody flying it, it stays where it is and asks for nothing", () => {
+      const sound = fakeSound()
+      const s = create({ sound })
+      run(1)
+      s.bump(AT, BACK, 1)
+      expect(frames.size).toBe(0)
+      run(0.5)
+      expect([s.frame.x, s.frame.y, s.frame.speed]).toEqual([500, 400, 0])
+      expect(sound.play).not.toHaveBeenCalled()
+    })
+
+    it("with less motion it is pushed and heard, with no sparks", () => {
+      const sound = fakeSound()
+      const s = create({ sound, reduced: true })
+      s.take()
+      s.bump(AT, BACK, 0.5)
+      run(0.1)
+      expect(s.frame.vx).toBeLessThan(-30)
+      expect(bumps(sound)).toHaveLength(1)
+      expect(s.frame.particles).toBe(0)
+    })
+  })
+
+  it("a rock takes its shot, and the star behind does not ring", () => {
+    const sound = fakeSound()
+    const range = { bells: () => [{ id: "now", x: 700, y: 400, radius: 30 }], part: () => [], rang: vi.fn(), hit: vi.fn((x: number) => x > 600) }
+    const s = create({ sound, range })
+    s.take()
+    s.shootAt({ x: 900, y: 400 })
+    run(1)
+    expect(range.hit).toHaveBeenCalled()
+    expect(range.rang).not.toHaveBeenCalled()
+    expect(sound.ring).not.toHaveBeenCalled()
+  })
+
   it("changes ship in place, with the voice of the new one", () => {
     const sound = fakeSound()
     const s = create({ sound, ship: "ballena" })

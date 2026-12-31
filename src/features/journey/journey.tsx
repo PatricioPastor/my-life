@@ -24,6 +24,7 @@ import { useReducedMotion } from "@/features/onboarding/reader/use-reduced-motio
 import { ORB_CURSOR_ID, ORB_PORTAL, Orb, type OrbLayer, type OrbPlace } from "@/features/orb"
 import { AsciiTunnel } from "@/features/portal/ascii-tunnel"
 import type { Project } from "@/features/projects"
+import type { KeepOut } from "@/features/rocks"
 import { Ship, type Bell, type ShipAction, type ShipHandle, type ShipSky, type ShipTarget, type ShipView } from "@/features/ship"
 import {
   HalftoneSky, offsetOf, offsetOfPlace, onScreen, resolveSkyParams, worldSize, type HalftoneSkyHandle, type Offset,
@@ -58,7 +59,7 @@ import {
   ORB_RETURN_REDUCED_MS,
   ORB_WARP_MS,
 } from "./portal-timing"
-import { planetBox, planetDisc, skyKeepOut, tagKeepOut } from "./sky-keep-out"
+import { planetBox, planetDisc, rockKeepOut, skyKeepOut, tagKeepOut } from "./sky-keep-out"
 import { starCopy } from "./star-copy"
 import { themeVars } from "./theme"
 import { useSkyPan } from "./use-sky-pan"
@@ -77,6 +78,9 @@ const ORB_WAKE_PX = 62
 /** What a shot has to reach of a star for it to ring. */
 const STAR_BELL_PX = 22
 const PLANET_BELL = "planet"
+/** The air a rock leaves round the memory star, which wanders, and round its tag. */
+const ORB_AIR_PX = 28
+const TAG_AIR_PX = 10
 
 const ANONYMOUS: Visitor = { status: "anonymous" }
 const NOTHING_PUBLISHED = {}
@@ -169,6 +173,8 @@ export function Journey({
   const [orbNear, setOrbNear] = useState(false)
   const shipNear = useRef(false)
   const orbPlace = useRef<OrbPlace | null>(null)
+  /** Where the rocks float: the ship brings them. */
+  const farRef = useRef<HTMLDivElement>(null)
   // The sky had to lower itself: the ship, which matters less, does too.
   const [slow, setSlow] = useState(false)
 
@@ -379,9 +385,31 @@ export function Journey({
       }
       return stars
     }
+    /** The memory star and, where it has one, its tag, taken back to where they are with the sky at rest: they move with it. */
+    const orbBoxes = () => {
+      const orb = orbPlace.current
+      if (!orb || orb.shown === 0) return []
+      const moved = pan.offset()
+      const [x, y, around] = [orb.x - moved.x, orb.y - moved.y, orb.lens + ORB_AIR_PX]
+      const boxes: KeepOut[] = [{ left: x - around, top: y - around, right: x + around, bottom: y + around }]
+      // Its place in the orb's own box, which no zoom of the sky changes.
+      const tag = stageRef.current?.querySelector<HTMLElement>("[data-orb-tag]")
+      if (!tag?.offsetWidth) return boxes
+      const [left, top] = [x + tag.offsetLeft - TAG_AIR_PX, y + tag.offsetTop - TAG_AIR_PX]
+      boxes.push({ left, top, right: left + tag.offsetWidth + 2 * TAG_AIR_PX, bottom: top + tag.offsetHeight + 2 * TAG_AIR_PX })
+      return boxes
+    }
     return {
       pan,
       targets,
+      far: () => farRef.current,
+      keepOut: () => {
+        const { width, height } = pan.size()
+        const boxes = [...rockKeepOut(width, height, planet, (id) => starsRef.current?.turned(id) ?? false), ...orbBoxes()]
+        // The hint, before it comes too, and the way home, which is written in the same place.
+        if (hintShown.current || hintAhead() || lostRef.current) boxes.push({ ...hintBox(width, height), fixed: true })
+        return boxes
+      },
       bells: () => {
         const bells: Bell[] = targets().map(({ id, kind, box, core }) => ({ id, x: box.left, y: box.top, radius: kind === "star" ? STAR_BELL_PX : core }))
         if (planet) {
@@ -593,6 +621,8 @@ export function Journey({
           onUnavailable={() => setSkyFailed(true)}
           onReady={onReady}
         >
+          {/* First, so every star and every name is painted over it. */}
+          {!work && <div ref={farRef} aria-hidden="true" className="rocks pointer-events-none absolute inset-0 clip-overflow" />}
           {screen === "sky" && (
             <FacetStars
               facets={facets}

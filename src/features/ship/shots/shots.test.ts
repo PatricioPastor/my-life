@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { STEP_S } from "../flight/flight"
 import { createChance } from "../particles/emitters"
 import { createPool, PARTICLE_GLYPHS, TRAIL_SLOTS } from "../particles/particles"
@@ -89,6 +89,33 @@ describe("the shots", () => {
     expect(pool.alive).toBeGreaterThan(12)
     run(1.2, () => pool.step(STEP_S, null))
     expect(pool.alive).toBe(0)
+  })
+
+  it("a rock on the way takes one, in sparks, before what is behind it can ring; where there is none the star rings as ever", () => {
+    const star = { id: "now", x: 260, y: 104, radius: 20 }
+    for (const rock of [190, null]) {
+      const pool = createPool(200)
+      const rang = vi.fn()
+      const hit = vi.fn((x: number) => rock !== null && x >= rock)
+      const shots = createShots(pool, createChance(2))
+      shots.fire(GUNS.grillo, { x: 100, y: 100, dx: 1, dy: 0, vx: 0, vy: 0 }, { bells: () => [star], part: () => [], rang, hit })
+      run(1, () => shots.step(STEP_S))
+      expect(shots.alive).toBe(0)
+      const left: string[] = []
+      pool.each((_x, _y, glyph) => void left.push(PARTICLE_GLYPHS[glyph]))
+      if (rock === null) {
+        expect(rang).toHaveBeenCalledExactlyOnceWith(star)
+        continue
+      }
+      expect(rang).not.toHaveBeenCalled()
+      const [x, y, vx, vy] = hit.mock.lastCall as unknown as number[]
+      expect(x).toBeGreaterThanOrEqual(rock)
+      expect(x).toBeLessThan(rock + 12)
+      expect([y, vx, vy]).toEqual([100, GUNS.grillo.speed, 0])
+      // The seven sparks, and none of the ring's characters.
+      expect(pool.alive).toBeGreaterThanOrEqual(7)
+      expect(pool.alive).toBeLessThan(20)
+    }
   })
 
   it("shake the loose stars they pass by, which come back to where they were", () => {

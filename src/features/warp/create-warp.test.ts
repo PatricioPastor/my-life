@@ -192,6 +192,18 @@ describe("a portal", () => {
     expect(play).not.toHaveBeenCalled()
   })
 
+  it("with less motion, told to open while it fades out, it is back", () => {
+    create({ reduced: true })
+    warp.open()
+    run(0.3)
+    warp.close()
+    run(0.05)
+    warp.open()
+    expect(run(0.3)).toBe(false)
+    expect(isShown()).toBe(true)
+    expect(warp).toMatchObject({ state: "open", openness: 1 })
+  })
+
   it("where there is no canvas there is no portal, and nothing breaks", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
     create()

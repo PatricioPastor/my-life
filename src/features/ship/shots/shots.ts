@@ -9,12 +9,14 @@ export interface Bell extends Point {
   radius: number
 }
 
-/** What there is to shoot at. All of it is for play: nothing here opens, closes or goes away. */
+/** What there is to shoot at. All of it is for play: nothing here opens or closes, and only a rock breaks. */
 export interface Range {
   bells(): readonly Bell[]
   /** A shot is going to fly from one point to another in `seconds`: the dust parts; answers with the loose stars beside its way. */
   part(from: Point, to: Point, seconds: number): readonly Point[]
   rang(bell: Bell): void
+  /** A shot is at a point, flying at a speed: whether something there took it. */
+  hit?(x: number, y: number, vx: number, vy: number): boolean
 }
 
 /** Where a shot leaves, which way (length 1), and the speed the ship lends it. */
@@ -94,13 +96,15 @@ export function createShots(pool: Pool, chance: Chance): Shots {
       const [c, s] = [Math.cos(angle), Math.sin(angle)]
       pool.emit("ring", bell.x + c * bell.radius, bell.y + s * bell.radius, c * 150, s * 150, 0.55)
     }
-    const back = Math.atan2(shot.y - bell.y, shot.x - bell.x)
+    sparks(shot, Math.atan2(shot.y - bell.y, shot.x - bell.x))
+    shot.range?.rang(bell)
+  }
+  function sparks({ x, y }: Shot, back: number) {
     for (let i = 0; i < 7; i++) {
       const angle = back + spread(0.9)
       const push = 90 + 170 * chance()
-      pool.emit("spark", shot.x, shot.y, Math.cos(angle) * push, Math.sin(angle) * push, 0.2 + 0.2 * chance())
+      pool.emit("spark", x, y, Math.cos(angle) * push, Math.sin(angle) * push, 0.2 + 0.2 * chance())
     }
-    shot.range?.rang(bell)
   }
 
   /** Off its way to both sides, forward with the shot, and back to where it was. */
@@ -163,6 +167,11 @@ export function createShots(pool: Pool, chance: Chance): Shots {
           shot.dusted += DUST_EVERY_PX
           const aside = spread(9)
           shake(shot.x - (shot.vy / speed) * aside, shot.y + (shot.vx / speed) * aside, shot, speed, 210)
+        }
+        if (shot.range?.hit?.(shot.x, shot.y, shot.vx, shot.vy)) {
+          sparks(shot, Math.atan2(-shot.vy, -shot.vx))
+          end(shot)
+          continue
         }
         for (const bell of shot.range?.bells() ?? []) {
           if (shot.under.has(bell.id) || Math.hypot(bell.x - shot.x, bell.y - shot.y) >= bell.radius) continue
