@@ -392,7 +392,7 @@ describe("where the ship is", () => {
     await toSky()
     const { bells } = flight.options!.sky as unknown as { bells(): { id: string; x: number; y: number; radius: number }[] }
     const [stars, planet] = [bells().slice(0, 4), bells().find((b) => b.id === "planet")!]
-    expect(bells().map((b) => b.id)).toEqual(["stories", "writing", "projects", "now", "memory-orb", "planet"])
+    expect(bells().map((b) => b.id)).toEqual(["stories", "writing", "projects", "now", "memory-orb", "planet", "ringed", "marble", "ember", "giant", "moon"])
     expect(stars.map((b) => Math.round(b.x))).toEqual(targets().slice(0, 4).map((t) => Math.round(t.box.left)))
     expect(stars.every((b) => b.radius < 34)).toBe(true)
     expect([Math.round(planet.x), Math.round(planet.y), Math.round(planet.radius)]).toEqual([870, 640, 56])

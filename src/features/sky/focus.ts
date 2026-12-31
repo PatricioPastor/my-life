@@ -1,4 +1,4 @@
-// Pure timing for the focused star: how far the nebula dims, and the entropic reveal's scalars.
+// Pure timing for the focused star: how far the gas dims, and the entropic reveal's scalars.
 // The shader adds the orbiting particles from the same clock (`uFocusTime`); everything is deterministic.
 
 export const FOCUS_IN_S = 0.4

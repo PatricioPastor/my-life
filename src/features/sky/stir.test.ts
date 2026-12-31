@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { FILM } from "./film-push"
+import { PUSH } from "./push"
 import { createStir, type Stir } from "./stir"
 
 const FRAME = 1 / 60
@@ -11,7 +11,7 @@ function move(stir: Stir, from: number, seconds: number, path: (t: number) => re
     stir.step(FRAME, t, ...path(t), true)
     most.energy = Math.max(most.energy, stir.energy)
     most.drag = Math.max(most.drag, Math.hypot(stir.drag.x, stir.drag.y))
-    for (let i = 0; i < FILM.rings; i++) if (stir.rings[i * 4 + 3] > 0) born.add(stir.rings[i * 4 + 2])
+    for (let i = 0; i < PUSH.rings; i++) if (stir.rings[i * 4 + 3] > 0) born.add(stir.rings[i * 4 + 2])
   }
   return { ...most, rings: [...born].sort((a, b) => a - b) }
 }
@@ -24,10 +24,10 @@ describe("createStir", () => {
     stir.step(FRAME, FRAME, 100, 100, true)
     stir.step(FRAME, 2 * FRAME, 100, 100, true)
     expect([stir.energy, stir.drag.x, stir.drag.y]).toEqual([0, 0, 0])
-    expect(Array.from(stir.rings)).toEqual(new Array(FILM.rings * 4).fill(0))
+    expect(Array.from(stir.rings)).toEqual(new Array(PUSH.rings * 4).fill(0))
   })
 
-  it("answers at once to a move, and drags the film its way", () => {
+  it("answers at once to a move, and drags the gas its way", () => {
     const stir = createStir()
     move(stir, 0, 0.3, (t) => [100 + 800 * t, 300])
     expect(stir.energy).toBeGreaterThan(0.6)
@@ -38,7 +38,7 @@ describe("createStir", () => {
 
   it("a slow hand is felt too, and less than a fast one", () => {
     const [slow, fast] = [120, 900].map((speed) => move(createStir(), 0, 1, (t) => [100 + speed * t, 300]))
-    expect(slow.drag).toBeGreaterThan(FILM.drag * 0.25)
+    expect(slow.drag).toBeGreaterThan(PUSH.drag * 0.25)
     expect(slow.drag).toBeLessThan(fast.drag * 0.6)
   })
 
@@ -77,7 +77,7 @@ describe("createStir", () => {
   it("leaves a ring now and then while it goes, never one before the last but one is over", () => {
     const { rings } = move(createStir(), 0, 6, (t) => [600 * t, 200])
     expect(rings.length).toBeGreaterThan(4)
-    for (let i = FILM.rings; i < rings.length; i++) expect(rings[i] - rings[i - FILM.rings]).toBeGreaterThanOrEqual(FILM.ringLasts - 1e-3)
+    for (let i = PUSH.rings; i < rings.length; i++) expect(rings[i] - rings[i - PUSH.rings]).toBeGreaterThanOrEqual(PUSH.ringLasts - 1e-3)
   })
 
   it("leaves one last ring where it stops, and none when it hardly moved", () => {
@@ -96,6 +96,6 @@ describe("createStir", () => {
       stir.step(0.1, t, ...circle(t), true)
       most = Math.max(most, Math.hypot(stir.drag.x, stir.drag.y))
     }
-    expect(most).toBeLessThan(FILM.drag * 1.3)
+    expect(most).toBeLessThan(PUSH.drag * 1.3)
   })
 })

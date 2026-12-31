@@ -1,4 +1,4 @@
-import { PALETTE, PRISM } from "@/shared/lib/palette"
+import { NEBULA, PALETTE } from "@/shared/lib/palette"
 import type { AuraId } from "../looks/auras"
 import { PAINTS, type PaintId } from "../looks/paints"
 import { cellFrame, type CellFrame } from "../solid/cell-canvas"
@@ -51,14 +51,12 @@ const ORBIT_STEPS = [0.26, 0.36, 0.52, 0.7, 1, 1]
 const OVER_HULL = 0.7
 const HUES = 12
 const PRISM_STEPS = [0.42, 0.7, 1]
-/** The sky's blue, green and pink, a little deeper: thin and dimmed, its own would turn gray. */
-const [BLUE, GREEN, PINK] = [PRISM.sky, PRISM.leaf, PRISM.rose].map((color, i) => mix(color, ["#1F9BFF", "#12D98A", "#FF4FA3"][i], 0.38))
+/** The sky's cyan, blue, violet and pink, there and back, so that cyan never lies next to pink. Deep: thin and dimmed, pale ones turn gray. */
+const PRISM_RING = [mix(NEBULA.cyan, "#1FC4E8", 0.4), "#5C93FF", "#9A6BF0", "#F05ABB", "#9A6BF0", "#5C93FF"]
 
-/** Blue, green, pink and back. */
 function prismAt(turn: number): string {
-  const ring = [BLUE, GREEN, PINK]
-  const at = turn * ring.length
-  return mix(ring[Math.floor(at) % ring.length], ring[(Math.floor(at) + 1) % ring.length], at % 1)
+  const at = turn * PRISM_RING.length
+  return mix(PRISM_RING[Math.floor(at) % PRISM_RING.length], PRISM_RING[(Math.floor(at) + 1) % PRISM_RING.length], at % 1)
 }
 
 export function auraTones(id: WornAura, paint: PaintId): readonly string[] {

@@ -79,7 +79,7 @@ const isSpeck = (x: number, y: number, z: number) => Math.sin(8.3 * x + 1.1) * M
 const LINES = ["-", "\\", "|", "/"].map(rockGlyph)
 const CRYSTAL = ["*", "+", "x", "v", "^"].map(rockGlyph)
 const HEART = rockGlyph("#")
-/** The bare face of a half, from its border to its heart: white, light blue, green, pink, and crystals. */
+/** The bare face of a half, from its border to its heart: white, blush, violet, cyan, and crystals. */
 const AGATE = [0.84, 0.68, 0.52, 0.34] as const
 
 export function createRockPainter(canvas: HTMLCanvasElement, sheets: Sheets, { mesh, veins, cut, home }: RockShape, size: number, dpr: number): RockPainter | null {
@@ -213,20 +213,20 @@ export function createRockPainter(canvas: HTMLCanvasElement, sheets: Sheets, { m
     return ((turn % 4) + 4) % 4
   }
 
-  /** Inside it is a geode: bands of the prism's light round a heart of crystals. */
+  /** Inside it is a geode: bands of the sky's light round a heart of crystals. */
   function face(i: number) {
     wasVein[i] = 0
     toCrack[i] = 0
     const level = solid.tones[i] > toneId(1, 3) ? 3 : solid.tones[i] > toneId(1, 1) ? 2 : 1
-    const [white, blue, green, pink] = AGATE
+    const [white, pink, violet, heart] = AGATE
     const at = toHeart[i]
     const seed = (i * 7919) % 11
-    if (at < pink) {
+    if (at < heart) {
       look.tones[i] = whiteTone(seed > 5 ? 3 : 2)
       look.glyphs[i] = seed > 7 ? HEART : CRYSTAL[seed % 2]
       return
     }
-    look.tones[i] = at > white ? whiteTone(level) : hueTone(at > blue ? 0 : at > green ? 2 : 4, level)
+    look.tones[i] = at > white ? whiteTone(level) : hueTone(at > pink ? 0 : at > violet ? 2 : 4, level)
     // Its bands run round the heart.
     const side = (a: number, b: number) => (toHeart[a] < NOWHERE && toHeart[b] < NOWHERE ? toHeart[b] - toHeart[a] : 0)
     const [dx, dy] = [side(i, i + 1) || side(i - 1, i), side(i, i + cols) || side(i - cols, i)]

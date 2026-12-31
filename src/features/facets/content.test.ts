@@ -38,8 +38,8 @@ describe("facets content", () => {
     }
   })
 
-  it("gives each facet its own color of the prism", () => {
-    expect(FACETS.map((f) => f.color)).toEqual(["sky", "leaf", "rose", "pearl"])
+  it("gives each facet its own star color", () => {
+    expect(FACETS.map((f) => f.color)).toEqual(["ice", "cyan", "blush", "pearl"])
   })
 
   it("hangs the sky anchors with the facet tint indices", () => {

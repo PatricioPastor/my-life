@@ -204,7 +204,7 @@
 .dark {
   color-scheme: dark;
   /* The site's near-black, the same hex as PALETTE.void in shared/lib/palette.ts. */
-  --background: #07070b;
+  --background: #0b0613;
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
   --card-foreground: oklch(0.985 0 0);
@@ -1173,7 +1173,7 @@
     z-index: 50;
     overflow: hidden;
     color: var(--ink);
-    background: #07070b;
+    background: #0b0613;
     /* Light text on dark: grayscale smoothing keeps the stems from blooming (macOS only), and legibility keeps kerning on. */
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -1283,7 +1283,7 @@
   .ob-story {
     position: absolute;
     inset: 0;
-    background: #07070b;
+    background: #0b0613;
     animation: fade 700ms ease backwards;
   }
   .ob-vignette {
@@ -1467,7 +1467,7 @@
     right: calc(var(--page-pad) * -1);
     bottom: calc(var(--bottom-pad) * -1);
     left: calc(var(--page-pad) * -1);
-    background: linear-gradient(to top, rgba(6, 5, 4, 0.94) 55%, transparent);
+    background: linear-gradient(to top, rgba(11, 6, 19, 0.94) 55%, transparent);
     pointer-events: none;
   }
   /* In the story the bottom zone lets taps through: a tap anywhere outside its controls is a tap on the reader. */
@@ -1738,7 +1738,7 @@
   opacity: 0;
   transition: opacity 160ms ease;
   --mc-ink: var(--ink, #fbfef9);
-  --mc-edge: rgba(7, 7, 11, 0.9);
+  --mc-edge: rgba(11, 6, 19, 0.9);
 }
 .mc[data-visible="on"] {
   opacity: 1;
@@ -1829,7 +1829,7 @@
   line-height: 1.2;
   white-space: nowrap;
   color: var(--mc-ink);
-  background: rgba(7, 7, 11, 0.88);
+  background: rgba(11, 6, 19, 0.88);
   border: 1px solid var(--ink-faint, rgba(251, 254, 249, 0.24));
   opacity: 0;
   transition: opacity 140ms ease;
@@ -1877,7 +1877,7 @@
   font-size: 12px;
   letter-spacing: 0.08em;
   color: var(--ink, #fbfef9);
-  background: rgba(7, 7, 11, 0.88);
+  background: rgba(11, 6, 19, 0.88);
   border: 1px solid var(--ink-faint, rgba(251, 254, 249, 0.24));
 }
 .cp-box p {
@@ -2040,10 +2040,10 @@
     --ink-muted: rgba(251, 254, 249, 0.68);
     --ink-faint: rgba(251, 254, 249, 0.24);
     --signal: #ffc600;
-    background: #07070b;
+    background: #0b0613;
   }
   .entry-scrim {
-    background: radial-gradient(70% 75% at 50% 100%, rgba(7, 7, 11, 0.9), rgba(7, 7, 11, 0.55) 45%, transparent);
+    background: radial-gradient(70% 75% at 50% 100%, rgba(11, 6, 19, 0.9), rgba(11, 6, 19, 0.55) 45%, transparent);
   }
   .entry-ui {
     transition: opacity 500ms ease;
@@ -2073,10 +2073,10 @@
     animation: entry-in 420ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
   .entry .entry-primary {
-    background: rgba(7, 7, 11, 0.72);
+    background: rgba(11, 6, 19, 0.72);
   }
   .entry .entry-secondary {
-    background: rgba(7, 7, 11, 0.6);
+    background: rgba(11, 6, 19, 0.6);
   }
   @media (hover: hover) and (pointer: fine) {
     .entry .entry-primary:hover {
@@ -2090,15 +2090,15 @@
   /* No canvas at all: a still portal in CSS, the ring colors around a white point, opening once. */
   .entry-fallback {
     background:
-      radial-gradient(circle at 50% 50%, rgba(238, 242, 251, 0.7) 0, rgba(169, 219, 255, 0.22) 5%, transparent 22%),
+      radial-gradient(circle at 50% 50%, rgba(244, 238, 252, 0.7) 0, rgba(191, 208, 245, 0.22) 5%, transparent 22%),
       repeating-radial-gradient(
         circle at 50% 50%,
         transparent 0 26px,
-        rgba(169, 219, 255, 0.34) 27px 29px,
+        rgba(191, 208, 245, 0.34) 27px 29px,
         transparent 30px 52px,
-        rgba(143, 221, 190, 0.3) 53px 55px,
+        rgba(238, 108, 198, 0.34) 53px 55px,
         transparent 56px 78px,
-        rgba(240, 155, 194, 0.3) 79px 81px,
+        rgba(143, 98, 214, 0.4) 79px 81px,
         transparent 82px 104px
       );
     -webkit-mask-image: radial-gradient(circle at 50% 50%, black 15%, transparent 75%);
@@ -2138,23 +2138,23 @@
     /* Its labels and its buttons are seen together: one tracking for all of them. */
     --track-label: 0.08em;
     background:
-      radial-gradient(70% 60% at 22% 0%, rgba(169, 219, 255, 0.1), transparent 70%),
-      radial-gradient(70% 60% at 82% 0%, rgba(255, 186, 217, 0.08), transparent 70%),
-      rgba(7, 7, 11, 0.95);
-    box-shadow: 0 0 0 1px rgba(7, 7, 11, 0.9), 0 24px 80px rgba(0, 0, 0, 0.6);
+      radial-gradient(70% 60% at 22% 0%, rgba(191, 208, 245, 0.1), transparent 70%),
+      radial-gradient(70% 60% at 82% 0%, rgba(230, 59, 170, 0.1), transparent 70%),
+      rgba(11, 6, 19, 0.95);
+    box-shadow: 0 0 0 1px rgba(11, 6, 19, 0.9), 0 24px 80px rgba(0, 0, 0, 0.6);
     animation: entry-in 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
   /* The submit is the one signal frame, like the portal's primary CTA. */
   .signin-submit {
-    background: rgba(7, 7, 11, 0.72);
+    background: rgba(11, 6, 19, 0.72);
   }
   .signin-scrim {
-    background: rgba(7, 7, 11, 0.8);
+    background: rgba(11, 6, 19, 0.8);
     animation: fade 240ms ease both;
   }
   /* Over the portal it is lighter: the portal keeps turning behind the panel, which carries its own ground. */
   .signin-scrim[data-source="portal"] {
-    background: rgba(7, 7, 11, 0.42);
+    background: rgba(11, 6, 19, 0.42);
   }
   /* The portal's own words and buttons step back meanwhile, so only the portal shows around the panel. */
   [data-panel="open"] .entry-ui {
@@ -2167,12 +2167,12 @@
   }
   .signin input:-webkit-autofill {
     -webkit-text-fill-color: var(--ink);
-    box-shadow: 0 0 0 40px #07070b inset;
+    box-shadow: 0 0 0 40px #0b0613 inset;
     caret-color: var(--signal);
   }
   /* The waiting notice over the sky: the same frame, smaller. */
   .access-notice {
-    background: rgba(7, 7, 11, 0.86);
+    background: rgba(11, 6, 19, 0.86);
   }
   @media (prefers-reduced-motion: reduce) {
     .signin-panel {
@@ -2285,7 +2285,7 @@
     letter-spacing: 0.08em;
     white-space: nowrap;
     color: var(--ink);
-    text-shadow: 0 0 2px #07070b, 0 0 5px rgba(7, 7, 11, 0.95), 0 1px 14px rgba(7, 7, 11, 0.95);
+    text-shadow: 0 0 2px #0b0613, 0 0 5px rgba(11, 6, 19, 0.95), 0 1px 14px rgba(11, 6, 19, 0.95);
     animation: fade 640ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
   .ship-hint:is([data-side="above"], [data-side="below"]) {
@@ -2319,7 +2319,7 @@
     text-align: center;
     text-wrap: balance;
     color: var(--ink);
-    text-shadow: 0 0 2px #07070b, 0 0 5px rgba(7, 7, 11, 0.95), 0 1px 14px rgba(7, 7, 11, 0.95);
+    text-shadow: 0 0 2px #0b0613, 0 0 5px rgba(11, 6, 19, 0.95), 0 1px 14px rgba(11, 6, 19, 0.95);
     animation: fade 360ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
   /*
@@ -2341,7 +2341,7 @@
     inset: 0;
     visibility: hidden;
     opacity: 0;
-    background: radial-gradient(ellipse at 50% 42%, rgba(7, 7, 11, 0.97) 30%, rgba(7, 7, 11, 0.9));
+    background: radial-gradient(ellipse at 50% 42%, rgba(11, 6, 19, 0.97) 30%, rgba(11, 6, 19, 0.9));
     transition:
       opacity 360ms cubic-bezier(0.23, 1, 0.32, 1),
       visibility 0s 360ms;
@@ -2728,15 +2728,15 @@
   .ship-portal-ring {
     position: absolute;
     inset: 0;
-    color: #eef2fb;
+    color: #f4eefc;
     animation: spin calc(9s + var(--ring) * 5s) linear infinite;
   }
   .ship-portal-ring:nth-child(2) {
-    color: #a9dbff;
+    color: #bfd0f5;
     animation-direction: reverse;
   }
   .ship-portal-ring:nth-child(3) {
-    color: #ffbad9;
+    color: #e63baa;
   }
   .ship-portal-ring > i {
     position: absolute;
@@ -2779,7 +2779,7 @@
     color: var(--ink, #fbfef9);
     left: calc(var(--orb-d, 56px) * 0.32);
     top: calc(var(--orb-d, 56px) * -0.5);
-    filter: drop-shadow(0 0 3px #07070b) drop-shadow(0 0 6px rgba(7, 7, 11, 0.9));
+    filter: drop-shadow(0 0 3px #0b0613) drop-shadow(0 0 6px rgba(11, 6, 19, 0.9));
   }
 }
 @keyframes ship-float {

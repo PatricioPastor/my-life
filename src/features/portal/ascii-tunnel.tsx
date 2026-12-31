@@ -8,7 +8,7 @@ interface AsciiTunnelProps {
   state: TunnelState
   /** Fixes the ring color sequence; left out, each mount (each visit) draws its own. */
   seed?: number
-  /** Tints the tunnel; left out, it is the prismatic portal. Keep it referentially stable (a constant). */
+  /** Tints the tunnel; left out, it is the portal in the colors of the sky. Keep it referentially stable (a constant). */
   palette?: TunnelPalette
   /** Grows the portal before it lives; read once, when the canvas starts. Left out, the tunnel is there at once. */
   build?: TunnelBuild

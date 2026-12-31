@@ -20,9 +20,9 @@ describe("HalftoneSky", () => {
   it("stands on the void of the sky it replaces", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
     render(<HalftoneSky />)
-    // jsdom drops the gradients it cannot parse and keeps the void the fallback ends on.
+    // The void the image lies on.
     const bg = screen.getByTestId("sky-fallback").getAttribute("style") ?? ""
-    expect(bg).toContain("rgb(7, 7, 11)")
+    expect(bg).toContain("rgb(11, 6, 19)")
   })
 
   it("is ready at once with its fallback, so nothing waits for a sky that will not come", () => {

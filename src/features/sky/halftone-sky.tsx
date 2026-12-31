@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
-import { createSkyRenderer, type SkyOrb, type SkyRenderer } from "./create-sky-renderer"
-import { resolveSkyParams, skyFallbackGradient } from "./sky-params"
+import { createSkyRenderer, type NameReach, type SkyOrb, type SkyRenderer } from "./create-sky-renderer"
+import { resolveSkyParams } from "./sky-params"
+import { stillSky } from "./still-sky"
 import type { SparkleAnchor } from "./sparkles"
 import type { Offset } from "./world"
 
@@ -28,6 +29,8 @@ export interface HalftoneSkyProps {
   pixel?: number
   /** Facet star positions the bright sparkles hang on. */
   anchors?: readonly SparkleAnchor[]
+  /** How far its name goes to each side of each of those stars (CSS px), read on every frame: the gas makes room for it. */
+  names?: () => readonly NameReach[]
   /** Pause painting (the loop idles) while another screen covers the sky. */
   hidden?: boolean
   /** Whether a click on open sky hangs a sparkle. */
@@ -41,9 +44,9 @@ export interface HalftoneSkyProps {
   onLayerShift?: (x: number, y: number, pan: Offset) => void
   /** The sky stepped down (or back up) to keep its pace on a slow device; 0 is its full look. */
   onQuality?: (level: number) => void
-  /** Called once if WebGL2 or the shader is unavailable and the sky falls back to its gradient. */
+  /** Called once if WebGL2 or the shader is unavailable and the sky falls back to a still image. */
   onUnavailable?: () => void
-  /** Called once when there is a sky to show: its first frame is drawn, or it fell back to the gradient. */
+  /** Called once when there is a sky to show: its first frame is drawn, or it fell back to the image. */
   onReady?: () => void
   className?: string
   /** Overlays (labels, stars) rendered inside the stage so their pointer events reach the sky. */
@@ -56,6 +59,7 @@ export function HalftoneSky({
   ref,
   pixel,
   anchors = NO_ANCHORS,
+  names,
   hidden = false,
   allowSparkles = true,
   pan,
@@ -73,11 +77,12 @@ export function HalftoneSky({
   const failedRef = useRef(false)
 
   const params = useMemo(() => resolveSkyParams({ pixel }), [pixel])
+  const still = useMemo(() => (failed ? stillSky() : undefined), [failed])
 
   // The render loop reads the latest props through this ref, so a prop change never restarts WebGL.
-  const live = useRef({ params, anchors, hidden, allowSparkles, pan, onLayerShift, onQuality, onUnavailable, onReady })
+  const live = useRef({ params, anchors, names, hidden, allowSparkles, pan, onLayerShift, onQuality, onUnavailable, onReady })
   useEffect(() => {
-    live.current = { params, anchors, hidden, allowSparkles, pan, onLayerShift, onQuality, onUnavailable, onReady }
+    live.current = { params, anchors, names, hidden, allowSparkles, pan, onLayerShift, onQuality, onUnavailable, onReady }
   })
 
   useImperativeHandle(
@@ -111,6 +116,7 @@ export function HalftoneSky({
     const renderer = createSkyRenderer(canvas, stage, {
       getParams: () => live.current.params,
       getAnchors: () => live.current.anchors,
+      getNames: () => live.current.names?.() ?? [],
       isHidden: () => live.current.hidden,
       canDropSparkle: () => live.current.allowSparkles,
       getPan: live.current.pan && (() => live.current.pan?.() ?? { x: 0, y: 0 }),
@@ -143,7 +149,7 @@ export function HalftoneSky({
         <div
           data-testid="sky-fallback"
           className="absolute inset-0"
-          style={{ backgroundColor: params.voidColor, backgroundImage: skyFallbackGradient(params) }}
+          style={{ backgroundColor: params.voidColor, backgroundImage: still, backgroundSize: "cover", backgroundPosition: "center" }}
         />
       )}
       {children}

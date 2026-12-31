@@ -8,15 +8,18 @@ Read from the project on 2026-12-26. Artboards cannot load the site's web fonts,
 
 | Token | Value | Usage | Source |
 | --- | --- | --- | --- |
-| `--void` | `#07070B` | Page background | `src/shared/lib/palette.ts` |
+| `--void` | `#0B0613` | Page background | `src/shared/lib/palette.ts` |
 | `--ink` | `#FBFEF9` | Text | `src/shared/lib/palette.ts` |
 | `--ink-muted` | `ink at 68%` | Secondary text | `src/features/journey/theme.ts` |
 | `--ink-faint` | `ink at 24%` | Hairlines and quiet borders | `src/features/journey/theme.ts` |
 | `--signal` | `#FFC600` | UI accents only: primary border, focus, marks | `src/shared/lib/palette.ts` |
 | `--scrim` | `void at 86%` | Behind text over the sky | `src/features/journey/theme.ts` |
-| `--star-0` to `--star-3` | `#A9DBFF #A8EFCB #FFBAD9 #EEF2FB` | A star, its name and its place title | `src/shared/lib/palette.ts` (`PRISM`) |
-| `veil` | the four stars: white edge, then blue, green, pink | The bands of the sky and its planet | `src/features/sky/shaders.ts` (`VEIL`) |
-| `rings` | `#EEF2FB #A9DBFF #8FDDBE #F09BC2` | Portal, never text | `src/features/portal/portal-palette.ts` |
+| `--star-0` to `--star-3` | `#BFD0F5 #74DCE8 #F9B4F5 #F4EEFC` | A star, its name and its place title: ice, cyan, blush, pearl | `src/shared/lib/palette.ts` (`STAR_COLORS`) |
+| `gas` | plum `#2A1640 #4B2560 #74408A`, magenta `#B80F78 #E63BAA`, blush `#F9B4F5`; cold `#2F4C8C #BFD0F5 #74DCE8` | The galaxies and the stream, in four ramps of eight flat tones | `src/shared/lib/palette.ts` (`NEBULA`), `src/features/sky/galaxies.ts` (`RAMPS`) |
+| `sparks` | `#F2A35E #EF5A5A` | Single cells, a planet's debris and one planet | `src/features/sky/galaxies.ts` (`SPARKS`) |
+| `rings` | `#F4EEFC #BFD0F5 #EE6CC6 #8F62D6` | Portal, never text | `src/features/portal/portal-palette.ts` |
+
+The sky's grid is 6 px (`SKY.pixel`), and a planet is drawn in squares of half that. Galaxies: `src/features/sky/galaxies.ts`. Planets: `src/features/sky/planets.ts`.
 
 ## Typography
 
@@ -51,7 +54,8 @@ No elevation shadows. Text over the sky uses `0 1px 10px rgba(0,0,0,.9)` (`src/f
 ## Motion
 
 - Standard easing: `cubic-bezier(0.23, 1, 0.32, 1)`, 160 to 360 ms for controls and page turns (`src/app/globals.css`).
-- What bends the veil of the sky, and by how much: `FILM` in `src/features/sky/film-push.ts`.
+- What bends the gas of the sky, and by how much: `PUSH` in `src/features/sky/push.ts`. How fast it turns: `TURN` and `FLOW` in `src/features/sky/gas-glsl.ts`.
+- A comet every 23 s at most, for 1.5 s: `src/features/sky/comets.ts`.
 - Under `prefers-reduced-motion` content appears without travel.
 
 ## Scrolling

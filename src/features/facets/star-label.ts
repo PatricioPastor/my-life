@@ -52,6 +52,13 @@ export function labelBox(facet: Pick<Facet, "x" | "y" | "name">, side: LabelSide
   }
 }
 
+/** How far a name goes to each side of its star, for the sky to make room for it. */
+export function nameReach(facet: Pick<Facet, "x" | "name">, width: number, turned: boolean): { left: number; right: number } {
+  const far = LABEL_FROM_PX + estimateLabelWidth(facet.name)
+  const home = labelSide(facet.x * width, estimateLabelWidth(facet.name), width)
+  return (turned ? otherSide(home) : home) === "right" ? { left: 0, right: far } : { left: far, right: 0 }
+}
+
 /** How much of a name shows, 0 to 1. It goes with its star: gone by the time the edge of the screen would cut it. */
 export function labelShown(box: KeepOutRect, { width, height }: Size): number {
   const room = Math.min(box.left, box.top, width - box.right, height - box.bottom)

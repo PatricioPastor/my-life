@@ -1,8 +1,8 @@
-import { FILM } from "./film-push"
+import { PUSH } from "./push"
 
 /** How fast a hand stirs (CSS px a second): at this speed two thirds of all it can. A slow one is felt too. */
 const SPEED = 280
-/** The film follows the hand a moment behind it, per second: a jerky pointer still draws a smooth way. */
+/** The gas follows the hand a moment behind it, per second: a jerky pointer still draws a smooth way. */
 const FOLLOW = 15
 /** How fast the stirring comes, and goes once the hand is still: a twentieth is left after a second. */
 const RISE_S = 0.14
@@ -12,12 +12,12 @@ const STIFF = 70
 const DAMP = 11
 /** A ring needs a way behind it, and at most two are alive at once: the next one starts after half the life of the last. */
 const RING_EVERY_PX = 260
-const RING_EVERY_S = FILM.ringLasts / FILM.rings
+const RING_EVERY_S = PUSH.ringLasts / PUSH.rings
 /** Under this much stirring a hand that stops leaves no ring. */
 const RING_FROM = 0.3
 
 /**
- * The hand on the film. It only counts while it moves: still, everything here goes back to nothing within about a second,
+ * The hand in the gas. It only counts while it moves: still, everything here goes back to nothing within about a second,
  * however long it had been moving. Positions are the sky's own, in CSS px with y up.
  */
 export function createStir() {
@@ -25,7 +25,7 @@ export function createStir() {
   const drag = { x: 0, y: 0 }
   const pull = { x: 0, y: 0 }
   const hand = { x: 0, y: 0 }
-  const rings = new Float32Array(FILM.rings * 4)
+  const rings = new Float32Array(PUSH.rings * 4)
   let next = 0
   let last = -Infinity
   let gone = 0
@@ -34,7 +34,7 @@ export function createStir() {
   let moving = false
   const ring = (now: number, strength: number) => {
     rings.set([at.x, at.y, now, strength], next * 4)
-    next = (next + 1) % FILM.rings
+    next = (next + 1) % PUSH.rings
     last = now
     gone = 0
   }
@@ -66,7 +66,7 @@ export function createStir() {
       if (this.energy < 0.004 && speed < 0.004) this.energy = 0
 
       // In small steps, so the spring stays a spring on a slow device.
-      const [wantX, wantY] = went > 0 ? [(dx / went) * speed * FILM.drag, (dy / went) * speed * FILM.drag] : [0, 0]
+      const [wantX, wantY] = went > 0 ? [(dx / went) * speed * PUSH.drag, (dy / went) * speed * PUSH.drag] : [0, 0]
       for (let left = dt; left > 0; left -= 1 / 120) {
         const h = Math.min(left, 1 / 120)
         pull.x += ((wantX - drag.x) * STIFF - pull.x * DAMP) * h

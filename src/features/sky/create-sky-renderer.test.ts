@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createSkyRenderer, type SkyRenderer, type SkyRendererOptions } from "./create-sky-renderer"
 import { fakeCanvas, fakeGl, type FakeGl } from "./fake-gl"
-import { gasLevels } from "./gas-levels"
-import { resolveSkyParams, SKY } from "./sky-params"
+import { COMET_EVERY_S } from "./comets"
+import { GALAXIES, galaxyUnit } from "./galaxies"
+import { planetsOf } from "./planets"
+import { resolveSkyParams } from "./sky-params"
 
-const FILM_CALL = ": film(cellC, resCss)"
+const GAS_CALL = "= gasAt("
 
 let observed: (() => void)[] = []
 class FakeResizeObserver {
@@ -91,7 +93,8 @@ describe("a shot through the sky", () => {
     const { renderer } = start()
     vi.advanceTimersByTime(100)
     const stars = renderer!.part({ x: 0, y: 300 }, { x: 1200, y: 300 }, 0.5)
-    expect(stars.length).toBeGreaterThan(3)
+    // Few: the void between the galaxies is clean.
+    expect(stars.length).toBeGreaterThan(1)
     for (const { y } of stars) expect(Math.abs(y - 300)).toBeLessThan(18)
     for (let i = 0; i < 30; i++) renderer!.part({ x: 0, y: 10 * i }, { x: 1200, y: 10 * i }, 0.5)
     vi.advanceTimersByTime(50)
@@ -106,7 +109,7 @@ describe("a shot through the sky", () => {
     expect(parts()).toBe(0)
   })
 
-  it("a star that is reached sends a small ring through the film, and the hand stays where it was", () => {
+  it("a star that is reached sends a small ring through the gas, and the hand stays where it was", () => {
     const { renderer } = start()
     vi.advanceTimersByTime(100)
     const hand = fake.uniforms.uPointer
@@ -120,14 +123,14 @@ describe("a shot through the sky", () => {
 })
 
 describe("the two passes", () => {
-  it("draws the film once per cell off screen, then the screen, which never works it out", () => {
+  it("draws the gas once per cell off screen, then the screen, which never works it out", () => {
     start()
     vi.advanceTimersByTime(100)
     const [cells, screen] = fake.draws
     expect(cells).toMatchObject({ offscreen: true, width: 204, height: 104 })
-    expect(cells.fragment).toContain(FILM_CALL)
+    expect(cells.fragment).toContain(GAS_CALL)
     expect(screen).toMatchObject({ offscreen: false, width: 1200, height: 600 })
-    expect(screen.fragment).not.toContain("vnoise(")
+    expect(screen.fragment).not.toContain("spiral(")
     expect(offScreen().length).toBe(onScreen().length)
   })
 
@@ -150,7 +153,7 @@ describe("the two passes", () => {
     vi.advanceTimersByTime(100)
     expect(fake.compiled).toHaveLength(1)
     expect(offScreen()).toHaveLength(0)
-    expect(onScreen()[0].fragment).toContain(FILM_CALL)
+    expect(onScreen()[0].fragment).toContain(GAS_CALL)
     expect(fake.alive.framebuffer).toBe(0)
     expect(fake.alive.texture).toBe(0)
     expect(ready).toHaveBeenCalledTimes(1)
@@ -161,7 +164,7 @@ describe("the two passes", () => {
     fake.outcome.valid = (fragment) => !fragment.includes("uCells")
     const { ready, failed } = start()
     vi.advanceTimersByTime(200)
-    expect(onScreen()[0].fragment).toContain(FILM_CALL)
+    expect(onScreen()[0].fragment).toContain(GAS_CALL)
     expect(offScreen()).toHaveLength(0)
     expect(ready).toHaveBeenCalledTimes(1)
     expect(failed).not.toHaveBeenCalled()
@@ -418,7 +421,7 @@ describe("the pan", () => {
     expect(sparks()).toBe(before + 1)
   })
 
-  it("does not lean the sky under a finger, which would slide the stars away from it; the film still follows it", () => {
+  it("does not lean the sky under a finger, which would slide the stars away from it; the gas still follows it", () => {
     const { stage, canvas } = start({ getPan: () => ({ x: 0, y: 0 }) })
     placed(canvas)
     vi.advanceTimersByTime(500)
@@ -452,6 +455,7 @@ describe("the pan", () => {
       expect(all()).toEqual(rest)
       // Near the origin it counts from, whatever the way there.
       expect(Math.max(...fake.uniforms.uPan!.map(Math.abs))).toBeLessThanOrEqual(1536)
+      expect(fake.uniforms.uWorldAt!.every((v) => v >= 0 && v < 1)).toBe(true)
     }
     // Across the seam: half a world to the right, the star of the left is coming in from the right.
     pan = { x: -1900, y: 0 }
@@ -480,11 +484,11 @@ describe("the pan", () => {
   it("a sky that never moves tells the shader it is where it starts", () => {
     start({ getAnchors: () => ANCHORS })
     vi.advanceTimersByTime(50)
-    expect(fake.uniforms.uFar!.every((v) => v === 0)).toBe(true)
-    expect([...fake.uniforms.uFarCell!, ...fake.uniforms.uFarRiver!]).toEqual([0, 0, 0, 0])
+    expect([...fake.uniforms.uFarCell!]).toEqual([0, 0])
+    expect(fake.uniforms.uWorldAt!.map((v) => Number(v.toFixed(4)))).toEqual([Number((0.8 / 2.6).toFixed(4)), Number((0.8 / 2.6).toFixed(4))])
   })
 
-  it("aims the light at a place of the sky, and keeps it there as the sky moves: the star there stays lit, the film untouched", () => {
+  it("aims the light at a place of the sky, and keeps it there as the sky moves: the star there stays lit, the gas untouched", () => {
     let pan = { x: 0, y: 0 }
     const { renderer } = start({ getPan: () => pan, getAnchors: () => [{ x: 0.5, y: 0.5, tint: 0 }] })
     vi.advanceTimersByTime(50)
@@ -544,7 +548,7 @@ describe("the pan", () => {
   })
 })
 
-describe("the hand on the film", () => {
+describe("the hand on the gas", () => {
   const stirred = (over: Partial<SkyRendererOptions> = {}) => {
     const sky = start(over)
     sky.canvas.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 600)
@@ -597,21 +601,6 @@ describe("the hand on the film", () => {
     expect(Math.abs(onScreen("uPointer") - hand)).toBeLessThan(4)
   })
 
-  it("lights the film by the gas in view: on the way it comes to what a sky that opened there has", () => {
-    let pan = { x: 0, y: 0 }
-    start({ getPan: () => pan })
-    vi.advanceTimersByTime(100)
-    const rest = [...fake.uniforms.uGas!]
-    for (let i = 1; i <= 60; i++) {
-      pan = { x: 0, y: i * 20 }
-      vi.advanceTimersByTime(17)
-    }
-    const there = [...fake.uniforms.uGas!]
-    expect(Math.abs(there[0]! - rest[0]!)).toBeGreaterThan(0.05)
-    const want = gasLevels(0.6, 1200, 600, SKY, { x: 0, y: 1200 })
-    expect(Math.abs(there[0]! - want[0])).toBeLessThan(Math.abs(rest[0]! - want[0]) / 2)
-  })
-
   it("is still under reduced motion", () => {
     reduced = true
     const { renderer } = stirred()
@@ -619,10 +608,60 @@ describe("the hand on the film", () => {
     vi.advanceTimersByTime(50)
     expect(fake.uniforms.uStir).toEqual([0, 0, 0])
   })
+})
 
-  it("gives the shader from how much gas the film is lit, and at how much it is all lit", () => {
-    start()
+describe("what hangs in the sky", () => {
+  const four = (name: string) => Array.from({ length: fake.uniforms[name]!.length / 4 }, (_, i) => fake.uniforms[name]!.slice(i * 4, i * 4 + 4))
+  const SIZE = { width: 1200, height: 600 }
+
+  it("tells the shader of every galaxy and planet, and which of them are not in the view, to leave them out", () => {
+    let pan = { x: 0, y: 0 }
+    start({ getPan: () => pan })
     vi.advanceTimersByTime(100)
-    expect(fake.uniforms.uGas[1]).toBeGreaterThan(fake.uniforms.uGas[0])
+    expect(four("uGalaxy")).toHaveLength(GALAXIES.length)
+    expect(four("uGalaxy")[0]!.map(Math.round)).toEqual([GALAXIES[0]!.x * 1200, GALAXIES[0]!.y * 600, Math.round(GALAXIES[0]!.radius * galaxyUnit(SIZE)), 1])
+    const planets = planetsOf(SIZE)
+    const shown = () => planets.filter((_, i) => four("uPlanet")[i]![3]! > 0).map((p) => p.id)
+    expect(shown()).toEqual(["planet", "ringed", "marble"])
+    expect(four("uPlanet")[0]!.slice(0, 3).map(Math.round)).toEqual([1044, 120, 42])
+    // A screen to the left, others come in.
+    pan = { x: 1200, y: 0 }
+    vi.advanceTimersByTime(17)
+    expect(shown()).toContain("giant")
+    expect(shown()).not.toContain("planet")
+  })
+
+  it("makes room for a name on the side it is, and goes over to the other side without a jump", () => {
+    let names = [{ left: 0, right: 120 }]
+    start({ getAnchors: () => [{ x: 0.5, y: 0.5, tint: 0 }], getNames: () => names })
+    vi.advanceTimersByTime(100)
+    expect(fake.uniforms.uName!.slice(0, 2)).toEqual([0, 120])
+    names = [{ left: 120, right: 0 }]
+    vi.advanceTimersByTime(34)
+    expect(fake.uniforms.uName![0]).toBeGreaterThan(0)
+    expect(fake.uniforms.uName![0]).toBeLessThan(60)
+    vi.advanceTimersByTime(1500)
+    expect(fake.uniforms.uName![0]).toBeCloseTo(120, 0)
+  })
+
+  it("lets a comet fall now and then, in the sky and not on the screen, and none with less motion", () => {
+    const lit = () => {
+      let [most, at] = [0, Number.NaN]
+      for (let t = 0; t < COMET_EVERY_S * 1000; t += 100) {
+        vi.advanceTimersByTime(100)
+        if (fake.uniforms.uComet![3]! > most) [most, at] = [fake.uniforms.uComet![3]!, fake.uniforms.uComet![0]!]
+      }
+      return { most, at }
+    }
+    let pan = { x: 0, y: 0 }
+    start({ getPan: () => pan })
+    expect(lit().most).toBeGreaterThan(0.8)
+    pan = { x: 0, y: 0 }
+    running!.stop()
+    reduced = true
+    fake = fakeGl()
+    start()
+    vi.advanceTimersByTime(3000)
+    expect(fake.uniforms.uComet![3]).toBe(0)
   })
 })

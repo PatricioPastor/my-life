@@ -9,7 +9,7 @@ export interface CellTarget {
 }
 
 /**
- * The small texture the film is drawn into, one texel per cell. RG32UI is always drawable in WebGL2, with no extension;
+ * The small texture the gas is drawn into, one texel per cell. RG32UI is always drawable in WebGL2, with no extension;
  * still, null when this driver disagrees, so the caller keeps the single pass.
  */
 export function createCellTarget(ctx: WebGL2RenderingContext): CellTarget | null {

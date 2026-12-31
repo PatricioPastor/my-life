@@ -15,6 +15,7 @@ import {
   type FacetEntry,
   type StarLayer,
 } from "@/features/facets"
+import { nameReach } from "@/features/facets/star-label"
 import { SignInPanel, signOut, type SignInSource, type Visitor } from "@/features/auth"
 import type { ContentFacet, PublishedSummary } from "@/features/content/entry"
 import { hush } from "@/features/content/reader/now-playing"
@@ -27,7 +28,7 @@ import type { Project } from "@/features/projects"
 import type { KeepOut } from "@/features/rocks"
 import { Ship, type Bell, type ShipAction, type ShipHandle, type ShipSky, type ShipTarget, type ShipView } from "@/features/ship"
 import {
-  HalftoneSky, offsetOf, offsetOfPlace, onScreen, resolveSkyParams, worldSize, type HalftoneSkyHandle, type Offset,
+  HalftoneSky, offsetOf, offsetOfPlace, onScreen, planetsOf, resolveSkyParams, worldSize, type HalftoneSkyHandle, type Offset,
 } from "@/features/sky"
 import { track } from "@/shared/analytics"
 import { BAR_CONTROL, BAR_LEFT, BAR_TOP } from "@/shared/lib/top-bar"
@@ -77,7 +78,6 @@ const REPLAY: ShipAction = { id: "intro", label: "Ver intro" }
 const ORB_WAKE_PX = 62
 /** What a shot has to reach of a star for it to ring. */
 const STAR_BELL_PX = 22
-const PLANET_BELL = "planet"
 /** The air a rock leaves round the memory star, which wanders, and round its tag. */
 const ORB_AIR_PX = 28
 const TAG_AIR_PX = 10
@@ -179,19 +179,20 @@ export function Journey({
   const [slow, setSlow] = useState(false)
 
   const params = useMemo(() => resolveSkyParams(), [])
-  const planet = useMemo(
-    () => (params.planet ? { x: params.planetX, y: params.planetY, radius: params.planetRadius } : undefined),
-    [params],
-  )
   const keepOut = useCallback(
     (width: number, height: number, pan?: Offset) =>
-      skyKeepOut(width, height, planet, pan, (id) => starsRef.current?.turned(id) ?? false),
-    [planet],
+      skyKeepOut(width, height, planetsOf({ width, height }), pan, (id) => starsRef.current?.turned(id) ?? false),
+    [],
   )
   const { screen } = journey
   // The stars never change with what they hold: the sky and their names are drawn once.
   const facets = work ? WORK_FACETS : FACETS
   const anchors = useMemo(() => facetAnchors(facets), [facets])
+  // The gas makes room for each name, on whichever side of its star it is.
+  const names = useCallback(
+    () => facets.map((f) => nameReach(f, window.innerWidth, starsRef.current?.turned(f.id) ?? false)),
+    [facets],
+  )
   const facet = findFacet(journey.facetId, facets)
 
   // What this visitor was given while here. A star asks when it is opened, never while the portal or the sky runs.
@@ -333,11 +334,11 @@ export function Journey({
     (width: number, height: number) => {
       const { state } = parallaxRef.current
       const at = pan.offset()
-      const boxes = tagKeepOut(width, height, state, planet, at, (id) => starsRef.current?.turned(id) ?? false)
+      const boxes = tagKeepOut(width, height, state, planetsOf({ width, height }), at, (id) => starsRef.current?.turned(id) ?? false)
       if (hintShown.current) boxes.push(hintBox(width, height))
       return boxes
     },
-    [planet, pan],
+    [pan],
   )
   const orbView = useMemo(
     () => (canExplore
@@ -405,17 +406,15 @@ export function Journey({
       far: () => farRef.current,
       keepOut: () => {
         const { width, height } = pan.size()
-        const boxes = [...rockKeepOut(width, height, planet, (id) => starsRef.current?.turned(id) ?? false), ...orbBoxes()]
+        const boxes = [...rockKeepOut(width, height, planetsOf({ width, height }), (id) => starsRef.current?.turned(id) ?? false), ...orbBoxes()]
         // The hint, before it comes too, and the way home, which is written in the same place.
         if (hintShown.current || hintAhead() || lostRef.current) boxes.push({ ...hintBox(width, height), fixed: true })
         return boxes
       },
       bells: () => {
         const bells: Bell[] = targets().map(({ id, kind, box, core }) => ({ id, x: box.left, y: box.top, radius: kind === "star" ? STAR_BELL_PX : core }))
-        if (planet) {
-          const { width, height } = pan.size()
-          bells.push({ id: PLANET_BELL, ...planetDisc(planet, width, height, pan.offset(), parallaxRef.current.state) })
-        }
+        const { width, height } = pan.size()
+        for (const planet of planetsOf(pan.size())) bells.push({ id: planet.id, ...planetDisc(planet, width, height, pan.offset(), parallaxRef.current.state) })
         return bells
       },
       part: (from, to, seconds) => skyRef.current?.part(from, to, seconds) ?? [],
@@ -427,12 +426,12 @@ export function Journey({
         return { x: zoom.left - stage.left + at.x * scale, y: zoom.top - stage.top + at.y * scale }
       },
       drawn: ({ width, height }) => [
-        ...(planet ? [planetBox(planet, width, height, pan.offset())] : []),
+        ...planetsOf({ width, height }).map((planet) => planetBox(planet, width, height, pan.offset())),
         // Where the hint is about to be: the ship does not settle there to leave a moment later.
         ...(hintAhead() ? [hintBox(width, height)] : []),
       ],
     }
-  }, [pan, planet])
+  }, [pan])
   // A star the ship is near lights up as under a pointer, and holds still for it.
   const onShipNear = useCallback((id: string | null) => {
     shipNear.current = id !== null
@@ -613,6 +612,7 @@ export function Journey({
         <HalftoneSky
           ref={skyRef}
           anchors={anchors}
+          names={names}
           hidden={skyPausedFor(screen)}
           allowSparkles={screen === "sky"}
           pan={canExplore ? pan.offset : undefined}

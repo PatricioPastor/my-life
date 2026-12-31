@@ -20,7 +20,7 @@ export interface TunnelOptions {
   seed?: number
   /** A canvas layered above this one for the 2D painter, whose blurred copy it shows; WebGL2 makes its own bloom. */
   bloom?: HTMLCanvasElement | null
-  /** Defaults to the prismatic portal; a trip to another place can tint the same tunnel instead of forking it. */
+  /** Defaults to the portal in the colors of the sky; a trip to another place can tint the same tunnel instead of forking it. */
   palette?: TunnelPalette
   /** Grows the portal from nothing before it lives; left out (or under reduced motion) the tunnel is there at once. */
   build?: TunnelBuild

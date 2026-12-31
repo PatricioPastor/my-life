@@ -1,6 +1,11 @@
-import { DUST_ROUND, FAR_VECTORS, NOISE_ROUND, RIVERS_APART } from "./far"
+import { COMET_WAY } from "./comets"
+import { DUST_ROUND } from "./far"
+import { SPARKS, TONES } from "./galaxies"
+import { DEBRIS, PLANET_ART } from "./planet-glsl"
+import { f, GAS, LUMPS, PUSHES } from "./gas-glsl"
+import { PLANET_IDS } from "./planets"
+import { PUSH } from "./push"
 import type { SkyParams } from "./sky-params"
-import { FILM } from "./film-push"
 
 export type SkyUniformKind = "f" | "c"
 export type SkyUniformSlot = readonly [key: keyof SkyParams, kind: SkyUniformKind]
@@ -8,18 +13,11 @@ export type SkyUniformSlot = readonly [key: keyof SkyParams, kind: SkyUniformKin
 /** The tunable params fed to the shader: `f` is a float, `c` a hex color sent as vec3. */
 export const SKY_UNIFORM_SLOTS: readonly SkyUniformSlot[] = [
   ["pixel", "f"], ["dotMin", "f"], ["dotMax", "f"], ["levels", "f"],
-  ["scale", "f"], ["warp", "f"], ["drift", "f"], ["contours", "f"],
-  ["band", "f"], ["bandAngle", "f"], ["bandOffset", "f"], ["bandWidth", "f"],
   ["stars", "f"], ["twinkle", "f"], ["starDrift", "f"], ["spikeWidth", "f"],
   ["parallax", "f"], ["rippleSpeed", "f"],
   ["vignette", "f"], ["grain", "f"],
   ["voidColor", "c"], ["starColor", "c"],
 ]
-
-/** A number as GLSL wants it. */
-const f = (v: number) => v.toFixed(4)
-/** What the noise gets back of the contrast its blend takes (`vnoise`). */
-export const CONTRAST = 1.8
 
 export const uniformName = (key: string) => "u" + key[0].toUpperCase() + key.slice(1)
 
@@ -37,11 +35,11 @@ precision highp int;
 uniform vec2 uRes;
 uniform float uDpr;
 uniform float uTime;
-// The hand on the film (stir.ts): where it is, how far it drags it (CSS px, y up) and how much it stirs it now.
+// The hand in the gas (stir.ts): where it is, how far it drags it (CSS px, y up) and how much it stirs it now.
 uniform vec2 uPointer;
 uniform vec3 uStir;
 // The rings it leaves: where, when and how strong.
-uniform vec4 uRing[${FILM.rings}];
+uniform vec4 uRing[${PUSH.rings}];
 uniform vec2 uLook;
 // How far the sky was moved (CSS px, y up) and the first cell of its grid that shows. Positions are all the sky's own.
 uniform vec2 uPan;
@@ -54,7 +52,12 @@ uniform vec4 uRipple[4];
 uniform int uPartCount;
 uniform vec4 uPart[10];
 uniform vec2 uPartAt[10];
-uniform vec4 uPlanet;
+// Each planet: where it is, its radius, and whether any of it is in the view.
+uniform vec4 uPlanet[${PLANET_IDS.length}];
+// How far its name goes from each star that has one, to its left and to its right.
+uniform vec2 uName[16];
+// A comet: its head, how long its tail is, and how much of it there is.
+uniform vec4 uComet;
 uniform vec3 uStarTints[4];
 uniform int uAnchorCount;
 uniform int uFocusIndex;
@@ -67,8 +70,6 @@ uniform vec4 uOrb;
 uniform vec3 uOrbColor;
 uniform float uOrbFringe;
 uniform vec4 uOrbLens;
-// From how much gas the film is lit right now, and at how much it is all lit (gas-levels.ts).
-uniform vec2 uGas;
 ${slots.map(([key, kind]) => `uniform ${kind === "f" ? "float" : "vec3"} ${uniformName(key)};`).join("\n")}
 
 float hash12(vec2 p){
@@ -90,56 +91,35 @@ vec2 shift(float depth){
   return floor(uLook * uParallax * depth * 28.0);
 }
 
-// The sky has no end and a float does: positions are counted from an origin near the view, and these say where in the
-// noise, in its rivers and in the grid that origin is (far.ts). All zero where the sky starts.
-uniform vec4 uFar[${FAR_VECTORS}];
-uniform vec2 uFarRiver;
+// The sky has no end and a float does: positions are counted from an origin near the view, and this says where in the grid
+// that is (far.ts).
 uniform vec2 uFarCell;
-vec2 foldNoise(vec2 cells){ return cells - ${NOISE_ROUND.toFixed(1)} * floor(cells / ${NOISE_ROUND.toFixed(1)} + 0.5); }
 // The cell of a small star, whose own cells are "wide" of the grid's, wherever it is counted from.
 vec2 dustCell(vec2 id, float wide){
   id += uFarCell / wide;
   float round = ${DUST_ROUND.toFixed(1)} / wide;
   return id - round * floor(id / round + 0.5);
 }
-// To the middle of the nearest river, where there is one after another without end.
-float nearestRiver(float across){ return across - ${RIVERS_APART.toFixed(1)} * floor(across / ${RIVERS_APART.toFixed(1)} + 0.5); }
 
-`
+${LUMPS}`
 
-const CELL_STRUCT = `// What the first pass works out once per cell of the grid; the second reads the four around a pixel and blends them.
+const CELL_STRUCT = `// What the first pass works out once per cell of the grid, and the second draws: a square of one flat tone.
 struct Cell {
-  // Which contour of the film this is, counted across them and round at 32.
-  float phase;
-  // How lit the film is here (0 is void), and how much of a contour it climbs from one cell to the next.
-  float light;
-  float steep;
-  // Whether a band crosses it: most of the film is the dark between two.
-  bool band;
-  // Whether any small star touches it, and how much of it shows over the film.
+  vec3 col;
+  // How much of its cell the square takes on each side; 0 is void.
+  float side;
+  // Which planet may be seen in it, counted from 1.
+  int planet;
+  // Whether any small star touches it, and how much of it shows over the gas.
   bool dust;
   float starKeep;
   // One bit per sparkle that reaches this cell.
   uint sparks;
 };
-// Where the planet is, and how far from its middle the void round it ends: no contour is read across its edge.
-vec3 planetAt(){ return vec3(uPlanet.xy + shift(0.8), uPlanet.z); }
-const float PLANET_ROOM = 20.0;
 `
 
-/** Past this many CSS px from one contour to the next the film is flat: it has no edge there for light to break at. */
-const FLAT = 120
-// The shape of a band and where the dust is, for both passes.
-const SHARED = `// A few contours are strong and most are faint. It comes round with the count of them (32).
-float weight(float id){
-  float k = mod(id, 4.0);
-  return k < 0.5 ? 1.0 : k > 1.5 && k < 2.5 ? 0.55 : 0.34;
-}
-// As wide as there is light (CSS px), but never into the next one.
-float bandWidth(float strong, float apart, float narrow){ return min((9.0 + 18.0 * strong) * narrow, apart * 0.74); }
-// On a phone the bands are narrower, or they would fill twice the share of the screen.
-float narrowOf(vec2 resCss){ return clamp(min(resCss.x, resCss.y) / 640.0, 0.62, 1.0); }
-// The dust: three layers of small stars, each on a grid of its own that leans and drifts by its depth.
+// Where the dust is, for both passes.
+const SHARED = `// The dust: three layers of small stars, each on a grid of its own that leans and drifts by its depth.
 float dustWide(int l){ return l == 2 ? 2.0 : 1.0; }
 vec2 dustShift(int l){
   float depth = 0.3 + float(l) * 0.4;
@@ -156,142 +136,68 @@ bool dusty(vec2 id, int l){
 }
 `
 
-// The film and the planet: a few octaves of noise, and the same result for every pixel of a cell.
-const CELL_LOOK = `// The noise at one of its points, wherever that is: far away it comes round, and there it is another.
-float place(vec2 c){ return hash12(foldNoise(c)); }
-// Noise with no corners: each place is a blend of the nine around it (a quadratic B-spline). With the usual four, the slope
-// is nothing at every point of the grid, and the contours come out as boxes.
-// "far" is where in this noise the origin is: whole cells and a share of one.
-float vnoise(vec2 p, vec4 far){
-  p += far.zw;
-  vec2 c = floor(p + 0.5), f = p - c;
-  c += far.xy;
-  vec2 low = 0.5 * (0.5 - f) * (0.5 - f), mid = 0.75 - f * f, high = 0.5 * (0.5 + f) * (0.5 + f);
-  vec3 above = vec3(place(c + vec2(-1.0, 1.0)), place(c + vec2(0.0, 1.0)), place(c + vec2(1.0, 1.0)));
-  vec3 level = vec3(place(c + vec2(-1.0, 0.0)), place(c), place(c + vec2(1.0, 0.0)));
-  vec3 below = vec3(place(c + vec2(-1.0, -1.0)), place(c + vec2(0.0, -1.0)), place(c + vec2(1.0, -1.0)));
-  vec3 across = vec3(low.x, mid.x, high.x);
-  // A blend is paler than what it blends: this gives it back its contrast.
-  return 0.5 + (low.y * dot(below, across) + mid.y * dot(level, across) + high.y * dot(above, across) - 0.5) * ${f(CONTRAST)};
-}
-// Two octaves: a film is smooth, and more would make a coast of its contours.
-float swell(vec2 p){
-  return (vnoise(p, uFar[0]) + 0.5 * vnoise(mat2(0.8, -0.6, 0.6, 0.8) * p * 2.03 + 17.1, uFar[1])) / 1.5;
-}
-// Behind a shot the film and the dust stand aside and come back: which way and how much the film is moved here (nothing on
-// the way itself, so that it opens and does not tear), and how much of the dust is gone.
-vec3 parted(vec2 pos){
-  vec3 sum = vec3(0.0);
-  float gone = 0.0;
-  for (int i = 0; i < 10; i++) {
-    if (i >= uPartCount) break;
-    vec4 way = uPart[i];
-    vec2 d = way.zw - way.xy;
-    float along = clamp(dot(pos - way.xy, d) / max(dot(d, d), 1.0), 0.0, 1.0);
-    float age = uTime - uPartAt[i].x - along * uPartAt[i].y;
-    if (age < 0.0) continue;
-    float open = smoothstep(0.0, 0.14, age) * (1.0 - smoothstep(0.2, 1.05, age));
-    vec2 off = pos - way.xy - d * along;
-    vec2 q = off / ${f(FILM.partWide)};
-    float k = open * exp(-dot(q, q));
-    sum += vec3(q * k, k);
-    gone = max(gone, open * (1.0 - smoothstep(8.0, 18.0, length(off))));
-  }
-  return vec3(sum.xy / max(sum.z, 1.0), gone);
-}
-const int MAX_RIPPLES = 4;
-// A ring on the film: a wide swell that pushes what it passes outwards and lets it come back.
-void swells(vec2 pos, vec4 ring, float speed, float lasts, float wide, inout vec3 sum){
-  float age = uTime - ring.z;
-  if (ring.w <= 0.0 || age < 0.0 || age > lasts) return;
-  vec2 off = pos - ring.xy;
-  float dist = length(off);
-  float w = wide * (1.0 + 0.5 * age / lasts);
-  float q = (dist - age * speed) / w;
-  if (abs(q) > 3.0) return;
-  float left = 1.0 - age / lasts;
-  float k = exp(-q * q) * left * left * smoothstep(0.0, 0.2, age) * ring.w;
-  sum += vec3(off / max(dist, w), k) * vec3(k, k, 1.0);
-}
-// How far the film has been moved here (CSS px), and in z how much a ring lights it. Everything that touches the film only
-// moves it, and never by more in one place than a neighbour can follow: a contour bends, and cannot break, close or knot.
-vec3 pushed(vec2 pos, float shield){
-  vec2 off = pos - uPointer;
-  float hold = exp(-dot(off, off) / ${f(FILM.reach ** 2)}) * (1.0 - shield);
-  vec2 moved = uStir.xy * hold + off * hold * uStir.z * ${f(FILM.bulge)};
-  vec3 sum = vec3(0.0);
-  for (int i = 0; i < ${FILM.rings}; i++) swells(pos, uRing[i], ${f(FILM.ringSpeed)}, ${f(FILM.ringLasts)}, ${f(FILM.ringWide)}, sum);
-  for (int i = 0; i < MAX_RIPPLES; i++) swells(pos, uRipple[i], uRippleSpeed, 2.4, ${f(FILM.ringWide)}, sum);
-  sum /= max(sum.z, 1.0);
-  moved += sum.xy * ${f(FILM.ringPush)} * (1.0 - shield);
-  if (uPartCount > 0) moved += parted(pos).xy * ${f(FILM.partPush)};
-  return vec3(moved, sum.z);
-}
-
-// The film at a place: which contour it is, and how lit.
-vec2 film(vec2 pos, vec2 resCss){
-  float minSide = min(resCss.x, resCss.y);
-  // A peeking orb holds the hand back around itself: the pointer sits on the orb while it is captured.
-  vec2 toO = pos - uOrb.xy;
-  float shield = uOrbLens.w * (1.0 - smoothstep(uOrbLens.y * 1.35, max(uOrbLens.z, uOrbLens.y * 1.35 + 1.0), length(toO)));
-  vec3 push = pushed(pos, shield);
-
-  vec2 uv = (pos - push.xy - 0.5 * resCss) / minSide;
-  vec2 p = uv * uScale + uLook * uParallax * 0.05;
-  float t = uTime * uDrift;
-  vec2 fold = vec2(swell(p + vec2(0.0, t * 0.7)), swell(p + vec2(5.2, 1.3) - t * 0.5));
-  float n = swell(p + uWarp * fold + vec2(t * 0.4, -t * 0.25));
-
-  // The cloud follows a river across the sky, and there is another one every few screens, wherever the visitor goes.
-  vec2 dir = vec2(cos(uBandAngle), sin(uBandAngle));
-  float along = dot(uv, dir) + uFarRiver.x;
-  float across = dot(uv, vec2(-dir.y, dir.x)) + uFarRiver.y - uBandOffset - 0.22 * sin(along * 2.3 + t * 3.0) - (fold.x - 0.5) * 0.35;
-  across = nearestRiver(across);
-  float raw = n + exp(-across * across / (uBandWidth * uBandWidth)) * uBand * 0.5;
-
-  // Past the cloud there is void, with room for what lives in it.
-  float light = smoothstep(uGas.x, uGas.y, raw);
-  // The hand lets the thinnest film be seen under it; a ring only lights the film that is there.
-  vec2 toP = pos - uPointer;
-  float near = uStir.z * exp(-dot(toP, toP) / ${f(FILM.glowReach ** 2)}) * (1.0 - shield) * ${f(FILM.glow)};
-  light = (light + near * (1.0 - light)) * (1.0 + 0.5 * push.z);
-
-  // Focusing a star dims the film (not the stars) by up to 40%, and it thins around a peeking orb.
-  light *= (1.0 - 0.4 * uFocusAmount) * (1.0 - 0.8 * shield);
-  // It is as cool as the orb, so it parts around it, as it does around the planet and the stars: each keeps its own dark.
-  light *= 1.0 - uOrb.w * 0.92 * (1.0 - smoothstep(uOrb.z * 0.9, uOrb.z * 2.1 + 1.0, length(toO)));
-  if (uPlanet.w > 0.5) {
-    vec3 planet = planetAt();
-    light *= smoothstep(planet.z + PLANET_ROOM, planet.z + PLANET_ROOM + 44.0, length(pos - planet.xy));
+// The gas and what else is made of whole cells: the same for every pixel of one.
+const CELL_LOOK = `${PUSHES}${GAS}${DEBRIS}
+// How much of the gas is left here: it makes room for the stars and their names, the memory star and the planets.
+float roomAt(vec2 pos, float shield){
+  // Focusing a star dims the gas (not the stars), and it thins around a peeking orb.
+  float light = (1.0 - 0.4 * uFocusAmount) * (1.0 - 0.8 * shield);
+  light *= 1.0 - uOrb.w * 0.94 * (1.0 - smoothstep(uOrb.z * 0.9, uOrb.z * 1.9 + 1.0, length(pos - uOrb.xy)));
+  for (int i = 0; i < ${PLANET_IDS.length}; i++) {
+    vec4 planet = uPlanet[i];
+    if (planet.w > 0.5) light *= smoothstep(planet.z + 4.0, planet.z + 26.0, length(pos - planet.xy - shift(0.8)));
   }
   for (int i = 0; i < 16; i++) {
     if (i >= uSparkCount) break;
     vec4 s = uSpark[i];
     vec4 b = uSparkB[i];
-    float dist = length(pos - s.xy - shift(1.2));
-    // A smooth clearing, not a glow: the film thins around each star so it reads against it.
-    float halo = max(b.w * 3.2 + s.z * 0.16, 10.0) * (1.0 + b.z * 0.6);
+    vec2 off = pos - s.xy - shift(1.2);
+    if (i < uAnchorCount) {
+      // A name is as clear as its star: a lane of void along it.
+      vec2 past = vec2(off.x - clamp(off.x, -uName[i].x, uName[i].y), off.y);
+      light *= smoothstep(14.0, 46.0, length(past));
+    }
+    // A smooth clearing, not a glow: the gas thins around each star so it reads against it. A small one takes hardly any.
+    float halo = max(b.w * 3.2 + s.z * 0.16, 10.0) * (1.0 + b.z * 0.6) * (i < uAnchorCount ? 1.0 : 0.45);
+    float dist = length(off);
     if (dist > 4.0 * halo) continue;
-    float grow = smoothstep(0.0, 0.6, uTime - s.w);
-    light *= 1.0 - min(exp(-(dist * dist) / (halo * halo)) * 2.0 * grow, 1.0);
+    light *= 1.0 - min(exp(-(dist * dist) / (halo * halo)) * 2.0 * smoothstep(0.0, 0.6, uTime - s.w), 1.0);
   }
-  // As far apart on a phone as on a desk: fewer contours, not thinner ones.
-  float many = clamp(minSide / 900.0, 0.5, 1.4);
-  // They are counted between those two levels, so there are as many bands, and as bold, at a gentle moment as at a steep one.
-  // Past either level they thin out: the hand finds a few in the void, and the thickest gas does not pile them up.
-  float level = (raw - uGas.x) / (uGas.y - uGas.x);
-  level = level < 0.0 ? level / (1.0 - 0.45 * level) : level > 1.0 ? 1.0 + (level - 1.0) / (1.0 + 0.45 * (level - 1.0)) : level;
-  return vec2(level * (0.2 + 0.8 * many) * uContours + 16.0, clamp(light, 0.0, 1.0));
+  return light;
 }
-// The planet is a ball of the same film: its contours run round it, and its day side is the lit one.
-vec2 planetFilm(vec2 pos, vec3 planet){
-  vec2 n = (pos - planet.xy) / planet.z;
-  float z = sqrt(max(1.0 - dot(n, n), 0.0));
-  float day = dot(vec3(n, z), normalize(vec3(-0.5, 0.6, 0.62)));
-  float lat = dot(n, vec2(0.34, 0.94)) * (1.3 - 0.3 * z);
-  float round = dot(n, vec2(0.94, -0.34)) * (1.6 - 0.6 * z);
-  float storm = vnoise(vec2(round * 0.8 + uTime * 0.02, lat * 0.9) + 9.0, vec4(0.0));
-  return vec2(lat * 2.3 + storm * 1.7 + 8.0, 0.1 + 0.9 * smoothstep(-0.2, 0.75, day));
+// The few stars drawn in whole cells: a plus here and there, and small clusters. x is the side of the square, y its tint.
+vec2 starCell(vec2 cell){
+  cell += uFarCell;
+  vec2 block = floor(cell / 24.0);
+  float h = hash12(block + 401.0);
+  if (h > 0.9) {
+    vec2 at = 4.0 + floor(vec2(hash12(block + 17.0), hash12(block + 29.0)) * 16.0);
+    vec2 d = abs(cell - block * 24.0 - at);
+    // One in four is larger.
+    float arm = h > 0.975 ? 2.0 : 1.0;
+    if (min(d.x, d.y) < 0.5 && max(d.x, d.y) < arm + 0.5) return vec2(d.x + d.y < 0.5 ? 0.84 : 0.62 - 0.17 * (d.x + d.y - 1.0), floor(fract(h * 71.0) * 4.0));
+  }
+  block = floor(cell / 64.0);
+  h = hash12(block + 733.0);
+  if (h > 0.6) {
+    float wide = 5.0 + 12.0 * fract(h * 37.0);
+    vec2 at = 20.0 + floor(vec2(hash12(block + 41.0), hash12(block + 53.0)) * 24.0);
+    float far = length((cell - block * 64.0 - at) * vec2(1.0, 1.4)) / wide;
+    if (far < 1.0) {
+      float grain = hash12(cell + 91.0);
+      if (grain > 0.6 + 0.4 * sqrt(far)) return vec2(0.24 + 0.5 * fract(grain * 57.0) * (1.0 - 0.6 * far), floor(fract(grain * 131.0) * 4.0));
+    }
+  }
+  return vec2(0.0);
+}
+// A comet goes down to the left, and its tail breaks up behind it: how large its cell is, and how far along it is.
+vec2 cometCell(vec2 pos, float dith){
+  vec2 off = pos - uComet.xy;
+  float along = dot(off, vec2(${f(COMET_WAY[0])}, ${f(COMET_WAY[1])})) / uComet.z;
+  float across = abs(dot(off, vec2(${f(-COMET_WAY[1])}, ${f(COMET_WAY[0])}))) / max(uPixel, 1.0);
+  if (along < -0.03 || along > 1.0 || across > 0.7 + 1.5 * (1.0 - along)) return vec2(0.0);
+  float body = (1.0 - along * along) * uComet.w * (1.0 - 0.24 * across);
+  return body > dith * 0.9 ? vec2(0.25 + 0.7 * body, along) : vec2(0.0);
 }
 
 // Which sparkles can change a pixel of this cell. Two reaches count: the thin rays, as long as they are, and around the
@@ -317,118 +223,92 @@ uint sparksNear(vec2 cellC, float px){
   return near;
 }
 
-// A little past its edge, so that every pixel of the ball has four cells of it.
-bool onPlanet(vec2 at, float px){ return uPlanet.w > 0.5 && length(at - planetAt().xy) < uPlanet.z + px * 1.5; }
-vec2 filmOf(vec2 cell, vec2 resCss){
+Cell cellLook(vec2 cell){
   float px = max(uPixel, 1.0);
   vec2 cellC = (cell + 0.5) * px;
-  return onPlanet(cellC, px) ? planetFilm(cellC, planetAt()) : film(cellC, resCss);
-}
-// Whether a band can reach a pixel of this cell, from the slope to the cells beside it. What is in doubt counts as crossed.
-bool crossed(vec2 found, float steep, float px, float narrow){
-  float apart = px / max(steep, 0.02);
-  if (apart > ${f(FLAT * 1.25)}) return false;
-  float reach = steep * 1.05 + 1.2 / apart + 0.05;
-  float past = fract(found.x);
-  return past < reach || 1.0 - past < reach + bandWidth(found.y * weight(ceil(found.x)), apart, narrow) / apart;
-}
-Cell cellLook(vec2 cell, vec2 resCss){
-  float px = max(uPixel, 1.0);
-  vec2 cellC = (cell + 0.5) * px;
-  vec2 found = filmOf(cell, resCss);
-  Cell look;
-  look.phase = mod(found.x, 32.0);
-  look.light = found.y;
-  // The pairs of cells it is taken from are always the same ones: a grid starts on an even cell (cell-grid.ts).
-  look.steep = CELLS ? length(vec2(dFdx(found.x), dFdy(found.x)))
-    : length(vec2(filmOf(cell + vec2(1.0, 0.0), resCss).x, filmOf(cell + vec2(0.0, 1.0), resCss).x) - found.x);
-  look.band = onPlanet(cellC, px) || crossed(found, look.steep, px, narrowOf(resCss));
-  look.starKeep = 1.0 - found.y * 0.35;
-  look.sparks = sparksNear(cellC, px);
-  look.dust = !CELLS;
-  // The grids of the dust are not this one: a cell lies over up to four of each.
-  if (CELLS) for (int l = 0; l < 3; l++) {
-    vec2 low = cell * px + dustShift(l) + 0.02;
-    float wide = dustWide(l), side = wide * px;
-    vec2 a = dustCell(floor(low / side), wide), b = dustCell(floor((low + px - 0.04) / side), wide);
-    look.dust = look.dust || dusty(a, l) || dusty(b, l) || dusty(vec2(a.x, b.y), l) || dusty(vec2(b.x, a.y), l);
+  float dith = bayer4(cell);
+  Cell look = Cell(vec3(0.0), 0.0, 0, true, 1.0, 0u);
+
+  // A peeking orb holds the hand back around itself: the pointer sits on the orb while it is captured.
+  float shield = uOrbLens.w * (1.0 - smoothstep(uOrbLens.y * 1.35, max(uOrbLens.z, uOrbLens.y * 1.35 + 1.0), length(cellC - uOrb.xy)));
+  vec3 push = pushed(cellC, shield);
+  vec3 way = uPartCount > 0 ? parted(cellC) : vec3(0.0);
+  float room = roomAt(cellC, shield) * (1.0 - way.z);
+  // It leans without steps: the cells stay where they are, and a step would change them all at once.
+  Gas gas = gasAt(cellC - push.xy - way.xy * ${f(PUSH.partPush)} - uLook * uParallax * 14.0);
+  // What the hand and a ring do is seen in the size of the cells that are there: they never make any.
+  vec2 toP = cellC - uPointer;
+  float near = uStir.z * exp(-dot(toP, toP) / ${f(PUSH.glowReach ** 2)}) * (1.0 - shield) * ${f(PUSH.glow)};
+  float body = clamp(gas.body, 0.0, 1.0) * room;
+  if (body > 0.05 + 0.2 * dith) {
+    look.col = toneOf(gas, dith);
+    look.side = clamp((0.2 + 0.74 * smoothstep(0.0, 0.85, body)) * (1.0 + near + 0.35 * push.z), 0.0, 0.96);
+    // A spark among the magenta and the blue, one cell in hundreds.
+    if (gas.held < 0.05 && gas.ramp < 2.5 && hash12(cell + uFarCell + 7.0) > 0.984) look.col = uTones[${TONES.length - SPARKS.length} + int(hash12(cell + uFarCell + 13.0) > 0.7)];
   }
-  if (uPartCount > 0) look.starKeep *= 1.0 - parted(cellC).z;
+  look.starKeep = 1.0 - smoothstep(0.02, 0.2, gas.body * room);
+  if (uPartCount > 0) look.starKeep *= 1.0 - way.z;
+
+  if (look.side == 0.0 && gas.body < 0.03) {
+    vec2 warm = debris(cellC);
+    vec2 star = starCell(cell);
+    if (warm.x > 0.0) {
+      look.side = warm.x * (1.0 - way.z);
+      look.col = uTones[${TONES.length - SPARKS.length} + int(warm.y)];
+    } else if (star.x > 0.0 && room > 0.6) {
+      look.side = star.x * (1.0 - way.z);
+      look.col = starTint(star.y) * 0.86;
+    }
+  }
+  if (uComet.w > 0.0 && room > 0.9) {
+    vec2 comet = cometCell(cellC, dith);
+    if (comet.x > look.side) {
+      look.side = comet.x;
+      look.col = comet.y < 0.2 ? uStarColor : comet.y < 0.55 ? uStarTints[0] : uTones[19];
+    }
+  }
+
+  for (int i = 0; i < ${PLANET_IDS.length}; i++) {
+    vec4 planet = uPlanet[i];
+    if (planet.w > 0.5 && length(cellC - planet.xy - shift(0.8)) < planet.z * planet.w + px) {
+      look.planet = i + 1;
+      // Only the ring of one goes past its body, and the sky is seen beside it.
+      if (length(cellC - planet.xy - shift(0.8)) < planet.z) look.starKeep = 0.0;
+    }
+  }
+  look.sparks = sparksNear(cellC, px);
+  // The grids of the dust are not this one: a cell lies over up to four of each.
+  if (CELLS) {
+    look.dust = false;
+    for (int l = 0; l < 3; l++) {
+      vec2 low = cell * px + dustShift(l) + 0.02;
+      float wide = dustWide(l), side = wide * px;
+      vec2 a = dustCell(floor(low / side), wide), b = dustCell(floor((low + px - 0.04) / side), wide);
+      look.dust = look.dust || dusty(a, l) || dusty(b, l) || dusty(vec2(a.x, b.y), l) || dusty(vec2(b.x, a.y), l);
+    }
+  }
   return look;
 }
 `
 
-// One texel per cell, in an integer format, which WebGL2 can always draw to (float formats need an extension): the contour
-// to 1/2048 and the light, then whether a band crosses it and any dust touches it, how much of that shows and the sparkles that reach it.
+// One texel per cell, in an integer format, which WebGL2 can always draw to (float formats need an extension): the tone and
+// the side of its square, then whether any dust touches it, its planet, how much of the dust shows and the sparkles that reach it.
 const WRITE_CELL = `uvec2 writeCell(Cell look){
+  uvec3 c = uvec3(look.col * 255.0 + 0.5);
   return uvec2(
-    min(uint(look.phase * 2048.0), 65535u) | (uint(look.light * 255.0 + 0.5) << 16) | (uint(sqrt(min(look.steep, 1.0)) * 255.0 + 0.5) << 24),
-    (look.band ? 1u << 31 : 0u) | (look.dust ? 1u << 30 : 0u) | (uint(look.starKeep * 1023.0 + 0.5) << 16) | look.sparks);
+    c.r | (c.g << 8) | (c.b << 16) | (uint(look.side * 255.0 + 0.5) << 24),
+    (look.dust ? 1u << 31 : 0u) | (uint(look.planet) << 27) | (uint(look.starKeep * 1023.0 + 0.5) << 16) | look.sparks);
 }
 `
 const READ_CELL = `uniform highp usampler2D uCells;
-// The contour, the light and the slope of a cell.
-vec3 filmIn(uint t){
-  float steep = float(t >> 24) / 255.0;
-  return vec3(float(t & 65535u) / 2048.0, float((t >> 16) & 255u) / 255.0, steep * steep);
-}
-vec3 readFilm(vec2 cell){ return filmIn(texelFetch(uCells, ivec2(cell - uCellFrom), 0).r); }
 Cell readCell(vec2 cell){
   uvec2 t = texelFetch(uCells, ivec2(cell - uCellFrom), 0).rg;
-  vec3 a = filmIn(t.x);
-  return Cell(a.x, a.y, a.z, (t.y & (1u << 31)) != 0u, (t.y & (1u << 30)) != 0u, float((t.y >> 16) & 1023u) / 1023.0, t.y & 65535u);
+  return Cell(vec3(uvec3(t.x, t.x >> 8, t.x >> 16) & 255u) / 255.0, float(t.x >> 24) / 255.0, int((t.y >> 27) & 7u),
+    (t.y & (1u << 31)) != 0u, float((t.y >> 16) & 1023u) / 1023.0, t.y & 65535u);
 }
 `
 
-/** The film, at a pixel: its contours are followed between four cells, so they are finer than a cell and never break at one. */
-const VEIL = `
-// What the film leaves in the dark between two bands: a breath of light.
-vec3 airOf(float light){ return mix(uVoidColor, uStarTints[0], 0.035 * light * light); }
-float blend(vec4 v, vec2 at){ return mix(mix(v.x, v.y, at.x), mix(v.z, v.w, at.x), at.y); }
-
-// A band of the film. Its thick side ends in an edge of white, a line; past it the light splits into light blue, green and
-// pink, in dots half the size of a cell, as wide as there is light. phase, lit and steep are those of the
-// four cells around, its own first, and at is how far from the middle of that one it is, in cells.
-vec3 veil(vec4 phase, vec4 lit, vec4 steep, vec2 at, float px, float narrow){
-  float light = blend(lit, at);
-  if (light < 0.004) return uVoidColor;
-  vec3 air = airOf(light);
-  vec3 col = air;
-
-  // The dots are of the sky, four to a cell, and each is whole and of one color: all it is, is that of its middle.
-  const vec4 MIDDLE = vec4(0.5625, 0.1875, 0.1875, 0.0625);
-  float there = dot(phase, MIDDLE);
-  float shine = dot(lit, MIDDLE);
-  // How far one contour is from the next, in CSS px.
-  float apart = px / max(dot(steep, MIDDLE), 0.02);
-  float id = ceil(there);
-  float strong = shine * weight(id);
-  float s = (id - there) * apart / bandWidth(strong, apart, narrow);
-  if (s < 1.0) {
-    // Where the film is nearly flat the far colors go first: a trace of pink with no edge near it would be a scrap.
-    float r = (0.29 - 0.06 * s) * px * (0.62 + 0.38 * shine) * (1.0 - smoothstep(31.0, 56.0, apart * (0.7 + 0.45 * s)));
-    float dot1 = clamp((r - length(at - 0.25) * px) * uDpr + 0.5, 0.0, 1.0) * clamp(r * 1.5 - 0.5, 0.0, 1.0);
-    // The stars' tints, a little deeper: here they are edges, and lie side by side. Pink, the last and thinnest, less so.
-    vec3 tone = uStarTints[s < 0.36 ? 0 : s < 0.62 ? 1 : 2];
-    float deep = s < 0.62 ? 0.65 : 0.4;
-    col = mix(air, tone * (1.0 - deep + deep * tone), dot1 * (0.3 + 0.62 * strong) * min(shine * 8.0, 1.0));
-  }
-
-  apart = px / max(blend(steep, at), 0.02);
-  float seen = 1.0 - smoothstep(48.0, ${f(FLAT)}, apart);
-  float here = blend(phase, at);
-  float edge = floor(here + 0.5);
-  strong = light * weight(edge);
-  float into = (edge - here) * apart;
-  float line = 0.7 + 2.5 * strong * narrow;
-  float on = clamp((into + 0.3) * uDpr + 0.5, 0.0, 1.0) * clamp((line - into) * uDpr + 0.5, 0.0, 1.0);
-  return mix(col, mix(uStarTints[0], uStarTints[3], 0.35 + 0.65 * strong), on * seen * (0.22 + 0.78 * strong) * min(light * 6.0, 1.0));
-}
-`
-
-const screenMain = (source: "cells" | "film") => {
-  const read = (cell: string) => (source === "cells" ? `readFilm(${cell})` : `vec3(filmOf(${cell}, resCss), look.steep)`)
-  return `${VEIL}
+const screenMain = (source: "cells" | "gas") => `${PLANET_ART}
 // Erratic pixel motes around the focused star: they scatter, then converge and settle by about 1.2 s.
 float focusParticles(vec2 css, vec2 c, float T, float px){
   float conv = smoothstep(0.1, 1.2, T);
@@ -453,7 +333,6 @@ float focusParticles(vec2 css, vec2 c, float T, float px){
 }
 
 void main(){
-  vec2 resCss = uRes / uDpr;
   vec2 css = gl_FragCoord.xy / uDpr - uPan;
   float px = max(uPixel, 1.0);
   vec2 cell = floor(css / px);
@@ -461,32 +340,20 @@ void main(){
   float L = max(uLevels, 2.0);
   float dith = bayer4(cell);
 
-  Cell look = ${source === "cells" ? "readCell(cell)" : "cellLook(cell, resCss)"};
-  vec3 col = airOf(look.light);
-  // Most of the sky is void or the dark between two bands, and is done with one read.
-  if (look.band && look.light > 0.0) {
-    // Between the middles of four cells: its own and the three on the side of it the pixel is.
-    vec2 at = abs(f);
-    vec2 to = step(0.0, f) * 2.0 - 1.0;
-    vec3 b = ${read("cell + vec2(to.x, 0.0)")}, c = ${read("cell + vec2(0.0, to.y)")}, d = ${read("cell + to")};
-    // The contour is counted from this cell's, so it never jumps where the count comes round.
-    vec3 off = vec3(b.x, c.x, d.x) - look.phase;
-    vec4 phase = look.phase + vec4(0.0, off - 32.0 * floor(off / 32.0 + 0.5));
-    vec4 lit = vec4(look.light, b.y, c.y, d.y);
-    vec4 steep = vec4(look.steep, b.z, c.z, d.z);
-    vec3 planet = planetAt();
-    float beyond = uPlanet.w > 0.5 ? length(css - planet.xy) - planet.z : 1e4;
-    if (beyond > PLANET_ROOM - px) {
-      col = veil(phase, lit, steep, at, px, narrowOf(resCss));
-    } else {
-      float ball = clamp(0.5 - beyond * uDpr, 0.0, 1.0);
-      float day = smoothstep(-0.5, 1.0, dot(css - planet.xy, vec2(-0.64, 0.77)) / planet.z);
-      vec3 body = veil(phase, lit, steep, at, px, 0.5) + uStarTints[0] * 0.07 * day;
-      // Its rim takes the light too.
-      body = mix(body, uStarTints[3], clamp(1.0 - abs(beyond + 0.8) * 0.8, 0.0, 1.0) * day * 0.85);
-      col = mix(uVoidColor, body, ball);
-      look.starKeep *= 1.0 - ball;
-    }
+  Cell look = ${source === "cells" ? "readCell(cell)" : "cellLook(cell)"};
+  vec3 col = uVoidColor;
+  if (look.side > 0.0) {
+    // A square of whole buffer pixels in the middle of its cell, so its edges are always sharp.
+    float whole = px * uDpr;
+    vec2 at = floor((f + 0.5) * whole + 1e-3);
+    float side = max(floor(look.side * whole + 0.5), 1.0);
+    float from = floor((whole - side) * 0.5 + 1e-3);
+    if (min(at.x, at.y) >= from && max(at.x, at.y) < from + side) col = look.col;
+  }
+  if (look.planet > 0) {
+    vec4 art = planetArt(look.planet - 1, css);
+    col = mix(col, art.rgb, art.a);
+    look.starKeep *= 1.0 - art.a;
   }
 
   vec3 starAcc = vec3(0.0);
@@ -503,7 +370,7 @@ void main(){
       // The few near ones are steady lights.
       if (l == 2) tw = 0.5 + 0.5 * tw;
       float rad = l == 2 ? 0.42 : 0.26 + h2 * 0.22;
-      float m = step(length(fr), rad);
+      float m = step(max(abs(fr.x), abs(fr.y)), rad * 0.72);
       // The far layer stays porcelain; nearer ones pick one of the four exact star tints.
       vec3 sc = l == 0 ? uStarColor : starTint(floor(h2 * 4.0));
       starAcc = max(starAcc, sc * m * tw);
@@ -649,22 +516,21 @@ void main(){
   col += (hash12(floor(css) + fract(uTime) * 91.0) - 0.5) * uGrain;
   frag = vec4(max(col, vec3(0.0)), 1.0);
 }`
-}
 
-/** The whole sky in one pass, with the film worked out again for every pixel: for a GPU that cannot do the two passes. */
+/** The whole sky in one pass, with the gas worked out again for every pixel: for a GPU that cannot do the two passes. */
 export function buildSkyFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS): string {
   return `${declarations(slots)}out vec4 frag;
 const bool CELLS = false;
-${CELL_STRUCT}${SHARED}${CELL_LOOK}${screenMain("film")}`
+${CELL_STRUCT}${SHARED}${CELL_LOOK}${screenMain("gas")}`
 }
 
-/** First pass: the film and the planet, one texel per cell of the grid. */
+/** First pass: the gas, one texel per cell of the grid. */
 export function buildCellFragment(slots: readonly SkyUniformSlot[] = SKY_UNIFORM_SLOTS): string {
   return `${declarations(slots)}out uvec2 frag;
 const bool CELLS = true;
 ${CELL_STRUCT}${SHARED}${CELL_LOOK}${WRITE_CELL}
 void main(){
-  frag = writeCell(cellLook(floor(gl_FragCoord.xy) + uCellFrom, uRes / uDpr));
+  frag = writeCell(cellLook(floor(gl_FragCoord.xy) + uCellFrom));
 }`
 }
 

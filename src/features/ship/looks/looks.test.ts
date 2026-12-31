@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { hexToRgb } from "@/shared/lib/color"
-import { PALETTE, PRISM } from "@/shared/lib/palette"
+import { NEBULA, PALETTE } from "@/shared/lib/palette"
 import { TRAIL_SLOTS, trailTones } from "../particles/particles"
 import { shipTones, TONE_STEPS, toneId } from "../solid/tones"
 import { AURA_IDS, AURAS, DEFAULT_AURA } from "./auras"
@@ -31,7 +31,7 @@ describe("the paints", () => {
     // Six of them share a phone's width.
     for (const name of names) expect(name.length).toBeLessThanOrEqual(6)
     const { shadow, hull, trail } = PAINTS.nacar
-    expect([shadow, hull, ...trail]).toEqual(["#2A3040", PALETTE.ink, PALETTE.ink, PRISM.sky, PRISM.leaf, PRISM.rose])
+    expect([shadow, hull, ...trail]).toEqual(["#2A3040", PALETTE.ink, PALETTE.ink, NEBULA.ice, NEBULA.blush, NEBULA.hot])
     expect(isPaintId("nacar")).toBe(true)
     expect(isPaintId("oro")).toBe(false)
     expect(isPaintId(null)).toBe(false)
@@ -77,7 +77,7 @@ describe("the paints", () => {
   it("what the ship stirs in the sky keeps the sky's colours, whatever its paint", () => {
     const sky = (id: (typeof PAINT_IDS)[number]) => trailTones(id).filter((_, i) => TRAIL_SLOTS[i].startsWith("sky"))
     for (const id of PAINT_IDS) expect(sky(id)).toEqual(sky("nacar"))
-    expect(sky("nacar")).toContain(PRISM.sky)
+    expect(sky("nacar")).toContain(NEBULA.ice)
   })
 })
 

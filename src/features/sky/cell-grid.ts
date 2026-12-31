@@ -2,9 +2,8 @@
 const MIN_DENSITY = 2 / 3
 
 /**
- * How many texels the film needs: one per cell of the grid, plus four spare rows and columns. A pan that stops in the
- * middle of a cell uses up one, a pixel is drawn from the four cells around it, so there is one more at each side, and the
- * first one is always even. The grid belongs to the sky: a pan moves it whole, dots and all, and the texture holds the
+ * How many texels the gas needs: one per cell of the grid, plus four spare rows and columns. A pan that stops in the
+ * middle of a cell uses up one, there is one more at each side, and the first one is always even. The grid belongs to the sky: a pan moves it whole, dots and all, and the texture holds the
  * cells that are on the screen, from `firstCell` on. (The parallax moves the gas inside it, and the zoom scales the canvas.)
  */
 export function cellGrid(cssW: number, cssH: number, pixel: number): { cols: number; rows: number } {
@@ -14,7 +13,7 @@ export function cellGrid(cssW: number, cssH: number, pixel: number): { cols: num
 
 /**
  * Buffer pixels per CSS px at a quality scale. A reduced one lands on a whole number of buffer pixels per cell, so every
- * dot of the halftone keeps the same shape instead of beating against the grid.
+ * square keeps the same shape instead of beating against the grid.
  */
 export function bufferDensity(dpr: number, pixel: number, scale: number): number {
   if (scale >= 1) return dpr
@@ -27,7 +26,7 @@ export function bufferDensity(dpr: number, pixel: number, scale: number): number
 const MAX_STEP = 3
 
 /**
- * The step (CSS px) a pan moves by: whole buffer pixels, or every dot of the halftone would change shape on the way. Where
+ * The step (CSS px) a pan moves by: whole buffer pixels, or every square would change shape on the way. Where
  * the canvas is scaled up it is the fewest that are also whole pixels of the screen, for the same reason.
  */
 export function panStep(density: number, dpr: number): number {
@@ -42,7 +41,7 @@ export const snapPan = (px: number, step: number): number => Math.round(px / ste
 
 /**
  * The first cell of an axis that a pixel may be drawn from once the picture has moved `pan` CSS px along it: the even one
- * before the first in view. The film takes its slope from pairs of cells, and this way a pan never pairs them anew.
+ * before the first in view, so what is drawn over two cells is never paired anew.
  */
 export const firstCell = (pan: number, pixel: number, density: number): number =>
   Math.floor((Math.floor((0.5 / density - pan) / Math.max(pixel, 1)) - 1) / 2) * 2

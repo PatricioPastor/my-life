@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { offsetOfPlace, worldSize } from "@/features/sky/world"
 import { FACETS } from "./content"
 import { estimateLabelWidth, labelSide } from "./label-side"
-import { labelBox, labelShown, labelTurned } from "./star-label"
+import { labelBox, labelShown, labelTurned, nameReach } from "./star-label"
 
 const VIEWPORTS = [[360, 640], [390, 844], [1024, 768], [1440, 900]] as const
 const PARALLAX = [{ x: 0, y: 0 }, { x: 34, y: 34 }, { x: -34, y: -34 }]
@@ -117,5 +117,20 @@ describe("turning a name to the other side", () => {
     }
     expect(turns).toBeLessThanOrEqual(1)
     expect(at(252, false)).toBe(true)
+  })
+})
+
+describe("nameReach", () => {
+  it("is where the name ends, on the side it is on now, for the sky to make room there", () => {
+    for (const [width, height] of VIEWPORTS) {
+      for (const f of FACETS) {
+        const home = labelSide(f.x * width, estimateLabelWidth(f.name), width)
+        const box = labelBox(f, home, { x: 0, y: 0 }, { width, height })
+        const [rest, over] = [nameReach(f, width, false), nameReach(f, width, true)]
+        expect(home === "right" ? box.right - f.x * width : f.x * width - box.left).toBeCloseTo(Math.max(rest.left, rest.right))
+        expect(rest[home]).toBeGreaterThan(0)
+        expect(over).toEqual({ left: rest.right, right: rest.left })
+      }
+    }
   })
 })

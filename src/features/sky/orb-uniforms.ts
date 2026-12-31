@@ -32,7 +32,7 @@ const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1)
 /**
  * What the shader is told about the orb. Besides painting the lens, a peeking orb shields its surroundings
  * from the sky's cursor light: the pointer sits on the orb while it is captured, and that lamp would
- * otherwise brighten the white gas right behind it and dull its preview. The shield grows with the
+ * otherwise swell the gas right behind it and dull its preview. The shield grows with the
  * peek and fades with the orb's own energy, and it never exists while the orb only floats.
  */
 export function orbUniforms(glow: SkyOrb | null, cssH: number): OrbUniforms {

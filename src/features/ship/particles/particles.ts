@@ -1,5 +1,5 @@
 import { rgba } from "@/shared/lib/color"
-import { PALETTE, PRISM } from "@/shared/lib/palette"
+import { NEBULA, PALETTE } from "@/shared/lib/palette"
 import { PAINTS, type PaintId } from "../looks/paints"
 import { mix } from "../solid/tones"
 
@@ -21,7 +21,7 @@ interface Look {
  * its paint; what it stirs in the sky (dust, loose stars, a star that rings) keeps the colours of the sky.
  */
 export const TRAIL_SLOTS = [
-  "hot", "warm", "cool", "cold", "gone", "puff", "puff thin", "puff last", "sky white", "sky blue", "sky green", "sky pink", "sky dim",
+  "hot", "warm", "cool", "cold", "gone", "puff", "puff thin", "puff last", "sky white", "sky ice", "sky cyan", "sky pink", "sky dim",
 ] as const
 export type TrailSlot = (typeof TRAIL_SLOTS)[number]
 
@@ -30,19 +30,19 @@ export function trailTones(id: PaintId): readonly string[] {
   const { trail: [hot, warm, cool, cold], shadow, hull } = PAINTS[id]
   return [
     hot, warm, cool, cold, mix(shadow, cold, 0.35), rgba(hull, 0.8), rgba(hull, 0.5), rgba(hull, 0.28),
-    PALETTE.ink, PRISM.sky, PRISM.leaf, PRISM.rose, SKY_DIM,
+    PALETTE.ink, NEBULA.ice, NEBULA.cyan, NEBULA.hot, SKY_DIM,
   ]
 }
-const SKY_DIM = "#46536b"
+const SKY_DIM = "#4d4a7a"
 
 const LOOKS: Record<ParticleKind, Look> = {
   exhaust: { glyphs: ["#", "*", "*", "+", ":", "."], tones: ["hot", "warm", "warm", "cool", "cool", "cold", "cold", "gone"], drag: 2.6 },
   puff: { glyphs: ["o", "o", ":", "."], tones: ["puff", "puff thin", "puff last"], drag: 4.2 },
   spark: { glyphs: [""], tones: ["hot", "warm", "cool", "cold"], drag: 3 },
-  dust: { glyphs: [".", "+", ".", "."], tones: ["sky dim", "sky blue", "sky green", "sky dim"], drag: 2.4 },
+  dust: { glyphs: [".", "+", ".", "."], tones: ["sky dim", "sky ice", "sky cyan", "sky dim"], drag: 2.4 },
   // Shaken off its place, it comes back to it, and is a star of the sky again.
-  mote: { glyphs: ["*", "+", "+", ".", ".", "."], tones: ["sky white", "sky blue", "sky blue", "sky green", "sky pink", "sky green", "sky white"], drag: 7 },
-  ring: { glyphs: [""], across: true, tones: ["sky white", "sky blue", "sky blue", "sky green", "sky pink", "sky dim"], drag: 2.6 },
+  mote: { glyphs: ["*", "+", "+", ".", ".", "."], tones: ["sky white", "sky ice", "sky ice", "sky cyan", "sky ice", "sky white"], drag: 7 },
+  ring: { glyphs: [""], across: true, tones: ["sky white", "sky cyan", "sky ice", "sky ice", "sky pink", "sky dim"], drag: 2.6 },
   flash: { glyphs: ["#", "*", "+"], tones: ["hot", "warm"], drag: 1 },
 }
 /** The other characters of a shot (shots/gun.ts). */

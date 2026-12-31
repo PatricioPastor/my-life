@@ -8,7 +8,7 @@ import { orbClear } from "@/features/orb/orb-cover"
 import { createOrbMotion, orbMetrics } from "@/features/orb/orb-motion"
 import { ORB_SEED } from "@/features/orb/orb"
 import { orbReach, orbTagLayout, tagCopies, type OrbTagLayout } from "@/features/orb/orb-tag"
-import { resolveSkyParams } from "@/features/sky"
+import { planetsOf, resolveSkyParams } from "@/features/sky"
 import { driftPos } from "@/features/sky/drift"
 import { offsetOf, offsetOfPlace, worldSize } from "@/features/sky/world"
 import { cornerBoxes, skyKeepOut, tagKeepOut } from "./sky-keep-out"
@@ -59,12 +59,11 @@ const drawnFacets = (width: number, height: number, shift: Shift): KeepOutRect[]
   })
 
 const params = resolveSkyParams()
-const planet = { x: params.planetX, y: params.planetY, radius: params.planetRadius }
 const overlap = (a: KeepOutRect, b: KeepOutRect) => a.left < b.right - 1e-3 && a.right > b.left + 1e-3 && a.top < b.bottom - 1e-3 && a.bottom > b.top + 1e-3
 
 function wander(width: number, height: number, each: (at: { x: number; y: number; reach: number; t: number }) => void, held?: (t: number) => boolean) {
   const motion = createOrbMotion({ seed: ORB_SEED, reduced: false })
-  motion.setViewport(width, height, skyKeepOut(width, height, planet))
+  motion.setViewport(width, height, skyKeepOut(width, height, planetsOf({ width, height })))
   for (let i = 0; i < (MINUTES * 60) / DT; i++) {
     const frame = motion.step(DT, { held: held?.(i * DT) ?? false, active: true })
     each({ x: frame.x, y: frame.y, reach: orbReach(frame.lens, frame.zoom), t: i * DT })
@@ -80,7 +79,7 @@ describe("the memory star's label along its path", () => {
       let hidden = 0
       wander(width, height, ({ x, y, reach, t }) => {
         const shift = idleShift(t)
-        const keepOut = tagKeepOut(width, height, shift, planet)
+        const keepOut = tagKeepOut(width, height, shift, planetsOf({ width, height }))
         const tag = orbTagLayout({ x, y, reach, width, height, copies, keepOut, previous })
         previous = tag
         if (!tag) {
@@ -102,7 +101,7 @@ describe("the memory star's label along its path", () => {
         ({ x, y, reach, t }) => {
           const corner = Math.floor(t / 10) % 4
           const shift = { x: corner % 2 ? MAX_SHIFT : -MAX_SHIFT, y: corner < 2 ? MAX_SHIFT : -MAX_SHIFT }
-          const tag = orbTagLayout({ x, y, reach, width, height, copies, keepOut: tagKeepOut(width, height, shift, planet) })
+          const tag = orbTagLayout({ x, y, reach, width, height, copies, keepOut: tagKeepOut(width, height, shift, planetsOf({ width, height })) })
           if (!tag) return
           const box = { left: x + tag.left, top: y + tag.top, right: x + tag.left + tag.width, bottom: y + tag.top + tag.height }
           if (drawnFacets(width, height, shift).some((r) => overlap(box, r))) throw new Error(`covers a facet at ${x.toFixed(0)},${y.toFixed(0)}`)
@@ -160,7 +159,7 @@ describe.each([[360, 640], [390, 844], [1024, 768], [1440, 900]] as const)("the 
         const own = offsetOf({ x, y }, pan, size)
         const at = { x: x + own.x, y: y + own.y }
         const isTurned = turned(pan)
-        const tag = orbTagLayout({ ...at, reach: out, width, height, copies, keepOut: tagKeepOut(width, height, lean, planet, pan, isTurned) })
+        const tag = orbTagLayout({ ...at, reach: out, width, height, copies, keepOut: tagKeepOut(width, height, lean, planetsOf(size), pan, isTurned) })
         if (!tag) continue
         const box = { left: at.x + tag.left, top: at.y + tag.top, right: at.x + tag.left + tag.width, bottom: at.y + tag.top + tag.height }
         const where = `${at.x.toFixed(0)},${at.y.toFixed(0)}`

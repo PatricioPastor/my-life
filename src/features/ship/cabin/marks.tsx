@@ -1,4 +1,4 @@
-import { PRISM } from "@/shared/lib/palette"
+import { NEBULA } from "@/shared/lib/palette"
 import type { AuraId } from "../looks/auras"
 import { PAINTS, type PaintId } from "../looks/paints"
 
@@ -39,9 +39,9 @@ export function AuraMark({ id }: { id: AuraId }) {
       {id === "orbita" && <ellipse cx="12" cy="12" rx="11" ry="4.2" transform="rotate(-20 12 12)" />}
       {id === "prisma" && (
         <>
-          <path d={arc(7, -2.7, -0.7)} stroke={PRISM.sky} />
-          <path d={arc(9, -0.5, 1.5)} stroke={PRISM.leaf} />
-          <path d={arc(10.8, 1.7, 3.7)} stroke={PRISM.rose} />
+          <path d={arc(7, -2.7, -0.7)} stroke={NEBULA.cyan} />
+          <path d={arc(9, -0.5, 1.5)} stroke={NEBULA.ice} />
+          <path d={arc(10.8, 1.7, 3.7)} stroke={NEBULA.hot} />
         </>
       )}
     </svg>

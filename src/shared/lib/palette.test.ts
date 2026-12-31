@@ -1,15 +1,28 @@
 import { describe, expect, it } from "vitest"
-import { EMBER_GAS, GOLD, MINERAL, PALETTE, PORTAL, PRISM, STAR_COLORS, STAR_TINT, WARP } from "./palette"
+import { EMBER_GAS, GOLD, MINERAL, NEBULA, PALETTE, PORTAL, STAR_COLORS, STAR_TINT, WARP } from "./palette"
 
 describe("PALETTE", () => {
   it("holds the void, the ink and the signal", () => {
-    expect(PALETTE).toEqual({ void: "#07070B", ink: "#FBFEF9", signal: "#FFC600" })
+    expect(PALETTE).toEqual({ void: "#0B0613", ink: "#FBFEF9", signal: "#FFC600" })
   })
 })
 
-describe("PRISM", () => {
-  it("holds pearl and the three colors it splits into", () => {
-    expect(PRISM).toEqual({ pearl: "#EEF2FB", sky: "#A9DBFF", leaf: "#A8EFCB", rose: "#FFBAD9" })
+describe("NEBULA", () => {
+  const hue = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
+    const [top, low] = [Math.max(r, g, b), Math.min(r, g, b)]
+    const turn = top === r ? (g - b) / (top - low) : top === g ? 2 + (b - r) / (top - low) : 4 + (r - g) / (top - low)
+    return (turn * 60 + 360) % 360
+  }
+
+  it("goes from the violet dark to a core that is nearly white, with a cold side and two sparks", () => {
+    expect(Object.keys(NEBULA)).toEqual(["dusk", "plum", "orchid", "magenta", "hot", "blush", "pearl", "night", "ice", "cyan", "amber", "coral"])
+  })
+
+  it("has nothing between cyan and yellow: no green and no mint beside the pink", () => {
+    for (const [name, hex] of Object.entries(NEBULA)) expect(hue(hex) >= 180 || hue(hex) < 40, name).toBe(true)
+    const warm = Object.entries(NEBULA).filter(([, hex]) => hue(hex) < 40).map(([name]) => name)
+    expect(warm).toEqual(["amber", "coral"])
   })
 })
 
@@ -34,9 +47,9 @@ describe("EMBER_GAS", () => {
 })
 
 describe("star colors", () => {
-  it("indexes light blue, green, pink and pearl in that order", () => {
-    expect(STAR_COLORS).toEqual(["sky", "leaf", "rose", "pearl"])
-    expect(STAR_TINT).toEqual({ sky: 0, leaf: 1, rose: 2, pearl: 3 })
+  it("indexes ice, cyan, blush and pearl in that order", () => {
+    expect(STAR_COLORS).toEqual(["ice", "cyan", "blush", "pearl"])
+    expect(STAR_TINT).toEqual({ ice: 0, cyan: 1, blush: 2, pearl: 3 })
   })
 })
 
@@ -47,7 +60,7 @@ describe("MINERAL, GOLD and WARP", () => {
 
   it("a rock is cool slate, and never gets as light as the ship", () => {
     expect(MINERAL.map(light)).toEqual([...MINERAL.map(light)].sort((a, b) => a - b))
-    expect(light(MINERAL[MINERAL.length - 1])).toBeLessThan(light(PRISM.pearl) * 0.82)
+    expect(light(MINERAL[MINERAL.length - 1])).toBeLessThan(light(NEBULA.pearl) * 0.82)
     for (const hex of MINERAL) expect(blueOverRed(hex), hex).toBeGreaterThan(0)
   })
 

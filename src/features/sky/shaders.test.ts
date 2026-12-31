@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { GALAXIES } from "./galaxies"
 import {
   SKY_UNIFORM_SLOTS, SKY_VERTEX, buildCellFragment, buildScreenFragment, buildSkyFragment, uniformName,
 } from "./shaders"
@@ -36,13 +37,15 @@ describe("buildSkyFragment", () => {
       "uPointer",
       "uStir",
       "uRing",
-      "uGas",
       "uLook",
       "uSparkCount",
       "uSpark",
       "uSparkB",
       "uRipple",
       "uPlanet",
+      "uGalaxy",
+      "uName",
+      "uComet",
     ]
     for (const u of fixed) {
       expect(src, u).toMatch(new RegExp(`uniform \\w+ ${u}(\\[\\d+\\])?;`))
@@ -59,19 +62,21 @@ describe("buildSkyFragment", () => {
     expect(src).toContain("vec3 tint = starTint(b.x);")
   })
 
-  it("feeds the four star tints as their own uniform array, decoupled from the gas ramp", () => {
+  it("feeds the four star tints as their own uniform array, decoupled from the tones of the gas", () => {
     expect(src).toContain("uniform vec3 uStarTints[4];")
     const body = src.slice(src.indexOf("vec3 starTint(float idx)"), src.indexOf("vec2 shift("))
     expect(body).toContain("uStarTints[")
     expect(body).not.toContain("mix(")
-    expect(body).not.toContain("uFilm")
+    expect(body).not.toContain("uTones")
     expect(src).toContain("starTint(floor(h2 * 4.0))")
   })
 
-  it("parts the film around each sparkle instead of brightening it", () => {
-    const film = src.slice(src.indexOf("vec2 film("), src.indexOf("vec2 planetFilm("))
-    expect(film).toContain("light *= 1.0 - min(exp(-(dist * dist) / (halo * halo))")
-    expect(film).not.toContain("light +=")
+  it("makes room in the gas for each sparkle, for the name of each star and for the planets, and never brightens it", () => {
+    const room = src.slice(src.indexOf("float roomAt("), src.indexOf("vec2 starCell("))
+    expect(room).toContain("light *= 1.0 - min(exp(-(dist * dist) / (halo * halo))")
+    expect(room).toContain("vec2 past = vec2(off.x - clamp(off.x, -uName[i].x, uName[i].y), off.y);")
+    expect(room).toContain("light *= smoothstep(planet.z + 4.0,")
+    expect(room).not.toContain("light +=")
   })
 
   it("draws the sparkle cores porcelain, with the facet tint on spikes and glow", () => {
@@ -95,10 +100,10 @@ describe("buildSkyFragment", () => {
     expect(src).toMatch(/uniform vec4 uFocusArms;/)
   })
 
-  it("dims only the film with the focus amount, leaving stars and sparkles alone", () => {
-    const film = src.slice(src.indexOf("vec2 film("), src.indexOf("vec2 planetFilm("))
-    expect(film).toContain("light *= (1.0 - 0.4 * uFocusAmount)")
-    expect(src.slice(src.indexOf("vec2 planetFilm("))).not.toContain("0.4 * uFocusAmount")
+  it("dims only the gas with the focus amount, leaving stars and sparkles alone", () => {
+    const room = src.slice(src.indexOf("float roomAt("), src.indexOf("vec2 starCell("))
+    expect(room).toContain("float light = (1.0 - 0.4 * uFocusAmount)")
+    expect(src.slice(src.indexOf("vec2 starCell("))).not.toContain("0.4 * uFocusAmount")
   })
 
   it("reveals only the focused anchor, with orbiting particles driven by the focus clock", () => {
@@ -132,12 +137,12 @@ describe("buildSkyFragment", () => {
     expect(src).toMatch(/uniform vec4 uOrbLens;/)
   })
 
-  it("holds the hand and the film back around a peeking orb, so nothing bright behind it dulls it", () => {
-    const film = src.slice(src.indexOf("vec2 film("), src.indexOf("vec2 planetFilm("))
-    expect(film).toContain("float shield = uOrbLens.w *")
-    expect(film).toContain("pushed(pos, shield)")
-    expect(film).toMatch(/float near = .*\(1\.0 - shield\)/)
-    expect(film).toContain("(1.0 - 0.8 * shield)")
+  it("holds the hand and the gas back around a peeking orb, so nothing bright behind it dulls it", () => {
+    const look = src.slice(src.indexOf("float roomAt("), src.indexOf("void main()"))
+    expect(look).toContain("float shield = uOrbLens.w *")
+    expect(look).toContain("pushed(cellC, shield)")
+    expect(look).toMatch(/float near = .*\(1\.0 - shield\)/)
+    expect(look).toContain("(1.0 - 0.8 * shield)")
   })
 
   it("draws the lens as a smooth sphere of its own: void, round motes, two tiny orbs, a fresnel rim and a specular", () => {
@@ -170,31 +175,30 @@ describe("the two-pass sky", () => {
   const screen = buildScreenFragment()
   const single = buildSkyFragment()
 
-  it("works the film out only in the cell pass, never per screen pixel", () => {
-    expect(count(cells, ": film(cellC, resCss)")).toBe(1)
-    for (const costly of ["film(", "vnoise(", "swell("]) expect(screen, costly).not.toContain(costly)
+  it("works the gas out only in the cell pass, never per screen pixel", () => {
+    expect(count(cells, "= gasAt(")).toBe(1)
+    for (const costly of ["gasAt(", "spiral(", "stream(", "starCell("]) expect(screen, costly).not.toContain(costly)
     expect(screen).toContain("texelFetch(uCells")
   })
 
   it("carries the cells in an integer format, exact enough and core in WebGL2", () => {
     expect(screen).toContain("uniform highp usampler2D uCells;")
     expect(cells).toContain("out uvec2 frag;")
-    expect(cells).toContain("look.phase * 2048.0")
-    expect(screen).toContain("float(t & 65535u) / 2048.0")
+    expect(cells).toContain("uvec3 c = uvec3(look.col * 255.0 + 0.5);")
+    expect(screen).toContain("& 255u) / 255.0")
   })
 
   it("shares its code with the single pass, so the fallback cannot drift from it", () => {
     const body = (src: string, from: string, to: string) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)))
-    expect(body(cells, "vec2 film(", "uvec2 writeCell(").trim()).toBe(body(single, "vec2 film(", "// What the film leaves in the dark").trim())
-    expect(body(screen, "vec3 veil(", "// Erratic pixel motes")).toBe(body(single, "vec3 veil(", "// Erratic pixel motes"))
+    expect(body(cells, "void spiral(", "uvec2 writeCell(").trim()).toBe(body(single, "void spiral(", "// A ring seen on a slant").trim())
+    expect(body(screen, "vec4 planetArt(", "// Erratic pixel motes")).toBe(body(single, "vec4 planetArt(", "// Erratic pixel motes"))
     expect(body(screen, "vec3 starAcc", "frag =")).toBe(body(single, "vec3 starAcc", "frag ="))
   })
 
-  it("leaves most pixels with one read: only where a band crosses it reads the three cells beside, and only dust looks for dust", () => {
+  it("leaves every pixel with one read: only a planet's cells draw planets, and only dust looks for dust", () => {
     const main = screen.slice(screen.indexOf("void main()"))
     expect(count(main, "readCell(")).toBe(1)
-    expect(count(main, "readFilm(")).toBe(3)
-    expect(main.indexOf("if (look.band && look.light > 0.0) {")).toBeLessThan(main.indexOf("readFilm("))
+    expect(main.indexOf("if (look.planet > 0) {")).toBeLessThan(main.indexOf("planetArt("))
     expect(main).toContain("if (look.dust) for (int l = 0; l < 3; l++) {")
     expect(cells).toContain("dusty(a, l) || dusty(b, l) ||")
   })
@@ -211,7 +215,7 @@ describe("the two-pass sky", () => {
     expect(loop).toContain("(look.sparks & (1u << uint(i))) == 0u) continue;")
   })
 
-  it("skips a star's clearing in the film once it is far", () => {
+  it("skips a star's clearing in the gas once it is far", () => {
     expect(cells).toMatch(/if \(dist > [\d.]+ \* halo\) continue;/)
   })
 })
@@ -230,31 +234,39 @@ describe("the pan in the shaders", () => {
   })
 
   it("reads the cell the first pass drew for that place of the sky", () => {
-    expect(cells).toContain("cellLook(floor(gl_FragCoord.xy) + uCellFrom, uRes / uDpr)")
+    expect(cells).toContain("cellLook(floor(gl_FragCoord.xy) + uCellFrom)")
     expect(screen).toContain("Cell look = readCell(cell);")
     expect(screen).toContain("texelFetch(uCells, ivec2(cell - uCellFrom), 0)")
-    expect(single).toContain("cellLook(cell, resCss)")
+    expect(single).toContain("cellLook(cell)")
   })
 })
 
-describe("the bands of the film", () => {
+describe("the cells of the gas", () => {
   const cells = buildCellFragment()
   const screen = buildScreenFragment()
 
-  it("go from white to light blue, green and pink, always in that order", () => {
-    expect(screen).toContain("uStarTints[s < 0.36 ? 0 : s < 0.62 ? 1 : 2]")
-    expect(screen).toContain("mix(uStarTints[0], uStarTints[3],")
+  it("are squares of one flat tone out of the ramps, whose side is how much gas there is", () => {
+    expect(cells).toContain("return uTones[int(gas.ramp * 8.0000 + step + 0.5)];")
+    expect(cells).toContain("smoothstep(0.0, 0.85, body)")
+    expect(screen).toContain("float side = max(floor(look.side * whole + 0.5), 1.0);")
   })
 
-  it("are only ever moved, by the hand, a ring or a shot: none of them adds a contour of its own", () => {
-    const film = cells.slice(cells.indexOf("vec2 film("), cells.indexOf("vec2 planetFilm("))
-    const counted = film.slice(film.indexOf("float level ="))
-    expect(film).toContain("vec2 uv = (pos - push.xy - 0.5 * resCss) / minSide;")
-    for (const touch of ["push", "near", "uStir", "uRing", "uRipple"]) expect(counted, touch).not.toContain(touch)
+  it("each galaxy is worked out only where it is, with its shape written in the shader", () => {
+    GALAXIES.forEach((_, i) => expect(cells).toContain(`if (uGalaxy[${i}].w > 0.5) spiral(`))
+    expect(cells).toContain("if (dot(d, d) > R * R * 1.25) return;")
+    expect(cells).toContain("if (abs(off) > 0.2) return;")
   })
 
-  it("part around the planet, which is drawn with the same ones", () => {
-    expect(cells).toContain("light *= smoothstep(planet.z + PLANET_ROOM,")
-    expect(count(screen, "veil(phase, lit, steep, at,")).toBe(2)
+  it("are only ever moved or swollen, by the hand, a ring or a shot: none of them makes gas in the void", () => {
+    const look = cells.slice(cells.indexOf("Cell cellLook("), cells.indexOf("look.starKeep ="))
+    const drawn = look.slice(look.indexOf("float body ="), look.indexOf("look.side ="))
+    for (const touch of ["push", "near", "uStir", "uRing", "uRipple"]) expect(drawn, touch).not.toContain(touch)
+  })
+
+  it("go round and never wind up: time turns all the arms alike, and only what they are made of runs along them", () => {
+    const spiral = cells.slice(cells.indexOf("void spiral("), cells.indexOf("void stream("))
+    expect(count(spiral, "uTime")).toBe(2)
+    expect(spiral).toContain("turned - uTime *")
+    expect(spiral).toContain("float run = r + uTime *")
   })
 })

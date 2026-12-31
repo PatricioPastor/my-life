@@ -449,7 +449,7 @@ export function Orb({
             <span
               data-orb-tag
               aria-hidden="true"
-              className="orb-tag t-label pointer-events-none text-ink [@media(hover:hover)_and_(pointer:fine)]:hidden [text-shadow:0_0_2px_#07070B,0_0_5px_rgba(7,7,11,0.95),0_1px_14px_rgba(7,7,11,0.95)]"
+              className="orb-tag t-label pointer-events-none text-ink [@media(hover:hover)_and_(pointer:fine)]:hidden [text-shadow:0_0_2px_#0B0613,0_0_5px_rgba(11,6,19,0.95),0_1px_14px_rgba(11,6,19,0.95)]"
             >
               {tagText === shortLabel || tagText === label ? tagText : label}
             </span>

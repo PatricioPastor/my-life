@@ -1,4 +1,4 @@
-import { EMBER_GAS, PALETTE, PORTAL, PRISM } from "@/shared/lib/palette"
+import { EMBER_GAS, NEBULA, PALETTE, PORTAL } from "@/shared/lib/palette"
 
 /** The colours a visitor can give the ship. Each one is a few of them; every tone of the hull lies between two. */
 export const PAINT_IDS = ["nacar", "brasa", "marea", "jade", "cereza", "noche"] as const
@@ -22,10 +22,10 @@ export interface Paint {
 const [GOLD, CLAY, SANDY, BRONZE] = PORTAL.rings
 
 export const PAINTS: Record<PaintId, Paint> = {
-  // The sky's own light: white, and then what a prism makes of it.
+  // The sky's own light: white, and then what a galaxy makes of it on its way out.
   nacar: {
-    name: "Nácar", shadow: "#2A3040", body: "#9FB2CE", hull: PALETTE.ink, accent: PRISM.sky,
-    trail: [PALETTE.ink, PRISM.sky, PRISM.leaf, PRISM.rose],
+    name: "Nácar", shadow: "#2A3040", body: "#9FB2CE", hull: PALETTE.ink, accent: NEBULA.ice,
+    trail: [PALETTE.ink, NEBULA.ice, NEBULA.blush, NEBULA.hot],
   },
   // As it was when the sky was embers.
   brasa: { name: "Brasa", shadow: EMBER_GAS.dusk, body: CLAY, hull: PALETTE.ink, accent: SANDY, trail: [PALETTE.ink, GOLD, SANDY, BRONZE] },

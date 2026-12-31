@@ -2,13 +2,15 @@ import { hexToRgb } from "@/shared/lib/color"
 import { isTap } from "@/shared/lib/pan-physics"
 import { bufferDensity, cellGrid, firstCell, panStep, snapPan } from "./cell-grid"
 import { createCellTarget } from "./cell-target"
+import { cometAt } from "./comets"
 import { sampleDrawCost } from "./draw-cost"
 import { driftPos } from "./drift"
-import { farOf, originFor, type Far } from "./far"
-import { FILM } from "./film-push"
+import { cellsAt, originFor, worldAt } from "./far"
 import { easeFocus, focusFx, stepFocusAmount } from "./focus"
 import { looseStarsBeside } from "./loose-stars"
-import { gasLevels } from "./gas-levels"
+import { GALAXIES, galaxyUnit, TONES } from "./galaxies"
+import { planetsOf } from "./planets"
+import { PUSH } from "./push"
 import { orbUniforms, type SkyOrb } from "./orb-uniforms"
 import { linkPrograms } from "./programs"
 import { QUALITY_LEVELS, UNCOVER_MS, frameDrawn, guessLevel, holdQuality, resizedQuality, startQuality } from "./quality"
@@ -16,13 +18,15 @@ import { SKY_UNIFORM_SLOTS, buildCellFragment, buildScreenFragment, buildSkyFrag
 import type { SkyParams } from "./sky-params"
 import { createStir } from "./stir"
 import { layoutSkySparkles, pickTint, pushSparkle, type Sparkle, type SparkleAnchor } from "./sparkles"
-import { nearestCopy, worldSize, type Offset } from "./world"
+import { MAX_PARALLAX_PX, nearestCopy, worldSize, type Offset } from "./world"
 
 export interface SkyRendererOptions {
   /** Read every frame, so param changes apply without restarting WebGL. */
   getParams: () => SkyParams
   /** Facet star positions; the bright sparkles hang on them. */
   getAnchors: () => readonly SparkleAnchor[]
+  /** How far its name goes to each side of each anchor (CSS px), in their order: the gas makes room for it. Read every frame. */
+  getNames?: () => readonly NameReach[]
   /** While true the loop keeps ticking but skips painting (the sky idles behind other screens). */
   isHidden: () => boolean
   /** Whether a click on open sky may hang a new sparkle. */
@@ -40,6 +44,12 @@ export interface SkyRendererOptions {
   onQuality?: (level: number) => void
   /** Called once instead of `onReady` when the shaders turn out to be unavailable. */
   onFailed: () => void
+}
+
+/** The room a star's name takes, from the star. */
+export interface NameReach {
+  left: number
+  right: number
 }
 
 export type { SkyOrb } from "./orb-uniforms"
@@ -74,14 +84,10 @@ const PART_CLOSES_S = 1.05
 const SHAKES_PX = 15
 const SMALL_RING = 0.4
 const MAX_DPR = 1.5
-/**
- * How often the gas in view is weighed, in seconds or in short sides of the screen moved, and how fast the film follows, per
- * each. It follows on the way, where nobody sees its bands shift, and there is next to nothing left to do once the sky stops.
- */
-const WEIGH_S = 1
-const WEIGH_WAY = 0.12
-const GAS_RATE = 0.25
-const GAS_WAY = 2
+/** How far what a planet sheds goes, in radiuses. */
+const SHEDS = 4.5
+/** How fast the gas makes room for a name that changed sides, per second. */
+const NAME_RATE = 6
 
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1)
 
@@ -96,12 +102,12 @@ function createPass(ctx: WebGL2RenderingContext, program: WebGLProgram) {
       res: loc("uRes"), dpr: loc("uDpr"), time: loc("uTime"),
       pointer: loc("uPointer"), stir: loc("uStir"), ring: loc("uRing"), look: loc("uLook"), pan: loc("uPan"), cellFrom: loc("uCellFrom"),
       sparkCount: loc("uSparkCount"), spark: loc("uSpark"), sparkB: loc("uSparkB"),
-      ripple: loc("uRipple"), planet: loc("uPlanet"), starTints: loc("uStarTints"),
+      ripple: loc("uRipple"), planet: loc("uPlanet"), galaxy: loc("uGalaxy"), name: loc("uName"), comet: loc("uComet"),
+      starTints: loc("uStarTints"), tones: loc("uTones"), world: loc("uWorld"), worldAt: loc("uWorldAt"), unit: loc("uUnit"),
       anchorCount: loc("uAnchorCount"), focusIndex: loc("uFocusIndex"), focusAmount: loc("uFocusAmount"),
       focusTime: loc("uFocusTime"), focusMotion: loc("uFocusMotion"), focusFx: loc("uFocusFx"), focusArms: loc("uFocusArms"),
       partCount: loc("uPartCount"), part: loc("uPart"), partAt: loc("uPartAt"),
-      orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"), gas: loc("uGas"),
-      far: loc("uFar"), farRiver: loc("uFarRiver"), farCell: loc("uFarCell"),
+      orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"), farCell: loc("uFarCell"),
     },
   }
 }
@@ -109,11 +115,11 @@ function createPass(ctx: WebGL2RenderingContext, program: WebGLProgram) {
 type Pass = ReturnType<typeof createPass>
 
 /**
- * The living sky: raw WebGL2. The gas is drawn once per cell of the halftone grid into a small texture, then one screen
+ * The living sky: raw WebGL2. The gas is worked out once per cell of the grid into a small texture, then one screen
  * pass reads it and draws the stars over it; a GPU that cannot do that gets both in a single, slower pass. Coordinates in
  * and out are 0..1 of the resting view with y up; what hangs there is drawn at its copy nearest to the view (world.ts),
- * over a gas that goes on for ever (far.ts). The shaders link in the
- * background (see `onReady`), and on a device that cannot keep up the resolution steps down by itself (see quality.ts).
+ * and the stream
+ * comes round with the world. The shaders link in the background (see `onReady`), and on a device that cannot keep up the resolution steps down by itself (see quality.ts).
  * Returns null when WebGL2 is unavailable so the caller can show a fallback.
  */
 export function createSkyRenderer(
@@ -153,8 +159,14 @@ export function createSkyRenderer(
   /** Where in the sky (CSS px, y up), when and how strong. */
   const ripples = Array.from({ length: MAX_RIPPLES }, () => ({ x: 0, y: 0, at: 0, strength: 0 }))
   const rippleData = new Float32Array(MAX_RIPPLES * 4)
-  const ringData = new Float32Array(FILM.rings * 4)
+  const ringData = new Float32Array(PUSH.rings * 4)
   const tints = new Float32Array(12)
+  const tones = Float32Array.from(TONES.flatMap(hexToRgb))
+  const names = new Float32Array(MAX_SPARKS * 2)
+  const galaxyData = new Float32Array(GALAXIES.length * 4)
+  const planetData = new Float32Array(planetsOf({ width: 1, height: 1 }).length * 4)
+  /** The comet there is, and where in the sky it is counted from: the sky may move while it falls. */
+  let comet = { id: -1, x: 0, y: 0 }
   let rippleNext = 0
   let parts: { way: readonly number[]; at: number; seconds: number }[] = []
   const partWays = new Float32Array(MAX_PARTS * 4)
@@ -183,19 +195,10 @@ export function createSkyRenderer(
   let focusWant = 0
   /** The origin the shader counts from, and what it is told of it: worked out again only when it moves. */
   let origin: Offset = { x: 0, y: 0 }
-  let far: Far | null = null
-  let farFor = ""
   let focusIndex = -1
   let focusAmount = 0
   let focusStart = 0
   let orbGlow: SkyOrb | null = null
-  /** From how much gas the film is lit and at how much it is all lit, now and where they are going. */
-  let gas = [0, 1]
-  let gasWant = gas
-  let weighedAt = -Infinity
-  /** How much of the way the sky has moved is not weighed yet, and where it was in the last frame. */
-  let unweighed = 0
-  let wasAt: Offset | null = null
   let raf = 0
   let visible = true
   let alive = true
@@ -326,14 +329,7 @@ export function createSkyRenderer(
     const moved = pan()
     const panX = snapPan(moved.x, step)
     const panY = -snapPan(moved.y, step) + 0
-    const next = { x: originFor(panX, p.pixel), y: originFor(panY, p.pixel) }
-    const side = Math.min(cssW, cssH)
-    const known = [next.x, next.y, side, p.scale, p.bandAngle, p.pixel].join()
-    if (known !== farFor) {
-      farFor = known
-      origin = next
-      far = farOf(origin, side, p)
-    }
+    origin = { x: originFor(panX, p.pixel), y: originFor(panY, p.pixel) }
     // As the shader counts: from the origin.
     const [nearX, nearY] = [panX + origin.x, panY + origin.y]
     if (aimedAt) {
@@ -353,7 +349,7 @@ export function createSkyRenderer(
     lookX += (((free ? g[0] : targetX) - 0.5) * 2 - lookX) * lean
     lookY += (((free ? g[1] : targetY) - 0.5) * 2 - lookY) * lean
 
-    // Only a hand that moves stirs the film, and what it leaves lies in the sky, which may be moved under it.
+    // Only a hand that moves stirs the gas, and what it leaves lies in the sky, which may be moved under it.
     stir.step(dt, t, targetX * cssW - panX, targetY * cssH - panY, !reduced && !idle && !aimedAt)
 
     focusAmount = reduced ? focusWant : stepFocusAmount(focusAmount, focusWant, dt)
@@ -396,26 +392,36 @@ export function createSkyRenderer(
       ringData[i + 1] -= origin.y
     }
 
-    const went = wasAt ? Math.hypot(panX - wasAt.x, panY - wasAt.y) / side : 0
-    wasAt = { x: panX, y: panY }
-    unweighed += went
-    if (t - weighedAt >= WEIGH_S || t < weighedAt || unweighed >= WEIGH_WAY) {
-      // After a pause the gas has gone far from what was weighed: it starts from what it is now.
-      const late = t - weighedAt > WEIGH_S * 3
-      weighedAt = t
-      unweighed = 0
-      gasWant = gasLevels(t, cssW, cssH, p, { x: -panX, y: -panY })
-      if (late) gas = gasWant
-    }
-    const settle = 1 - Math.exp(-dt * GAS_RATE - went * GAS_WAY)
-    gas = gas.map((v, i) => v + (gasWant[i] - v) * settle)
-
     const o = orbUniforms(orbGlow, cssH)
     if (orbGlow) {
       const at = placed(orbGlow.x / cssW, 1 - orbGlow.y / cssH)
       ;[o.orb[0], o.orb[1]] = [at.x - origin.x, at.y - origin.y]
     }
-    const planet = placed(p.planetX, p.planetY)
+    const size = { width: cssW, height: cssH }
+    // Whether something as large as this shows on the screen, with all it can lean.
+    const inView = (at: Offset, reach: number) =>
+      Math.abs(at.x + panX - cssW / 2) < cssW / 2 + reach + MAX_PARALLAX_PX && Math.abs(at.y + panY - cssH / 2) < cssH / 2 + reach + MAX_PARALLAX_PX
+    const world = worldSize(size)
+    const unit = galaxyUnit(size)
+    GALAXIES.forEach((g, i) => {
+      const at = placed(g.x, g.y)
+      const radius = g.radius * unit
+      galaxyData.set([at.x - origin.x, at.y - origin.y, radius, inView(at, radius * 1.12) ? 1 : 0], i * 4)
+    })
+    planetsOf(size).forEach((planet, i) => {
+      const at = placed(planet.x, planet.y)
+      const radius = planet.radius * minSide
+      const reach = Math.max(planet.reach.x, planet.reach.y)
+      planetData.set([at.x - origin.x, at.y - origin.y, radius, inView(at, radius * SHEDS) ? reach : 0], i * 4)
+    })
+    const named = opts.getNames?.() ?? []
+    const turn = reduced || !passes[0].fed ? 1 : 1 - Math.exp(-dt * NAME_RATE)
+    for (let i = 0; i < MAX_SPARKS; i++) {
+      names[i * 2] += ((named[i]?.left ?? 0) - names[i * 2]) * turn
+      names[i * 2 + 1] += ((named[i]?.right ?? 0) - names[i * 2 + 1]) * turn
+    }
+    const falls = reduced ? null : cometAt(t, size)
+    if (falls && falls.id !== comet.id) comet = { id: falls.id, x: panX, y: panY }
     const feed = (pass: Pass) => {
       const { at: U } = pass
       ctx.useProgram(pass.program)
@@ -428,6 +434,7 @@ export function createSkyRenderer(
           if (kind === "c") ctx.uniform3fv(at, hexToRgb(String(v)))
           else ctx.uniform1f(at, Number(v))
         }
+        ctx.uniform3fv(U.tones, tones)
         p.starTints.forEach((hex, i) => tints.set(hexToRgb(hex), i * 3))
         ctx.uniform3fv(U.starTints, tints)
       }
@@ -436,9 +443,14 @@ export function createSkyRenderer(
       ctx.uniform1f(U.time, t)
       ctx.uniform2f(U.pan, nearX, nearY)
       ctx.uniform2f(U.cellFrom, firstCell(nearX, p.pixel, density), firstCell(nearY, p.pixel, density))
-      ctx.uniform4fv(U.far, far!.noise)
-      ctx.uniform2f(U.farRiver, ...far!.river)
-      ctx.uniform2f(U.farCell, ...far!.cells)
+      ctx.uniform2f(U.farCell, ...cellsAt(origin, p.pixel))
+      ctx.uniform2f(U.world, world.x, world.y)
+      ctx.uniform2f(U.worldAt, ...worldAt(origin, size))
+      ctx.uniform1f(U.unit, unit)
+      ctx.uniform4fv(U.galaxy, galaxyData)
+      ctx.uniform4fv(U.planet, planetData)
+      ctx.uniform2fv(U.name, names)
+      ctx.uniform4f(U.comet, falls ? falls.head.x - comet.x - origin.x : 0, falls ? falls.head.y - comet.y - origin.y : 0, falls?.tail ?? 1, falls?.light ?? 0)
       ctx.uniform2f(U.pointer, stir.at.x - origin.x, stir.at.y - origin.y)
       ctx.uniform3f(U.stir, stir.drag.x, stir.drag.y, stir.energy)
       ctx.uniform4fv(U.ring, ringData)
@@ -455,7 +467,6 @@ export function createSkyRenderer(
       ctx.uniform3f(U.orbColor, ...o.color)
       ctx.uniform1f(U.orbFringe, o.fringe)
       ctx.uniform4f(U.orbLens, ...o.lens)
-      ctx.uniform2f(U.gas, gas[0], gas[1])
       ctx.uniform4fv(U.spark, sparkA)
       ctx.uniform4fv(U.sparkB, sparkB)
       ctx.uniform4fv(U.ripple, rippleData)
@@ -464,7 +475,6 @@ export function createSkyRenderer(
         ctx.uniform4fv(U.part, partWays)
         ctx.uniform2fv(U.partAt, partTimes)
       }
-      ctx.uniform4f(U.planet, planet.x - origin.x, planet.y - origin.y, p.planetRadius * minSide, p.planet ? 1 : 0)
     }
 
     ctx.bindVertexArray(vao)
@@ -499,7 +509,6 @@ export function createSkyRenderer(
 
   function resize() {
     const changed = fit()
-    if (changed) weighedAt = -Infinity
     if (changed) quality = resizedQuality(quality, performance.now())
     if (changed || reduced) paint()
   }

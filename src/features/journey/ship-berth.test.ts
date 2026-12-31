@@ -9,24 +9,23 @@ import { orbReach, orbTagLayout, tagCopies, type OrbTagLayout } from "@/features
 import { explained } from "@/features/ship/aboard/boxes"
 import { berthsFor, calmSpot, isClear, KEPT, type Box } from "@/features/ship/aboard/calm-spot"
 import measured from "@/features/ship/aboard/measured-views.json"
-import { resolveSkyParams } from "@/features/sky"
+import { planetsOf } from "@/features/sky"
 import { hintBox } from "./explore-hint"
 import { planetBox, skyKeepOut, tagKeepOut } from "./sky-keep-out"
 import { starCopy } from "./star-copy"
 
-/** The ship is the only menu of the sky: with the real stars, names, memory star and planet, it always has its place. */
+/** The ship is the only menu of the sky: with the real stars, names, memory star and planets, it always has its place. */
 const VIEWS = [[1440, 900], [1024, 768], [390, 844], [360, 640]] as const
-const params = resolveSkyParams()
-const planet = { x: params.planetX, y: params.planetY, radius: params.planetRadius }
 const star = starCopy({ status: "anonymous" })
 
 describe.each(VIEWS)("the ship's place at %i x %i", (width, height) => {
   const view = { width, height }
+  const planets = planetsOf(view)
   const [full, tight] = berthsFor(view)
 
   it("is there at its normal size in the sky, wherever the memory star wanders and the sky leans, hint and all", () => {
     const motion = createOrbMotion({ seed: ORB_SEED, reduced: false })
-    motion.setViewport(width, height, skyKeepOut(width, height, planet))
+    motion.setViewport(width, height, skyKeepOut(width, height, planets))
     let previous: OrbTagLayout | null = null
     let at: { x: number; y: number } = { x: width / 2, y: height }
     let moves = 0
@@ -34,7 +33,7 @@ describe.each(VIEWS)("the ship's place at %i x %i", (width, height) => {
       const orb = motion.step(0.5, { held: false, active: true })
       const lean = { x: Math.round(34 * Math.sin(t / 9)), y: Math.round(34 * Math.cos(t / 13)) }
       const reach = orbReach(orb.lens, orb.zoom)
-      const tag = orbTagLayout({ x: orb.x, y: orb.y, reach, ...view, copies: tagCopies(star.label, star.short, width), keepOut: tagKeepOut(width, height, lean, planet), previous })
+      const tag = orbTagLayout({ x: orb.x, y: orb.y, reach, ...view, copies: tagCopies(star.label, star.short, width), keepOut: tagKeepOut(width, height, lean, planets), previous })
       previous = tag
       const boxes: Box[] = [
         ...FACETS.flatMap((f) => {
@@ -43,7 +42,7 @@ describe.each(VIEWS)("the ship's place at %i x %i", (width, height) => {
         }),
         { left: orb.x - reach, right: orb.x + reach, top: orb.y - reach, bottom: orb.y + reach },
         ...(tag ? [{ left: orb.x + tag.left, top: orb.y + tag.top, right: orb.x + tag.left + tag.width, bottom: orb.y + tag.top + tag.height }] : []),
-        planetBox(planet, width, height, { x: 0, y: 0 }),
+        ...planets.map((planet) => planetBox(planet, width, height, { x: 0, y: 0 })),
         ...(t < 30 ? [hintBox(width, height)] : []),
         ...(width >= 1024 ? [explained(view)] : []),
       ]

@@ -68,7 +68,7 @@ const frameOf = (over: Partial<TunnelBuildFrame>): TunnelBuildFrame => ({
 })
 
 describe("createTunnelRenderer palette", () => {
-  it("paints the prismatic portal by default", () => {
+  it("paints the portal in the colors of the sky by default", () => {
     expect(paint().fills[0]).toBe(PORTAL_PALETTE.deep)
   })
 

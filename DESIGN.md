@@ -18,14 +18,15 @@ Three things follow from that:
 
 ## Color
 
-- Neutral black void, light ink, and white light split as by a prism: a white edge, then light blue, green and pink, always in that order.
-- The sky is a thin veil, like a film of soap: long bands on mostly void, a few strong and most faint. White is their edge, a line and never an area. No yellow, orange or red in the sky, the stars or the portals.
+- A violet-black void, light ink, and the colors of the galaxies: plum, magenta and hot pink up to a blush core, against one cold arm of ice, night blue or cyan. No green and no mint: they fight the pink.
+- Colors go dark to light in flat tones, with an ordered dither between two of them. Never a gradient, a blur or a fog.
+- Amber and coral are sparks: single cells in the stream, the debris of a planet, and one planet. Never a field of them, and never in the portals or the names.
 - The rocks are dark slate with a few threads and specks of gold, never a gold rock. Their light shows only where they crack. The gold is always duller than `--signal`, so it never reads as something to press.
 - The ship goes in and comes out through a disc of thick green light, there only while it passes. Nothing else is that green.
-- Pink is always in sight in the bands. Under a third of the sky is lit; the calm void is where other things live.
-- A star, its name and the title of its place share one color. Words over the veil stand on a soft patch of void.
+- Rich where there is a galaxy, a stream or a planet, and clean between them: over 80% of the resting view is void, and near-white stays under 3%, in the cores. `src/features/sky/sky-light.test.ts` enforces it.
+- A star, its name and the title of its place share one color. The gas opens a lane for each star and its name, and the name still stands on a soft patch of void.
 - `--signal` yellow marks what matters: the primary action, focus, a marked phrase. It is a border or a line, never a fill or a long text.
-- One accent per scene. The memories are another place: no veil there, but deep blue, violet and magenta light.
+- One accent per scene. The memories are another place: no galaxies there, but deep blue, violet and magenta light.
 - Never tell a state with color alone. A locked star also has a padlock and a dashed ring.
 
 ## Type
@@ -52,15 +53,19 @@ Three things follow from that:
 - Characters follow the form they draw: around a ring, along a branch.
 - Each material or place may have its own alphabet.
 - Density makes the light. Shadow is empty black, not gray characters.
-- The veil's colors are dots; its white edge is a smooth line. What touches it, a pointer, a star or a shot, only bends the bands it has: it never adds, breaks or knots one, and it is over in about two seconds.
+- The sky is made of square cells on one grid. How much gas there is shows in the size of each square, from a speck to nearly its whole cell.
+- A galaxy is a drawing: a few arms that wind out of the core, clean on the side they turn to and frayed on the other, with dark gaps between them.
+- What touches the gas, a pointer, a star or a shot, bends the arms it has: it never makes gas in the void, breaks an arm or knots it, and it is over in about two seconds.
+- A planet is a ball in smaller squares, lit from up and to the left, with a shadow side. No two share size, color and skin.
 - Never use glyph art for something that has to be read or pressed.
 
 ## Motion
 
-- Motion explains where you are going or what changed. Otherwise it does not exist. The one exception is the rocks, which drift slowly in the sky because they are there to play with.
+- Motion explains where you are going or what changed. Otherwise it does not exist. The exceptions are in the sky: the galaxies turn, slowly and without end; a comet falls now and then; and the rocks drift, because they are there to play with.
+- What turns runs along the arms toward the core, the inner parts sooner. Squares grow and shrink as it passes; none blinks.
 - Controls take 160 to 360 ms with `cubic-bezier(0.23, 1, 0.32, 1)`. Crossing the portal takes 1.5 s at most.
 - Actions work while an animation plays.
-- With `prefers-reduced-motion`, content appears in place, without travel.
+- With `prefers-reduced-motion`, content appears in place, without travel, and the sky is one still picture with no comets.
 
 ## Scrolling
 
@@ -79,9 +84,9 @@ The sky has no end. The visitor moves it by going to the screen's edges, draggin
 
 - The world is about 2.6 screens wide and 2.2 tall before it comes around, 2.6 on a side under 640 px. The resting view still has everything that matters: nothing outside it is needed.
 - Coming around is never seen: no jump, no seam, nothing popping in or out on the screen.
-- The veil never repeats, however far one goes. Its bands settle on the way, so any view has a few and mostly void.
+- The galaxies hang along one loose stream of night blue, magenta and cyan that goes round the world. Everything large comes round with it: five galaxies and six planets, each in its place.
 - It moves as one picture and stays where it is left. The mouse moves it only by staying a moment in the outer strip, slowly at first; never over a control, and never as the pointer just crosses to leave the window.
-- A few rocks float in it, far apart. They go round the stars, their names, the planet, the memory star and the calm corners, and are always drawn under words and controls. Inside a place they stop, and with less motion they are still.
+- A few rocks float in it, far apart. They go round the stars, their names, the planets, the memory star and the calm corners, and are always drawn under words and controls. Inside a place they stop, and with less motion they are still.
 - What hangs in the sky moves with it. What is a control stays, and a name fades before it touches the edge.
 - No minimap or marks. One hint, once. When no star is in sight, one quiet word offers the way back. What is hidden far away is never announced.
 - It holds still during a zoom, inside a place and under a dialog. While the ship is flown it follows the ship, and the hand does not move it. The work galaxy does not move.
@@ -107,13 +112,13 @@ The ship is the visitor inside the sky. It is a way to explore, never the only w
 - It has weight: it gathers speed, slides a little in the turns, brakes over a distance and rebounds softly at the edges. With nothing pressed it settles soon and is completely still.
 - Particles answer to something that happened: thrust, braking, a bump, a shot. Never decoration on a loop.
 - Its sound is quiet, made in the browser, starts only when the visitor takes the controls or chooses a ship, and is silenced from its cabin. It is silent while an entry's audio plays. Nothing depends on hearing it.
-- It has six paints: Nácar (the sky's own light, and the first one), Brasa, Marea, Jade, Cereza and Noche. Each one is a shadow, a body, a hull and an accent, and the trail, the shots and the sparks leave in it. Every step of the hull is lighter than the last, on the void and over the veil. The cabin light is `--signal` in all of them. The trail dies out in under a second.
+- It has six paints: Nácar (the sky's own light, and the first one), Brasa, Marea, Jade, Cereza and Noche. Each one is a shadow, a body, a hull and an accent, and the trail, the shots and the sparks leave in it. Every step of the hull is lighter than the last, on the void and over the gas. The cabin light is `--signal` in all of them. The trail dies out in under a second.
 - It may wear an aura, none at first: a halo, an orbit that passes behind and in front of it, or a prism whose colors slide with speed and turning. It is made of the ship's own characters, answers to thrust and to shots, and needs its own room to rest; where there is none, the ship goes without. Still with less motion, and nothing at all when it is off.
 - The ship, its paint and its aura are remembered on that device.
 - Touching it opens its cabin: the sky goes quiet and the real ship comes close and turns in the middle, with everything it can be around it. A change is seen on it at once, never in a preview. "Pilotar" is the only button with a border; who is here, the session and the options are one quiet line at the foot.
 - In the cabin there are no boxes nor headings. All the choices are in sight with their names, and the chosen one is lit and has a line on the side of the ship. It never scrolls, from 360 px up; on a phone the ship is on top and what is pressed is under the thumb.
 - It is flown like a ship: forward and back push along its nose, left and right turn it, space shoots. The mouse stays the mouse of the sky, unless the visitor turns on in the cabin that it leads. A finger leads it on touch, and a quick tap on the empty sky shoots.
-- Shots are play: short bursts of characters from its nose. They burst dust and loose stars that come back, and make a star, the planet or a portal ring. Only a rock breaks: it cracks, opens in light, and comes back later where nobody sees it. A shot never opens, closes or removes a star, a name, a place or a control.
+- Shots are play: short bursts of characters from its nose. They burst dust and loose stars that come back, and make a star, a planet or a portal ring. Only a rock breaks: it cracks, opens in light, and comes back later where nobody sees it. A shot never opens, closes or removes a star, a name, a place or a control.
 - A rock pushes back the ship that is flown, with the knock of an edge. One at rest is not moved: the rock goes round it.
 - It crosses a portal by coming apart into its own characters and putting itself together on the other side. Beside something it may go into it already loosens, more the longer it stays, and recovers if it leaves. The place opens at once; the show never delays it. With less motion it only fades.
 - A green disc tears open where it goes in, and another where it comes out, just before the ship. At a star it opens when the ship stays, never for passing by. Both are under the ship and close by themselves, also when the trip is cut short.
