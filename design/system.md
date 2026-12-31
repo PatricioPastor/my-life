@@ -18,6 +18,9 @@ Read from the project on 2026-12-26. Artboards cannot load the site's web fonts,
 | `gas` | plum `#2A1640 #4B2560 #74408A`, magenta `#B80F78 #E63BAA`, blush `#F9B4F5`; cold `#2F4C8C #BFD0F5 #74DCE8` | The galaxies and the stream, in four ramps of eight flat tones | `src/shared/lib/palette.ts` (`NEBULA`), `src/features/sky/galaxies.ts` (`RAMPS`) |
 | `sparks` | `#F2A35E #EF5A5A` | Single cells, a planet's debris and one planet | `src/features/sky/galaxies.ts` (`SPARKS`) |
 | `rings` | `#F4EEFC #BFD0F5 #EE6CC6 #8F62D6` | Portal, never text | `src/features/portal/portal-palette.ts` |
+| `paints` | Nácar `#B0C8FF #FF5A1F #19D8FF`, Brasa `#FF7A14 #FF3A22 #4DEBFF`, Marea `#1676FF #FF7440 #FFC600`, Jade `#00AFC0 #FFB01F #FF7F5C`, Cereza `#F5122E #FFE7A6 #6FE9FF`, Noche `#6A35FF #22F0FF #FF6AD5` | The ship: hull at half light, wings and glass of each paint. Its flame, its shadow and its lit side are beside them | `src/features/ship/looks/paints.ts` (`PAINTS`) |
+
+The ship's tones and what is under each of its characters come from its paint: `src/features/ship/solid/tones.ts`. The band of void round it is 0.6 of a character wide (`MARGIN` in `src/features/ship/solid/ship-painter.ts`).
 
 The sky's grid is 6 px (`SKY.pixel`), and a planet is drawn in squares of half that. Galaxies: `src/features/sky/galaxies.ts`. Planets: `src/features/sky/planets.ts`.
 

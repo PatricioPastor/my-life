@@ -1,13 +1,13 @@
 import { PALETTE } from "@/shared/lib/palette"
 import type { PaintId } from "../looks/paints"
 import type { ShipModel } from "../ships/models"
-import { cellFrame, createCellCanvas, type CellFrame } from "./cell-canvas"
-import { createCells, readCells, type GlyphCells } from "./glyph-cells"
+import { cellFrame, createCellCanvas, type CellFrame, type Margin } from "./cell-canvas"
+import { createCells, readCells, type GlyphCells, type Reading } from "./glyph-cells"
 import { createGlyphSheet, type GlyphSheet } from "./glyph-sheet"
 import { GLYPHS } from "./glyph-shapes"
 import type { Pose } from "./projection"
 import { createRaster, createRasterizer, SAMPLES_X, SAMPLES_Y } from "./rasterize"
-import { shipTones } from "./tones"
+import { EDGE_TONES, shipGrounds, shipTones } from "./tones"
 
 /**
  * Cells follow the ship's size, so a small one on a phone is the same picture in smaller characters: with fewer of them
@@ -21,6 +21,9 @@ const CLOSE_CELL = 1.3
 const CLOSE_FROM = 150
 /** The canvas around a ship, in lengths: room for the nearest wing at any angle. */
 const ROOM = 1.5
+/** Its outline is a lit line, and round it goes a thin band of night: over a galaxy, that is what cuts it out. */
+export const READING: Reading = { full: 0.62, outline: 0.5, rim: 0.45, edge: EDGE_TONES }
+const MARGIN: Margin = { color: PALETTE.void, share: 0.6 }
 
 export interface ShipFrameSize extends CellFrame {
   fontPx: number
@@ -31,10 +34,18 @@ export function shipFrame(size: number): ShipFrameSize {
   return { ...cellFrame(size * ROOM, size * ROOM, CELL.w * scale, CELL.h * scale), fontPx: CELL.font * scale }
 }
 
-/** The characters of a ship of this size, in its paint. Those away from the hull are only ink. */
+/** Each piece that comes off the hull has a line of night round it, as the whole ship has. */
+const LOOSE = { inset: 0.12, edge: PALETTE.void }
+
+/**
+ * The characters of a ship of this size, in its paint. Those `away` from the hull take their ground with them, as pieces
+ * of it, and an outline is only ink.
+ */
 export function shipSheet(doc: Document, size: number, dpr: number, paint: PaintId, away = false): GlyphSheet | null {
   const { cellW, cellH, fontPx } = shipFrame(size)
-  return createGlyphSheet(doc, { glyphs: GLYPHS, tones: shipTones(paint), cellW, cellH, fontPx, ground: away ? undefined : PALETTE.void }, dpr)
+  const grounds = shipGrounds(paint)
+  const ground = away ? grounds.map((color, tone) => (tone < EDGE_TONES ? color : undefined)) : grounds
+  return createGlyphSheet(doc, { glyphs: GLYPHS, tones: shipTones(paint), cellW, cellH, fontPx, ground, ...(away ? LOOSE : {}) }, dpr)
 }
 
 /** Below these steps a turn cannot be seen in characters, so nothing is drawn again. */
@@ -62,7 +73,7 @@ export interface ShipPainter {
 export function createShipPainter(canvas: HTMLCanvasElement, sheet: GlyphSheet, model: ShipModel, size: number): ShipPainter | null {
   const frame = shipFrame(size)
   const { cols, rows, cellW, cellH } = frame
-  const paper = createCellCanvas(canvas, sheet, frame)
+  const paper = createCellCanvas(canvas, sheet, frame, MARGIN)
   if (!paper) return null
   const raster = createRaster(cols, rows)
   const rasterizer = createRasterizer(model.mesh)
@@ -86,7 +97,7 @@ export function createShipPainter(canvas: HTMLCanvasElement, sheet: GlyphSheet, 
       const pose = { heading: steps[0] * turn, pitch: steps[1] * lean, roll: steps[2] * lean }
       const unit = (size / 2) * (steps[4] / ZOOM_STEPS)
       rasterizer.draw(raster, pose, (unit * SAMPLES_X) / cellW, (unit * SAMPLES_Y) / cellH)
-      readCells(raster, cells, steps[3] / GLOW_STEPS)
+      readCells(raster, cells, steps[3] / GLOW_STEPS, READING)
       paper.paint(cells, held)
       return true
     },

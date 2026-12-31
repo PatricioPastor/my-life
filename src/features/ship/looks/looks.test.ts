@@ -3,8 +3,9 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { hexToRgb } from "@/shared/lib/color"
 import { NEBULA, PALETTE } from "@/shared/lib/palette"
-import { TRAIL_SLOTS, trailTones } from "../particles/particles"
-import { shipTones, TONE_STEPS, toneId } from "../solid/tones"
+import { TRAIL_SLOTS, trailGrounds, trailTones } from "../particles/particles"
+import { blend, toOklch } from "../solid/perceptual"
+import { EDGE_TONES, shipGrounds, shipTones, TONE_STEPS, toneId } from "../solid/tones"
 import { AURA_IDS, AURAS, DEFAULT_AURA } from "./auras"
 import { DEFAULT_PAINT, isPaintId, PAINT_IDS, PAINTS } from "./paints"
 
@@ -17,21 +18,36 @@ const contrast = (a: string, b: string) => {
   const [x, y] = [luminance(a), luminance(b)]
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }
+/** How different two colours look: 0.02 can hardly be told, 0.2 is another colour. */
+const differs = (a: string, b: string) => {
+  const [p, q] = [a, b].map((hex) => {
+    const [l, c, h] = toOklch(hex)
+    return [l, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)] as const
+  })
+  return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])
+}
+/** What a ship flies over: the void, and the four lights of a galaxy. */
+const SKY = { void: PALETTE.void, blush: NEBULA.blush, magenta: NEBULA.magenta, violet: NEBULA.orchid, ice: NEBULA.ice }
+/** A cell of the ship from where it is seen: its character and its ground together. */
+const cellAt = (id: (typeof PAINT_IDS)[number], material: number, level: number) =>
+  blend(shipGrounds(id)[toneId(material, level)], shipTones(id)[toneId(material, level)], 0.45)
 const apart = (a: string, b: string) => {
   const [p, q] = [hexToRgb(a), hexToRgb(b)]
   return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])
 }
 
 describe("the paints", () => {
-  it("are six, with short names, and the first one is the sky's", () => {
+  it("are six, with short names, and the first one is white", () => {
     expect(PAINT_IDS).toHaveLength(6)
     expect(DEFAULT_PAINT).toBe("nacar")
     const names = PAINT_IDS.map((id) => PAINTS[id].name)
     expect(new Set(names).size).toBe(6)
     // Six of them share a phone's width.
     for (const name of names) expect(name.length).toBeLessThanOrEqual(6)
-    const { shadow, hull, trail } = PAINTS.nacar
-    expect([shadow, hull, ...trail]).toEqual(["#2A3040", PALETTE.ink, PALETTE.ink, NEBULA.ice, NEBULA.blush, NEBULA.hot])
+    expect(PAINTS.nacar.hull).toBe(PALETTE.ink)
+    // The visitor's choice is remembered by these.
+    expect(PAINT_IDS).toEqual(["nacar", "brasa", "marea", "jade", "cereza", "noche"])
+    expect(names).toEqual(["Nácar", "Brasa", "Marea", "Jade", "Cereza", "Noche"])
     expect(isPaintId("nacar")).toBe(true)
     expect(isPaintId("oro")).toBe(false)
     expect(isPaintId(null)).toBe(false)
@@ -48,13 +64,70 @@ describe("the paints", () => {
     expect(light[light.length - 1] / light[0]).toBeGreaterThan(5)
   })
 
-  it("the cabin's light is the same yellow in all of them", () => {
-    for (const id of PAINT_IDS) expect(shipTones(id)[toneId(2, 2)]).toBe(PALETTE.signal)
+  it.each(PAINT_IDS)("%s hides what is behind it, and every character is lighter than its ground", (id) => {
+    const [tones, grounds] = [shipTones(id), shipGrounds(id)]
+    expect(grounds).toHaveLength(tones.length)
+    for (let i = 0; i < tones.length; i++) {
+      // Six figures and no more: nothing of the sky comes through.
+      expect(grounds[i], `${i}`).toMatch(/^#[0-9a-f]{6}$/i)
+      expect(contrast(tones[i], grounds[i]), `${i}`).toBeGreaterThan(1.5)
+      expect(luminance(tones[i]), `${i}`).toBeGreaterThan(luminance(grounds[i]))
+    }
+    for (const material of [0, 1]) {
+      for (let i = 1; i < TONE_STEPS[material]; i++) {
+        expect(luminance(grounds[toneId(material, i)]), `${material} ${i}`).toBeGreaterThan(luminance(grounds[toneId(material, i - 1)]))
+      }
+    }
+  })
+
+  it.each(PAINT_IDS)("%s is cut out from the void and from every light of a galaxy", (id) => {
+    const tones = shipTones(id)
+    for (let i = 0; i < EDGE_TONES; i++) expect(shipGrounds(id)[EDGE_TONES + i]).toBe(PALETTE.void)
+    // The lit part of its rim, on the band of night it lies on.
+    for (const level of [TONE_STEPS[0] - 2, TONE_STEPS[0] - 1]) expect(contrast(tones[EDGE_TONES + level], PALETTE.void)).toBeGreaterThan(8)
+    // That band is what a bright gas ends at, and the rim itself what a dark one does.
+    for (const gas of [SKY.blush, SKY.ice]) expect(contrast(PALETTE.void, gas)).toBeGreaterThan(10)
+    for (const gas of [SKY.magenta, SKY.violet]) expect(contrast(tones[EDGE_TONES + TONE_STEPS[0] - 1], gas)).toBeGreaterThan(3.8)
+    for (const [name, gas] of Object.entries(SKY)) {
+      expect(Math.max(differs(cellAt(id, 0, 3), gas), differs(cellAt(id, 1, 3), gas)), name).toBeGreaterThan(0.19)
+    }
+  })
+
+  it("has no grey: what is not nearly white is full of colour", () => {
+    for (const id of PAINT_IDS) {
+      const { shadow, body, accent, glass } = PAINTS[id]
+      for (const hex of [shadow, body, accent, glass, ...shipGrounds(id).slice(0, toneId(2, 0))]) expect(toOklch(hex)[1], `${id} ${hex}`).toBeGreaterThan(0.03)
+    }
+  })
+
+  it("the green is the portals', and there is no mint beside the pink", () => {
+    for (const id of PAINT_IDS) {
+      const { shadow, body, hull, accent, glass, trail } = PAINTS[id]
+      for (const hex of [shadow, body, hull, accent, glass, ...trail]) {
+        const [, colour, hue] = toOklch(hex)
+        if (colour > 0.03) expect(hue < 108 || hue > 190, `${id} ${hex}`).toBe(true)
+      }
+    }
+  })
+
+  it.each(PAINT_IDS)("the flame of %s burns from white to its colour, on a ground of its own", (id) => {
+    const { trail } = PAINTS[id]
+    expect(contrast(trail[0], PALETTE.void)).toBeGreaterThan(17)
+    for (let i = 1; i < trail.length; i++) expect(luminance(trail[i])).toBeLessThan(luminance(trail[i - 1]))
+    expect(toOklch(trail[2])[1]).toBeGreaterThan(0.1)
+    TRAIL_SLOTS.forEach((slot, i) => {
+      const ground = trailGrounds(id)[i]
+      if (slot === "hot" || slot === "warm" || slot === "cool" || slot === "cold") expect(ground, slot).toMatch(/^#[0-9a-f]{6}$/i)
+      if (slot.startsWith("sky") || slot.startsWith("puff")) expect(ground, slot).toBeUndefined()
+    })
   })
 
   it("every paint has every tone, in the same places", () => {
     for (const id of PAINT_IDS) {
-      expect(shipTones(id)).toHaveLength(TONE_STEPS.reduce((a, b) => a + b, 0))
+      // Inside it, and then the same ones for its outline.
+      expect(EDGE_TONES).toBe(TONE_STEPS.reduce((a, b) => a + b, 0))
+      expect(shipTones(id)).toHaveLength(EDGE_TONES * 2)
+      expect(shipTones(id).slice(EDGE_TONES)).toEqual(shipTones(id).slice(0, EDGE_TONES))
       for (const tone of shipTones(id)) expect(tone).toMatch(/^#[0-9a-f]{6}$/i)
       expect(trailTones(id)).toHaveLength(TRAIL_SLOTS.length)
     }
@@ -70,6 +143,8 @@ describe("the paints", () => {
         if (a === b) continue
         const [p, q] = [look(a), look(b)]
         expect(p.reduce((sum, tone, i) => sum + apart(tone, q[i]), 0), `${a} ${b}`).toBeGreaterThan(0.6)
+        const parts = (["body", "accent", "glass"] as const).map((part) => differs(PAINTS[a][part], PAINTS[b][part]))
+        expect(parts.reduce((x, y) => x + y, 0), `${a} ${b}`).toBeGreaterThan(0.33)
       }
     }
   })
@@ -93,11 +168,11 @@ describe("the auras", () => {
   })
 })
 
-it("nothing outside the ship reads the old embers", () => {
+it("nothing is painted with the old embers", () => {
   const root = join(process.cwd(), "src")
   const readers = readdirSync(root, { recursive: true, encoding: "utf8" })
-    .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test.") && !file.startsWith("generated") && !file.startsWith("features/ship/"))
-    .filter((file) => /\b(PORTAL|EMBER_GAS)\b/.test(readFileSync(join(root, file), "utf8")))
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test.") && !file.startsWith("generated"))
+    .filter((file) => /\bPORTAL\b/.test(readFileSync(join(root, file), "utf8")))
   expect(readers).toEqual(["shared/lib/palette.ts"])
   const css = readFileSync(join(root, "app/globals.css"), "utf8")
   expect(css).not.toMatch(/#(ffc15e|f7b05b|f7934c|cc5803|1f1300|0a0600|532801)/i)

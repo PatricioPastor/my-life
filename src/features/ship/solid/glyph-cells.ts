@@ -21,8 +21,6 @@ export function createCells(cols: number, rows: number): GlyphCells {
 /** A cell the ship covers less than this is sky; once drawn, it stays until the ship covers clearly less. */
 const MIN_COVER = 0.34
 const KEEP_COVER = 0.26
-/** Covered this much, it is the inside of the ship. */
-const FULL_COVER = 0.86
 /** One surface this much nearer than the next (as a share of its scale) is a separate volume in front of it. */
 const CREASE_STEP = 0.022
 /** A step of light has to be passed by this much before a cell changes, so nothing boils while a ship turns slowly. */
@@ -54,8 +52,20 @@ export function bestGlyph(wanted: Float32Array, previous: number, from = 0, to =
   return previousScore > 0 && previousScore * EDGE_HOLD >= bestScore ? previous : best
 }
 
-/** Dimmest an outline can be. */
-const OUTLINE_LIGHT = 0.34
+/** How a solid is read into characters where two kinds of solid differ: a stone and a ship. */
+export interface Reading {
+  /** Covered this much, a cell is the inside of it. */
+  full: number
+  /** Dimmest an outline can be. */
+  outline: number
+  /** How much lighter an outline square to the light is. */
+  rim: number
+  /** Added to the tone of an outline, which has tones of its own; 0 is none. */
+  edge: number
+}
+const PLAIN: Reading = { full: 0.86, outline: 0.34, rim: 0, edge: 0 }
+/** What the covered half of a cell adds up to when it is square to the light. */
+const RIM_FULL = 1.4
 /** How much of a cell has to be behind for the contact line to be drawn there, and how much light the shade leaves. */
 const BEHIND_SHARE = 0.3
 const CREASE_LIGHT = 0.4
@@ -63,7 +73,12 @@ const sampleAt = (origin: number, width: number, i: number) => origin + Math.flo
 
 const wanted = new Float32Array(SAMPLES)
 const votes = new Float32Array(MATERIALS.length)
-const HULL = MATERIAL_ID.hull
+const WEIGHTS = MATERIALS.map((m) => (m === "hull" ? 1 : m === "lamp" ? 3 : 1.35))
+/** For each sample of a cell, how far it is from the side the light comes from: what is covered away from it faces it. */
+const AWAY = Float32Array.from({ length: SAMPLES }, (_, i) => {
+  const [x, y] = [((i % SAMPLES_X) + 0.5) / SAMPLES_X - 0.5, (Math.floor(i / SAMPLES_X) + 0.5) / SAMPLES_Y - 0.5]
+  return x * 0.63 + y * 0.78
+})
 
 /** The character for a cell the border of the ship crosses: ink belongs along the border, on the ship's side of it. */
 function outlineGlyph({ near, width, height }: Raster, col: number, row: number, previous: number): number {
@@ -101,8 +116,15 @@ function creaseGlyph({ near, solid, width }: Raster, origin: number, nearest: nu
   return behind >= SAMPLES * BEHIND_SHARE ? bestGlyph(wanted, previous, 0, STRAIGHT) : BLANK
 }
 
+/** How squarely a border faces the light, from 0 (away from it, or along it) to 1. */
+function facing(near: Float32Array, origin: number, width: number): number {
+  let toLight = 0
+  for (let i = 0; i < SAMPLES; i++) if (near[sampleAt(origin, width, i)] > 0) toLight += AWAY[i]
+  return Math.min(Math.max(toLight / RIM_FULL, 0), 1)
+}
+
 /** Turns the samples into characters. `glow` (0 to 1) is how hard the engines are burning. */
-export function readCells(raster: Raster, cells: GlyphCells, glow: number): void {
+export function readCells(raster: Raster, cells: GlyphCells, glow: number, { full, outline, rim, edge }: Reading = PLAIN): void {
   const { cols, rows, width, near, light, material, area } = raster
   const left = Math.floor(area[0] / SAMPLES_X)
   const right = Math.ceil(area[2] / SAMPLES_X)
@@ -130,7 +152,7 @@ export function readCells(raster: Raster, cells: GlyphCells, glow: number): void
           sum += light[at]
           // Small parts (windows, lamps) would lose every vote against the hull around them.
           const of = material[at]
-          votes[of] += of === HULL ? 1 : 1.35
+          votes[of] += WEIGHTS[of]
           if (depth > nearest) nearest = depth
           if (depth < farthest) farthest = depth
         }
@@ -144,14 +166,17 @@ export function readCells(raster: Raster, cells: GlyphCells, glow: number): void
       for (let m = 1; m < votes.length; m++) if (votes[m] > votes[kind]) kind = m
       const lit = sum / covered
       const steps = TONE_STEPS[kind]
-      const previousTone = previous === BLANK ? -1 : cells.tones[cell] - toneId(kind, 0)
+      const border = covered < SAMPLES * full
+      const base = toneId(kind, 0) + (border ? edge : 0)
+      const previousTone = previous === BLANK ? -1 : cells.tones[cell] - base
 
       let level = kind === MATERIAL_ID.nozzle ? glow * 0.75 + lit * 0.25 : lit
-      if (covered < SAMPLES * FULL_COVER) {
+      if (border) {
         cells.glyphs[cell] = outlineGlyph(raster, col, row, previous)
         // Barely covered cells are dimmer, which softens the border; none goes dark, or the shadow side would melt into
         // the sky.
-        level = Math.max(level * Math.min(0.5 + (0.7 * covered) / SAMPLES, 1), OUTLINE_LIGHT)
+        level = Math.max(level * Math.min(0.5 + (0.7 * covered) / SAMPLES, 1), outline)
+        if (rim > 0) level = Math.min(level + rim * facing(near, origin, width), 1)
       } else {
         const crease = nearest - farthest > CREASE_STEP * nearest ? creaseGlyph(raster, origin, nearest, previous) : BLANK
         if (crease !== BLANK) {
@@ -162,7 +187,7 @@ export function readCells(raster: Raster, cells: GlyphCells, glow: number): void
           cells.glyphs[cell] = LIGHT_IDS[holdLevel(level * ramp - 0.5, LIGHT_IDS.indexOf(previous), ramp)]
         }
       }
-      cells.tones[cell] = toneId(kind, holdLevel(level * steps - 0.5, previousTone, steps))
+      cells.tones[cell] = base + holdLevel(level * steps - 0.5, previousTone, steps)
     }
   }
 }

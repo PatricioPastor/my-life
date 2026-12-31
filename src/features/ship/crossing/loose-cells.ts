@@ -3,7 +3,7 @@ import { BLANK, type GlyphCells } from "../solid/glyph-cells"
 import { LIGHT_IDS } from "../solid/glyph-shapes"
 import { MATERIAL_ID } from "../solid/mesh"
 import type { CellFrame } from "../solid/cell-canvas"
-import { toneId } from "../solid/tones"
+import { EDGE_TONES, toneId } from "../solid/tones"
 
 /**
  * The ship coming apart into its own characters: each one leaves its cell, turns round what the ship is going into and
@@ -38,10 +38,10 @@ const RETURNS = 3.2
 /** How far round it goes on its way, and how wide it swings out, in px. */
 const SPIN = 4.4
 const SWING = 34
-/** Behind each one, where it was: how far back along its way, and how it looks there. */
+/** Behind each one, where it was: how far back along its way, and how it looks there: only ink, as an outline. */
 const ECHOES = [
-  { back: 0.1, glyph: LIGHT_IDS[0], tone: toneId(MATERIAL_ID.trim, 2) },
-  { back: 0.05, glyph: LIGHT_IDS[1], tone: toneId(MATERIAL_ID.trim, 4) },
+  { back: 0.1, glyph: LIGHT_IDS[0], tone: EDGE_TONES + toneId(MATERIAL_ID.trim, 2) },
+  { back: 0.05, glyph: LIGHT_IDS[1], tone: EDGE_TONES + toneId(MATERIAL_ID.trim, 4) },
 ] as const
 /** From this far away it goes nearly straight: turning round it would cross the whole screen. */
 const FAR = 110

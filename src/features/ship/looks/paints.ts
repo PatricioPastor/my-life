@@ -1,38 +1,53 @@
-import { EMBER_GAS, NEBULA, PALETTE, PORTAL } from "@/shared/lib/palette"
+import { PALETTE } from "@/shared/lib/palette"
 
-/** The colours a visitor can give the ship. Each one is a few of them; every tone of the hull lies between two. */
+/** The colours a visitor can give the ship. Each one is a few of them; every tone of the ship comes from these. */
 export const PAINT_IDS = ["nacar", "brasa", "marea", "jade", "cereza", "noche"] as const
 export type PaintId = (typeof PAINT_IDS)[number]
 
 export interface Paint {
   /** Six characters at most: six of them share a phone's width. */
   name: string
-  /** The side away from the light: faint, and never black. */
+  /** The side of the hull away from the light: deep, and full of colour. */
   shadow: string
-  /** What it is painted with, seen at half light. */
+  /** What the hull is painted with, seen at half light. */
   body: string
   /** Where the light falls full on it. */
   hull: string
   /** The wings, the tail and the spine. */
   accent: string
-  /** What the engines blow, from the mouth to the end. */
+  /** The glass of the cockpit. */
+  glass: string
+  /** What the engines blow, from the mouth to the end; their rims are the last but one. */
   trail: readonly [string, string, string, string]
 }
 
-const [GOLD, CLAY, SANDY, BRONZE] = PORTAL.rings
+const { ink: INK } = PALETTE
 
 export const PAINTS: Record<PaintId, Paint> = {
-  // The sky's own light: white, and then what a galaxy makes of it on its way out.
   nacar: {
-    name: "Nácar", shadow: "#2A3040", body: "#9FB2CE", hull: PALETTE.ink, accent: NEBULA.ice,
-    trail: [PALETTE.ink, NEBULA.ice, NEBULA.blush, NEBULA.hot],
+    name: "Nácar", shadow: "#3A34E0", body: "#B0C8FF", hull: INK, accent: "#FF5A1F", glass: "#19D8FF",
+    trail: [INK, "#8CF3FF", "#1FB6FF", "#4A4DFF"],
   },
-  // As it was when the sky was embers.
-  brasa: { name: "Brasa", shadow: EMBER_GAS.dusk, body: CLAY, hull: PALETTE.ink, accent: SANDY, trail: [PALETTE.ink, GOLD, SANDY, BRONZE] },
-  marea: { name: "Marea", shadow: "#1C2470", body: "#2F62F5", hull: "#C4D9FF", accent: "#5FE6FF", trail: ["#F2FBFF", "#7FE6FF", "#4C8DFF", "#3B48D6"] },
-  jade: { name: "Jade", shadow: "#0D3D38", body: "#12A67A", hull: "#C6FBDD", accent: "#DDF56A", trail: ["#F6FFE3", "#CDF36B", "#3CCB8C", "#157A6A"] },
-  cereza: { name: "Cereza", shadow: "#5A1632", body: "#EA2A5C", hull: "#FFCDD8", accent: "#FFF1E2", trail: ["#FFF6F0", "#FFA9B8", "#F2476F", "#971D4B"] },
-  noche: { name: "Noche", shadow: "#2E2B40", body: "#55506B", hull: "#CFC9E4", accent: "#9458FF", trail: ["#FBF4FF", "#D7A8FF", "#9B6BFF", "#5636C2"] },
+  brasa: {
+    name: "Brasa", shadow: "#A3230A", body: "#FF7A14", hull: "#FFE6A0", accent: "#FF3A22", glass: "#4DEBFF",
+    trail: [INK, "#FFE07A", "#FF9A1F", "#F0420C"],
+  },
+  marea: {
+    name: "Marea", shadow: "#0F2BB8", body: "#1676FF", hull: "#BFF6FF", accent: "#FF7440", glass: PALETTE.signal,
+    trail: ["#F2FFFF", "#7DF0FF", "#1E9BFF", "#2340F0"],
+  },
+  jade: {
+    name: "Jade", shadow: "#04566E", body: "#00AFC0", hull: "#D2FBFF", accent: "#FFB01F", glass: "#FF7F5C",
+    trail: ["#F4FFFF", "#8DF5F5", "#00C2CF", "#056F8E"],
+  },
+  cereza: {
+    name: "Cereza", shadow: "#8A0A22", body: "#F5122E", hull: "#FFC2AC", accent: "#FFE7A6", glass: "#6FE9FF",
+    trail: ["#FFFAF2", "#FFC98F", "#FF5140", "#C20A2E"],
+  },
+  noche: {
+    name: "Noche", shadow: "#3418B4", body: "#6A35FF", hull: "#DCD2FF", accent: "#22F0FF", glass: "#FF6AD5",
+    trail: ["#FFFFFF", "#D9C2FF", "#9A5CFF", "#5A22E8"],
+  },
 }
 
 export const DEFAULT_PAINT: PaintId = "nacar"

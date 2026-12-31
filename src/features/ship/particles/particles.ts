@@ -35,8 +35,20 @@ export function trailTones(id: PaintId): readonly string[] {
 }
 const SKY_DIM = "#4d4a7a"
 
+/**
+ * What is under the characters of a flame and of a shot: a block of its next colour, so it burns over a galaxy as over
+ * the void. Its last ember, a puff and the sky's own are only characters.
+ */
+export function trailGrounds(id: PaintId): readonly (string | undefined)[] {
+  const { trail: [, warm, cool, cold] } = PAINTS[id]
+  const under: Partial<Record<TrailSlot, string>> = {
+    hot: warm, warm: cool, cool: cold, cold: mix(PALETTE.void, cold, 0.5),
+  }
+  return TRAIL_SLOTS.map((slot) => under[slot])
+}
+
 const LOOKS: Record<ParticleKind, Look> = {
-  exhaust: { glyphs: ["#", "*", "*", "+", ":", "."], tones: ["hot", "warm", "warm", "cool", "cool", "cold", "cold", "gone"], drag: 2.6 },
+  exhaust: { glyphs: ["@", "#", "#", "*", "*", "+", ":", "."], tones: ["hot", "hot", "warm", "warm", "cool", "cool", "cold", "cold", "gone"], drag: 2.6 },
   puff: { glyphs: ["o", "o", ":", "."], tones: ["puff", "puff thin", "puff last"], drag: 4.2 },
   spark: { glyphs: [""], tones: ["hot", "warm", "cool", "cold"], drag: 3 },
   dust: { glyphs: [".", "+", ".", "."], tones: ["sky dim", "sky ice", "sky cyan", "sky dim"], drag: 2.4 },
@@ -76,6 +88,10 @@ const at = <T,>(list: readonly T[], share: number) => list[Math.min(Math.floor(s
 /** How far the ship's passing reaches the dust. */
 const WAKE_PX = 74
 const WAKE_PUSH = 1500
+/** What a flame drags behind it is where it was this many seconds before. */
+const DRAG_S = 0.03
+/** Only while it burns hot: later it is sparks, each on its own. */
+const DRAGS = 0.4
 /** How hard a mote is called back to its place. */
 const HOMING = 26
 
@@ -90,7 +106,7 @@ export function createPool(capacity: number): Pool {
   const lineIds = new Map(LINES.map((g) => [g as string, PARTICLE_GLYPHS.indexOf(g)]))
   const drags = KINDS.map((k) => LOOKS[k].drag)
   const across = KINDS.map((k) => LOOKS[k].across === true)
-  const [DUST, MOTE] = [KINDS.indexOf("dust"), KINDS.indexOf("mote")]
+  const [EXHAUST, DUST, MOTE] = [KINDS.indexOf("exhaust"), KINDS.indexOf("dust"), KINDS.indexOf("mote")]
   return {
     capacity,
     get alive() {
@@ -143,6 +159,11 @@ export function createPool(capacity: number): Pool {
         if (life[i] === 0) continue
         const share = age[i] / life[i]
         const glyph = at(glyphIds[kind[i]], share)
+        if (kind[i] === EXHAUST && share > 0.04 && share < DRAGS) {
+          // A flame is longer than one character: it drags its next colour behind.
+          const [bx, by] = [x[i] - vx[i] * DRAG_S, y[i] - vy[i] * DRAG_S]
+          if (Math.abs(bx - x[i]) + Math.abs(by - y[i]) > 2) draw(bx, by, at(glyphIds[EXHAUST], share + 0.12), at(toneIds[EXHAUST], share + 0.12))
+        }
         const line = across[kind[i]] ? lineGlyph(-vy[i], vx[i]) : lineGlyph(vx[i], vy[i])
         draw(x[i], y[i], glyph < 0 ? lineIds.get(line)! : glyph, at(toneIds[kind[i]], share))
       }

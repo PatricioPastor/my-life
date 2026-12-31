@@ -38,6 +38,7 @@ function ballena(m: MeshBuilder): readonly Vec3[] {
       { at: s * 0.78, a: -0.44, b: -0.24, ra: 0.37, rb: 0.1, n: 2.8 },
       { at: s * 1.04, a: -0.52, b: -0.22, ra: 0.27, rb: 0.08, n: 2.8 },
     ], "trim", 10)
+    m.ellipsoid([-0.5, s * 1.02, -0.18], [0.14, 0.09, 0.1], "lamp", 6, 4)
     m.loft("x", [
       { at: -1.04, a: s * 0.22, ra: 0.18, rb: 0.18 }, { at: -0.7, a: s * 0.22, ra: 0.19, rb: 0.19 },
     ], "nozzle", 10)
@@ -63,6 +64,7 @@ function grillo(m: MeshBuilder): readonly Vec3[] {
       { at: s * 0.58, a: -0.32, b: 0.03, ra: 0.34, rb: 0.14 },
       { at: s * 0.94, a: -0.48, b: 0.08, ra: 0.23, rb: 0.1 },
     ], "trim", 10)
+    m.ellipsoid([-0.48, s * 0.93, 0.1], [0.14, 0.09, 0.1], "lamp", 6, 4)
   })
   return [[-1.02, 0, 0]]
 }
@@ -76,6 +78,7 @@ function mula(m: MeshBuilder): readonly Vec3[] {
     m.loft("x", [
       { at: -1, a: s * out, ra: 0.23, rb: 0.23 }, { at: -0.78, a: s * out, ra: 0.18, rb: 0.18 },
     ], "nozzle", 8)
+    m.ellipsoid([0.18, s * (out + 0.06), 0.24], [0.12, 0.09, 0.08], "lamp", 6, 4)
   })
   m.loft("y", [
     { at: -0.62, a: -0.2, b: 0.04, ra: 0.38, rb: 0.16, n: 3 }, { at: 0.62, a: -0.2, b: 0.04, ra: 0.38, rb: 0.16, n: 3 },
@@ -95,6 +98,7 @@ function aro(m: MeshBuilder): readonly Vec3[] {
     m.loft("x", [
       { at: -1.04, a: s * 0.34, ra: 0.15, rb: 0.15 }, { at: -0.6, a: s * 0.34, ra: 0.17, rb: 0.17 },
     ], "nozzle", 8)
+    m.ellipsoid([0, s * 0.84, 0.13], [0.14, 0.1, 0.09], "lamp", 6, 4)
   })
   return [[-1.06, -0.34, 0], [-1.06, 0.34, 0]]
 }

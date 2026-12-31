@@ -6,9 +6,9 @@
 export type Vec3 = readonly [number, number, number]
 
 /** What a surface is made of; each one has its own light and its own characters (glyph-cells.ts). */
-export const MATERIALS = ["hull", "trim", "glass", "nozzle", "port"] as const
+export const MATERIALS = ["hull", "trim", "glass", "nozzle", "port", "lamp"] as const
 export type Material = (typeof MATERIALS)[number]
-export const MATERIAL_ID: Record<Material, number> = { hull: 0, trim: 1, glass: 2, nozzle: 3, port: 4 }
+export const MATERIAL_ID: Record<Material, number> = { hull: 0, trim: 1, glass: 2, nozzle: 3, port: 4, lamp: 5 }
 
 export interface Mesh {
   positions: Float32Array
