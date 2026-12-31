@@ -50,6 +50,15 @@ export function planetBox({ x, y, radius }: Planet, width: number, height: numbe
   return { left: cx - r, top: cy - r, right: cx + r, bottom: cy + r }
 }
 
+/** The planet leans less than the stars do: it is farther (the depths of `shift` in shaders.ts, 0.8 and 1.2). */
+const PLANET_LEANS = 0.8 / 1.2
+
+/** The planet right where it is drawn, `lean` being that of the stars: what rings round it must be round it. */
+export function planetDisc(planet: Planet, width: number, height: number, pan: Offset, lean: Offset): Offset & { radius: number } {
+  const { left, right, top, bottom } = planetBox(planet, width, height, pan)
+  return { x: (left + right) / 2 + lean.x * PLANET_LEANS, y: (top + bottom) / 2 + lean.y * PLANET_LEANS, radius: (right - left) / 2 }
+}
+
 /**
  * Everything the memory orb must keep clear of while it floats over the sky: the facet stars with their
  * labels, the calm corners and the planet. Boxes in CSS px, y down, on the screen: `pan` is how far the sky has been

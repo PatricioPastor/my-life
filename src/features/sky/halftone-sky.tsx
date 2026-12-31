@@ -72,7 +72,7 @@ export function HalftoneSky({
   const [failed, setFailed] = useState(false)
   const failedRef = useRef(false)
 
-  const params = useMemo(() => resolveSkyParams(pixel === undefined ? {} : { pixel }), [pixel])
+  const params = useMemo(() => resolveSkyParams({ pixel }), [pixel])
 
   // The render loop reads the latest props through this ref, so a prop change never restarts WebGL.
   const live = useRef({ params, anchors, hidden, allowSparkles, pan, onLayerShift, onQuality, onUnavailable, onReady })
@@ -143,7 +143,7 @@ export function HalftoneSky({
         <div
           data-testid="sky-fallback"
           className="absolute inset-0"
-          style={{ background: skyFallbackGradient(params) }}
+          style={{ backgroundColor: params.voidColor, backgroundImage: skyFallbackGradient(params) }}
         />
       )}
       {children}

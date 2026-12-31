@@ -18,11 +18,12 @@ Three things follow from that:
 
 ## Color
 
-- Neutral black void, light ink, and white light split as by a prism: white where it is dense, then light blue, green and pink in its rims, always in that order.
-- White leads at every moment. The three colors are light and thin; dimmed or mixed into a full rainbow they are wrong. No yellow, orange or red in the sky, the stars or the portals.
-- A star, its name and the title of its place share one color. Words over the gas stand on a soft patch of void.
+- Neutral black void, light ink, and white light split as by a prism: a white edge, then light blue, green and pink, always in that order.
+- The sky is a thin veil, like a film of soap: long bands on mostly void, a few strong and most faint. White is their edge, a line and never an area. No yellow, orange or red in the sky, the stars or the portals.
+- Pink is always in sight in the bands. Under a third of the sky is lit; the calm void is where other things live.
+- A star, its name and the title of its place share one color. Words over the veil stand on a soft patch of void.
 - `--signal` yellow marks what matters: the primary action, focus, a marked phrase. It is a border or a line, never a fill or a long text.
-- One accent per scene. The memories are another place: no white cloud there, but deep blue, violet and magenta light.
+- One accent per scene. The memories are another place: no veil there, but deep blue, violet and magenta light.
 - Never tell a state with color alone. A locked star also has a padlock and a dashed ring.
 
 ## Type
@@ -49,6 +50,7 @@ Three things follow from that:
 - Characters follow the form they draw: around a ring, along a branch.
 - Each material or place may have its own alphabet.
 - Density makes the light. Shadow is empty black, not gray characters.
+- The veil's colors are dots; its white edge is a smooth line. What touches it, a pointer, a star or a shot, only bends the bands it has: it never adds, breaks or knots one, and it is over in about two seconds.
 - Never use glyph art for something that has to be read or pressed.
 
 ## Motion
@@ -75,6 +77,7 @@ The sky has no end. The visitor moves it by going to the screen's edges, draggin
 
 - The world is about 2.6 screens wide and 2.2 tall before it comes around, 2.6 on a side under 640 px. The resting view still has everything that matters: nothing outside it is needed.
 - Coming around is never seen: no jump, no seam, nothing popping in or out on the screen.
+- The veil never repeats, however far one goes. Its bands settle on the way, so any view has a few and mostly void.
 - It moves as one picture and stays where it is left. The mouse moves it only by staying a moment in the outer strip, slowly at first; never over a control, and never as the pointer just crosses to leave the window.
 - What hangs in the sky moves with it. What is a control stays, and a name fades before it touches the edge.
 - No minimap or marks. One hint, once. When no star is in sight, one quiet word offers the way back. What is hidden far away is never announced.
@@ -101,7 +104,7 @@ The ship is the visitor inside the sky. It is a way to explore, never the only w
 - It has weight: it gathers speed, slides a little in the turns, brakes over a distance and rebounds softly at the edges. With nothing pressed it settles soon and is completely still.
 - Particles answer to something that happened: thrust, braking, a bump, a shot. Never decoration on a loop.
 - Its sound is quiet, made in the browser, starts only when the visitor takes the controls or chooses a ship, and is silenced from its cabin. It is silent while an entry's audio plays. Nothing depends on hearing it.
-- It has six paints: Nácar (the sky's own light, and the first one), Brasa, Marea, Jade, Cereza and Noche. Each one is a shadow, a body, a hull and an accent, and the trail, the shots and the sparks leave in it. Every step of the hull is lighter than the last, on the void and over white gas. The cabin light is `--signal` in all of them. The trail dies out in under a second.
+- It has six paints: Nácar (the sky's own light, and the first one), Brasa, Marea, Jade, Cereza and Noche. Each one is a shadow, a body, a hull and an accent, and the trail, the shots and the sparks leave in it. Every step of the hull is lighter than the last, on the void and over the veil. The cabin light is `--signal` in all of them. The trail dies out in under a second.
 - It may wear an aura, none at first: a halo, an orbit that passes behind and in front of it, or a prism whose colors slide with speed and turning. It is made of the ship's own characters, answers to thrust and to shots, and needs its own room to rest; where there is none, the ship goes without. Still with less motion, and nothing at all when it is off.
 - The ship, its paint and its aura are remembered on that device.
 - Touching it opens its cabin: the sky goes quiet and the real ship comes close and turns in the middle, with everything it can be around it. A change is seen on it at once, never in a preview. "Pilotar" is the only button with a border; who is here, the session and the options are one quiet line at the foot.

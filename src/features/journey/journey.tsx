@@ -58,7 +58,7 @@ import {
   ORB_RETURN_REDUCED_MS,
   ORB_WARP_MS,
 } from "./portal-timing"
-import { planetBox, skyKeepOut, tagKeepOut } from "./sky-keep-out"
+import { planetBox, planetDisc, skyKeepOut, tagKeepOut } from "./sky-keep-out"
 import { starCopy } from "./star-copy"
 import { themeVars } from "./theme"
 import { useSkyPan } from "./use-sky-pan"
@@ -386,8 +386,7 @@ export function Journey({
         const bells: Bell[] = targets().map(({ id, kind, box, core }) => ({ id, x: box.left, y: box.top, radius: kind === "star" ? STAR_BELL_PX : core }))
         if (planet) {
           const { width, height } = pan.size()
-          const { left, right, top, bottom } = planetBox(planet, width, height, pan.offset())
-          bells.push({ id: PLANET_BELL, x: (left + right) / 2, y: (top + bottom) / 2, radius: (right - left) / 2 })
+          bells.push({ id: PLANET_BELL, ...planetDisc(planet, width, height, pan.offset(), parallaxRef.current.state) })
         }
         return bells
       },

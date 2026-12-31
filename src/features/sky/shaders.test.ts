@@ -34,7 +34,9 @@ describe("buildSkyFragment", () => {
       "uDpr",
       "uTime",
       "uPointer",
-      "uPointerOn",
+      "uStir",
+      "uRing",
+      "uGas",
       "uLook",
       "uSparkCount",
       "uSpark",
@@ -66,11 +68,10 @@ describe("buildSkyFragment", () => {
     expect(src).toContain("starTint(floor(h2 * 4.0))")
   })
 
-  it("carves a dark halo around each sparkle instead of brightening the gas under it", () => {
-    const field = src.slice(src.indexOf("vec3 field("), src.indexOf("void main()"))
-    expect(field).not.toContain("d += exp(-dist")
-    expect(field).toContain("d -= exp(-(dist * dist)")
-    expect(field).toContain("clamp(d, 0.0, 1.0)")
+  it("parts the film around each sparkle instead of brightening it", () => {
+    const film = src.slice(src.indexOf("vec2 film("), src.indexOf("vec2 planetFilm("))
+    expect(film).toContain("light *= 1.0 - min(exp(-(dist * dist) / (halo * halo))")
+    expect(film).not.toContain("light +=")
   })
 
   it("draws the sparkle cores porcelain, with the facet tint on spikes and glow", () => {
@@ -94,12 +95,10 @@ describe("buildSkyFragment", () => {
     expect(src).toMatch(/uniform vec4 uFocusArms;/)
   })
 
-  it("dims only the gas with the focus amount, leaving stars and sparkles alone", () => {
-    const field = src.slice(src.indexOf("vec3 field("), src.indexOf("void main()"))
-    expect(field).toContain("1.0 - 0.4 * uFocusAmount")
-    expect(field.indexOf("gasDim")).toBeLessThan(field.indexOf("d -= exp(-(dist * dist)"))
-    const main = src.slice(src.indexOf("void main()"))
-    expect(main).not.toContain("gasDim")
+  it("dims only the film with the focus amount, leaving stars and sparkles alone", () => {
+    const film = src.slice(src.indexOf("vec2 film("), src.indexOf("vec2 planetFilm("))
+    expect(film).toContain("light *= (1.0 - 0.4 * uFocusAmount)")
+    expect(src.slice(src.indexOf("vec2 planetFilm("))).not.toContain("0.4 * uFocusAmount")
   })
 
   it("reveals only the focused anchor, with orbiting particles driven by the focus clock", () => {
@@ -133,14 +132,12 @@ describe("buildSkyFragment", () => {
     expect(src).toMatch(/uniform vec4 uOrbLens;/)
   })
 
-  it("holds the cursor light and the gas back around a peeking orb, so no bright backdrop dulls it", () => {
-    const field = src.slice(src.indexOf("vec3 field("), src.indexOf("void main()"))
-    // The lamp is attenuated by the orb's shield before it lights or pushes the gas.
-    expect(field).toContain("uOrbLens.w")
-    expect(field.indexOf("uOrbLens.w")).toBeLessThan(field.indexOf("float lamp"))
-    expect(field).toMatch(/lamp \*= 1\.0 - /)
-    // The shield never touches the star halos or the focus dim: those are added separately.
-    expect(field.indexOf("lamp *=")).toBeLessThan(field.indexOf("gasDim"))
+  it("holds the hand and the film back around a peeking orb, so nothing bright behind it dulls it", () => {
+    const film = src.slice(src.indexOf("vec2 film("), src.indexOf("vec2 planetFilm("))
+    expect(film).toContain("float shield = uOrbLens.w *")
+    expect(film).toContain("pushed(pos, shield)")
+    expect(film).toMatch(/float near = .*\(1\.0 - shield\)/)
+    expect(film).toContain("(1.0 - 0.8 * shield)")
   })
 
   it("draws the lens as a smooth sphere of its own: void, round motes, two tiny orbs, a fresnel rim and a specular", () => {
@@ -173,28 +170,37 @@ describe("the two-pass sky", () => {
   const screen = buildScreenFragment()
   const single = buildSkyFragment()
 
-  it("runs the field only in the cell pass, never per screen pixel", () => {
-    expect(count(cells, "= field(")).toBe(1)
-    expect(screen).not.toContain("field(")
-    expect(screen).not.toContain("fbm(")
+  it("works the film out only in the cell pass, never per screen pixel", () => {
+    expect(count(cells, ": film(cellC, resCss)")).toBe(1)
+    for (const costly of ["film(", "vnoise(", "swell("]) expect(screen, costly).not.toContain(costly)
     expect(screen).toContain("texelFetch(uCells")
   })
 
   it("carries the cells in an integer format, exact enough and core in WebGL2", () => {
     expect(screen).toContain("uniform highp usampler2D uCells;")
-    expect(cells).toContain("out uvec4 frag;")
-    expect(cells).toContain("packHalf2x16(")
-    expect(screen).toContain("unpackHalf2x16(")
+    expect(cells).toContain("out uvec2 frag;")
+    expect(cells).toContain("look.phase * 2048.0")
+    expect(screen).toContain("float(t & 65535u) / 2048.0")
   })
 
   it("shares its code with the single pass, so the fallback cannot drift from it", () => {
     const body = (src: string, from: string, to: string) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)))
-    expect(body(cells, "vec3 field(", "uvec4 writeCell(").trim()).toBe(body(single, "vec3 field(", "// Erratic pixel motes").trim())
+    expect(body(cells, "vec2 film(", "uvec2 writeCell(").trim()).toBe(body(single, "vec2 film(", "// What the film leaves in the dark").trim())
+    expect(body(screen, "vec3 veil(", "// Erratic pixel motes")).toBe(body(single, "vec3 veil(", "// Erratic pixel motes"))
     expect(body(screen, "vec3 starAcc", "frag =")).toBe(body(single, "vec3 starAcc", "frag ="))
   })
 
+  it("leaves most pixels with one read: only where a band crosses it reads the three cells beside, and only dust looks for dust", () => {
+    const main = screen.slice(screen.indexOf("void main()"))
+    expect(count(main, "readCell(")).toBe(1)
+    expect(count(main, "readFilm(")).toBe(3)
+    expect(main.indexOf("if (look.band && look.light > 0.0) {")).toBeLessThan(main.indexOf("readFilm("))
+    expect(main).toContain("if (look.dust) for (int l = 0; l < 3; l++) {")
+    expect(cells).toContain("dusty(a, l) || dusty(b, l) ||")
+  })
+
   it("works out per cell which sparkles reach it, always counting the focused one", () => {
-    const near = cells.slice(cells.indexOf("uint sparksNear("), cells.indexOf("CellLook cellLook("))
+    const near = cells.slice(cells.indexOf("uint sparksNear("), cells.indexOf("Cell cellLook("))
     expect(near).toContain("i == uFocusIndex ||")
     expect(near).toContain("onRay ||")
     expect(screen).not.toContain("sparksNear(")
@@ -205,7 +211,7 @@ describe("the two-pass sky", () => {
     expect(loop).toContain("(look.sparks & (1u << uint(i))) == 0u) continue;")
   })
 
-  it("skips a star's clearing in the gas once it is far", () => {
+  it("skips a star's clearing in the film once it is far", () => {
     expect(cells).toMatch(/if \(dist > [\d.]+ \* halo\) continue;/)
   })
 })
@@ -225,40 +231,30 @@ describe("the pan in the shaders", () => {
 
   it("reads the cell the first pass drew for that place of the sky", () => {
     expect(cells).toContain("cellLook(floor(gl_FragCoord.xy) + uCellFrom, uRes / uDpr)")
-    expect(screen).toContain("readCell(ivec2(cell - uCellFrom))")
+    expect(screen).toContain("Cell look = readCell(cell);")
+    expect(screen).toContain("texelFetch(uCells, ivec2(cell - uCellFrom), 0)")
     expect(single).toContain("cellLook(cell, resCss)")
   })
 })
 
-describe("the film in the shaders", () => {
+describe("the bands of the film", () => {
   const cells = buildCellFragment()
   const screen = buildScreenFragment()
 
-  it("splits the light in OKLab, and only in the cell pass", () => {
-    expect(count(cells, "vec3 filmLab(")).toBe(1)
-    expect(count(cells, "vec3 srgbOf(")).toBe(1)
-    expect(screen).not.toContain("filmLab(")
-    expect(screen).not.toContain("srgbOf(")
+  it("go from white to light blue, green and pink, always in that order", () => {
+    expect(screen).toContain("uStarTints[s < 0.36 ? 0 : s < 0.62 ? 1 : 2]")
+    expect(screen).toContain("mix(uStarTints[0], uStarTints[3],")
   })
 
-  it("costs the screen pass no texture read, and the field no octave", () => {
-    expect(count(screen, "texelFetch(")).toBe(1)
-    expect(count(cells, "texelFetch(")).toBe(0)
-    // Its declaration, the two of the warp, the gas, the zone's tone and the planet's surface.
-    expect(count(cells, "fbm(")).toBe(6)
+  it("are only ever moved, by the hand, a ring or a shot: none of them adds a contour of its own", () => {
+    const film = cells.slice(cells.indexOf("vec2 film("), cells.indexOf("vec2 planetFilm("))
+    const counted = film.slice(film.indexOf("float level ="))
+    expect(film).toContain("vec2 uv = (pos - push.xy - 0.5 * resCss) / minSide;")
+    for (const touch of ["push", "near", "uStir", "uRing", "uRipple"]) expect(counted, touch).not.toContain(touch)
   })
 
-  it("takes the hue from the gas itself, not from its dithered level, so neighbours never jump", () => {
-    const look = cells.slice(cells.indexOf("CellLook cellLook("), cells.indexOf("uvec4 writeCell("))
-    expect(look).toContain("float thick = g.x / uBody;")
-    expect(look).toContain("filmLab(thick,")
-    expect(cells).toContain("uniform float uBody;")
-    expect(look).not.toMatch(/filmLab\([^)]*level/)
-  })
-
-  it("sends its colours already in OKLab", () => {
-    for (const key of ["filmSkyColor", "filmLeafColor", "filmRoseColor", "filmPearlColor"]) {
-      expect(SKY_UNIFORM_SLOTS.find(([k]) => k === key)?.[1], key).toBe("k")
-    }
+  it("part around the planet, which is drawn with the same ones", () => {
+    expect(cells).toContain("light *= smoothstep(planet.z + PLANET_ROOM,")
+    expect(count(screen, "veil(phase, lit, steep, at,")).toBe(2)
   })
 })

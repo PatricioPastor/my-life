@@ -43,8 +43,8 @@
 - [x] **T4** (S10) Prismatic galaxy: variants on the real sky, the user picks, then build it.
 - [x] **T5** (S11) Ship paint and auras.
 - [x] **T6** (S12-S14, S16, S17) Controls, shooting, cursor, disintegration. S15 (the menu) goes with T5.
-- [ ] **T7** (S18) Lighter nebula: textures on the real sky, the user picks.
-- [ ] **T8** (S19, S20, S22) Endless sky, edge scrolling, an easy ship to grab, the audit.
+- [x] **T7** (S18) Lighter nebula: textures on the real sky, the user picks.
+- [x] **T8** (S19, S20, S22) Endless sky, edge scrolling, an easy ship to grab, the audit.
 - [ ] **T9** (S21, S23) Portals and rocks. S24 goes with T7.
 - [ ] **T3** Verify, measure, deliver.
 
@@ -75,3 +75,5 @@
   - `feat/prism` (worktree `/var/tmp/ml-prism`): the Veil, published, plus T9's first pieces (rocks, portal disc) as work in progress, not used by the site.
   - Merging: the Veil reads position only through `uPan` and `uCellFrom`; keep the even `firstCell` and its four spare rows; change `dusty` in the shader and `loose-stars.ts` together; the gas and dust do not wrap.
   - Scratch copies: /var/tmp/ml-cabina.BsN8 /var/tmp/ml-cabina.CiRHnL /var/tmp/ml-live-profile /var/tmp/ml-mundo.m1rd /var/tmp/ml-prism /var/tmp/ml-rocas.ucK3 
+- **L22 (2026-12-31):** T8 merged with the Veil: 5360 tests; in the built page the sky wraps by its edge, "Volver al inicio" shows, Home returns, one click on the ship's wing opens the cabin, 60 fps, no errors. Its worker was cut off by the network before its report, so its audit list is lost.
+- **L23 (2026-12-31, user, on the rocks' sheet):** "Las rocas, les pondria algun tono amarillo o algo, le daria personalidad."

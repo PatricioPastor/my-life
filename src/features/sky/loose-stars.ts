@@ -19,12 +19,14 @@ export interface LooseField {
 const LAYERS = [
   { depth: 0.3, cells: 1, share: 0.009 },
   { depth: 0.7, cells: 1, share: 0.014 },
-  { depth: 1.1, cells: 2, share: 0.01 },
+  { depth: 1.1, cells: 2, share: 0.006 },
 ] as const
+/** They come in patches, some full and some all but empty, this many small cells wide. */
+const PATCH = 40
 
 const f = Math.fround
-/** Its cell, as the shader counts it wherever its origin is (`dustCell`). */
-const cellOf = (at: number) => at - DUST_ROUND * Math.floor(at / DUST_ROUND + 0.5)
+/** Its cell, this many of the grid's wide, as the shader counts it wherever its origin is (`dustCell`). */
+const cellOf = (at: number, wide: number) => at - (DUST_ROUND / wide) * Math.floor((at * wide) / DUST_ROUND + 0.5)
 const fract = (v: number) => f(v - Math.floor(v))
 /** `hash12` of the shader, in the same 32 bits. */
 function hash12(x: number, y: number): number {
@@ -57,7 +59,10 @@ export function looseStarsBeside(from: Offset, to: Offset, reach: number, { pixe
         const along = Math.min(Math.max(((x - from.x) * dx + (y - from.y) * dy) / length2, 0), 1)
         const [ax, ay] = [x - from.x - dx * along, y - from.y - dy * along]
         if (ax * ax + ay * ay > reach * reach) continue
-        if (hash12(f(cellOf(col) + f(layer * f(71.3))), f(cellOf(row) + f(layer * f(71.3)))) > 1 - stars * share) found.push({ x, y })
+        const [cx, cy] = [cellOf(col, cells), cellOf(row, cells)]
+        const full = hash12(Math.floor((cx * cells) / PATCH) + 191, Math.floor((cy * cells) / PATCH) + 191)
+        const chance = stars * share * Math.min(1.5 * full * full, 1)
+        if (hash12(f(cx + f(layer * f(71.3))), f(cy + f(layer * f(71.3)))) > 1 - chance) found.push({ x, y })
       }
     }
   })

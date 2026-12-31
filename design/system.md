@@ -15,6 +15,7 @@ Read from the project on 2026-12-26. Artboards cannot load the site's web fonts,
 | `--signal` | `#FFC600` | UI accents only: primary border, focus, marks | `src/shared/lib/palette.ts` |
 | `--scrim` | `void at 86%` | Behind text over the sky | `src/features/journey/theme.ts` |
 | `--star-0` to `--star-3` | `#A9DBFF #A8EFCB #FFBAD9 #EEF2FB` | A star, its name and its place title | `src/shared/lib/palette.ts` (`PRISM`) |
+| `veil` | the four stars: white edge, then blue, green, pink | The bands of the sky and its planet | `src/features/sky/shaders.ts` (`VEIL`) |
 | `rings` | `#EEF2FB #A9DBFF #8FDDBE #F09BC2` | Portal, never text | `src/features/portal/portal-palette.ts` |
 
 ## Typography
@@ -50,6 +51,7 @@ No elevation shadows. Text over the sky uses `0 1px 10px rgba(0,0,0,.9)` (`src/f
 ## Motion
 
 - Standard easing: `cubic-bezier(0.23, 1, 0.32, 1)`, 160 to 360 ms for controls and page turns (`src/app/globals.css`).
+- What bends the veil of the sky, and by how much: `FILM` in `src/features/sky/film-push.ts`.
 - Under `prefers-reduced-motion` content appears without travel.
 
 ## Scrolling

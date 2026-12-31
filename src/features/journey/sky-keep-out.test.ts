@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { FACETS } from "@/features/facets"
-import { cornerBoxes, skyKeepOut, tagKeepOut } from "./sky-keep-out"
+import { buildScreenFragment } from "@/features/sky/shaders"
+import { cornerBoxes, planetDisc, skyKeepOut, tagKeepOut } from "./sky-keep-out"
 
 const planet = { x: 0.87, y: 0.2, radius: 0.07 }
 
@@ -33,6 +34,15 @@ describe("skyKeepOut", () => {
     expect((box.left + box.right) / 2).toBeCloseTo(0.87 * 1440)
     expect((box.top + box.bottom) / 2).toBeCloseTo(0.8 * 900)
     expect(box.right - box.left).toBeCloseTo(2 * 0.07 * 900)
+  })
+
+  it("has the planet's disc where it is drawn, which leans two thirds of what the stars do, on every round of the world", () => {
+    for (const x of [0, 3744, -7488]) {
+      const disc = planetDisc(planet, 1440, 900, { x, y: 0 }, { x: 30, y: -12 })
+      expect([disc.x, disc.y, disc.radius].map((v) => Number(v.toFixed(3)))).toEqual([0.87 * 1440 + 20, 0.8 * 900 - 8, 63])
+    }
+    expect(buildScreenFragment()).toContain("uPlanet.xy + shift(0.8)")
+    expect(buildScreenFragment()).toContain("vec2 sh = shift(1.2);")
   })
 })
 

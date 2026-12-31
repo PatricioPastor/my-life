@@ -4,16 +4,17 @@ import { bufferDensity, cellGrid, firstCell, panStep, snapPan } from "./cell-gri
 import { createCellTarget } from "./cell-target"
 import { sampleDrawCost } from "./draw-cost"
 import { driftPos } from "./drift"
-import { oklabOf } from "./film"
 import { farOf, originFor, type Far } from "./far"
+import { FILM } from "./film-push"
 import { easeFocus, focusFx, stepFocusAmount } from "./focus"
 import { looseStarsBeside } from "./loose-stars"
-import { gasBody } from "./gas-body"
+import { gasLevels } from "./gas-levels"
 import { orbUniforms, type SkyOrb } from "./orb-uniforms"
 import { linkPrograms } from "./programs"
 import { QUALITY_LEVELS, UNCOVER_MS, frameDrawn, guessLevel, holdQuality, resizedQuality, startQuality } from "./quality"
 import { SKY_UNIFORM_SLOTS, buildCellFragment, buildScreenFragment, buildSkyFragment, uniformName } from "./shaders"
 import type { SkyParams } from "./sky-params"
+import { createStir } from "./stir"
 import { layoutSkySparkles, pickTint, pushSparkle, type Sparkle, type SparkleAnchor } from "./sparkles"
 import { nearestCopy, worldSize, type Offset } from "./world"
 
@@ -73,9 +74,14 @@ const PART_CLOSES_S = 1.05
 const SHAKES_PX = 15
 const SMALL_RING = 0.4
 const MAX_DPR = 1.5
-/** How often the gas is weighed, in seconds, and how fast the film follows, per second. */
+/**
+ * How often the gas in view is weighed, in seconds or in short sides of the screen moved, and how fast the film follows, per
+ * each. It follows on the way, where nobody sees its bands shift, and there is next to nothing left to do once the sky stops.
+ */
 const WEIGH_S = 1
-const BODY_RATE = 0.8
+const WEIGH_WAY = 0.12
+const GAS_RATE = 0.25
+const GAS_WAY = 2
 
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1)
 
@@ -88,13 +94,13 @@ function createPass(ctx: WebGL2RenderingContext, program: WebGLProgram) {
     tuned: SKY_UNIFORM_SLOTS.map(([key, kind]) => ({ at: loc(uniformName(key)), key, kind })),
     at: {
       res: loc("uRes"), dpr: loc("uDpr"), time: loc("uTime"),
-      pointer: loc("uPointer"), pointerOn: loc("uPointerOn"), look: loc("uLook"), pan: loc("uPan"), cellFrom: loc("uCellFrom"),
+      pointer: loc("uPointer"), stir: loc("uStir"), ring: loc("uRing"), look: loc("uLook"), pan: loc("uPan"), cellFrom: loc("uCellFrom"),
       sparkCount: loc("uSparkCount"), spark: loc("uSpark"), sparkB: loc("uSparkB"),
       ripple: loc("uRipple"), planet: loc("uPlanet"), starTints: loc("uStarTints"),
       anchorCount: loc("uAnchorCount"), focusIndex: loc("uFocusIndex"), focusAmount: loc("uFocusAmount"),
       focusTime: loc("uFocusTime"), focusMotion: loc("uFocusMotion"), focusFx: loc("uFocusFx"), focusArms: loc("uFocusArms"),
       partCount: loc("uPartCount"), part: loc("uPart"), partAt: loc("uPartAt"),
-      orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"), body: loc("uBody"),
+      orb: loc("uOrb"), orbColor: loc("uOrbColor"), orbFringe: loc("uOrbFringe"), orbLens: loc("uOrbLens"), gas: loc("uGas"),
       far: loc("uFar"), farRiver: loc("uFarRiver"), farCell: loc("uFarCell"),
     },
   }
@@ -147,6 +153,7 @@ export function createSkyRenderer(
   /** Where in the sky (CSS px, y up), when and how strong. */
   const ripples = Array.from({ length: MAX_RIPPLES }, () => ({ x: 0, y: 0, at: 0, strength: 0 }))
   const rippleData = new Float32Array(MAX_RIPPLES * 4)
+  const ringData = new Float32Array(FILM.rings * 4)
   const tints = new Float32Array(12)
   let rippleNext = 0
   let parts: { way: readonly number[]; at: number; seconds: number }[] = []
@@ -162,7 +169,7 @@ export function createSkyRenderer(
   let lampY = 0.5
   let lookX = 0
   let lookY = 0
-  let lampOn = 0
+  const stir = createStir()
   let inside = false
   let lastTouched = -1e9
   /** What the light was last pointed at when that was a place of the sky, not the pointer: it moves with the sky. */
@@ -182,10 +189,13 @@ export function createSkyRenderer(
   let focusAmount = 0
   let focusStart = 0
   let orbGlow: SkyOrb | null = null
-  let body = 0
-  let bodyWant = 0
+  /** From how much gas the film is lit and at how much it is all lit, now and where they are going. */
+  let gas = [0, 1]
+  let gasWant = gas
   let weighedAt = -Infinity
-  let weighedFrom = ""
+  /** How much of the way the sky has moved is not weighed yet, and where it was in the last frame. */
+  let unweighed = 0
+  let wasAt: Offset | null = null
   let raf = 0
   let visible = true
   let alive = true
@@ -342,8 +352,9 @@ export function createSkyRenderer(
     const lean = ease(free ? 1.5 : 7)
     lookX += (((free ? g[0] : targetX) - 0.5) * 2 - lookX) * lean
     lookY += (((free ? g[1] : targetY) - 0.5) * 2 - lookY) * lean
-    const onTarget = reduced ? 0 : idle ? 0.55 : 1
-    lampOn += (onTarget - lampOn) * (reduced ? 1 : 1 - Math.exp(-dt * 3))
+
+    // Only a hand that moves stirs the film, and what it leaves lies in the sky, which may be moved under it.
+    stir.step(dt, t, targetX * cssW - panX, targetY * cssH - panY, !reduced && !idle && !aimedAt)
 
     focusAmount = reduced ? focusWant : stepFocusAmount(focusAmount, focusWant, dt)
     if (focusAmount === 0 && focusWant === 0) focusIndex = -1
@@ -379,20 +390,25 @@ export function createSkyRenderer(
     }
 
     ripples.forEach(({ x, y, at, strength }, i) => rippleData.set([x - origin.x, y - origin.y, at, strength], i * 4))
+    ringData.set(stir.rings)
+    for (let i = 0; i < ringData.length; i += 4) {
+      ringData[i] -= origin.x
+      ringData[i + 1] -= origin.y
+    }
 
-    const at = `${panX} ${panY}`
-    if (reduced && at !== weighedFrom) {
-      // Its clock stands still: what it is made of is weighed as the view moves, and follows it at once.
-      weighedFrom = at
-      body = bodyWant = gasBody(t, cssW, cssH, p, { x: -panX, y: -panY })
-    } else if (t - weighedAt >= WEIGH_S || t < weighedAt) {
+    const went = wasAt ? Math.hypot(panX - wasAt.x, panY - wasAt.y) / side : 0
+    wasAt = { x: panX, y: panY }
+    unweighed += went
+    if (t - weighedAt >= WEIGH_S || t < weighedAt || unweighed >= WEIGH_WAY) {
       // After a pause the gas has gone far from what was weighed: it starts from what it is now.
       const late = t - weighedAt > WEIGH_S * 3
       weighedAt = t
-      bodyWant = gasBody(t, cssW, cssH, p, { x: -panX, y: -panY })
-      if (late) body = bodyWant
+      unweighed = 0
+      gasWant = gasLevels(t, cssW, cssH, p, { x: -panX, y: -panY })
+      if (late) gas = gasWant
     }
-    body += (bodyWant - body) * (1 - Math.exp(-dt * BODY_RATE))
+    const settle = 1 - Math.exp(-dt * GAS_RATE - went * GAS_WAY)
+    gas = gas.map((v, i) => v + (gasWant[i] - v) * settle)
 
     const o = orbUniforms(orbGlow, cssH)
     if (orbGlow) {
@@ -410,7 +426,6 @@ export function createSkyRenderer(
           if (!at) continue
           const v = p[key]
           if (kind === "c") ctx.uniform3fv(at, hexToRgb(String(v)))
-          else if (kind === "k") ctx.uniform3fv(at, oklabOf(String(v)))
           else ctx.uniform1f(at, Number(v))
         }
         p.starTints.forEach((hex, i) => tints.set(hexToRgb(hex), i * 3))
@@ -421,11 +436,12 @@ export function createSkyRenderer(
       ctx.uniform1f(U.time, t)
       ctx.uniform2f(U.pan, nearX, nearY)
       ctx.uniform2f(U.cellFrom, firstCell(nearX, p.pixel, density), firstCell(nearY, p.pixel, density))
-      ctx.uniform2f(U.pointer, lampX * cssW - nearX, lampY * cssH - nearY)
       ctx.uniform4fv(U.far, far!.noise)
       ctx.uniform2f(U.farRiver, ...far!.river)
       ctx.uniform2f(U.farCell, ...far!.cells)
-      ctx.uniform1f(U.pointerOn, lampOn)
+      ctx.uniform2f(U.pointer, stir.at.x - origin.x, stir.at.y - origin.y)
+      ctx.uniform3f(U.stir, stir.drag.x, stir.drag.y, stir.energy)
+      ctx.uniform4fv(U.ring, ringData)
       ctx.uniform2f(U.look, lookX, lookY)
       ctx.uniform1i(U.sparkCount, n)
       ctx.uniform1i(U.anchorCount, Math.min(opts.getAnchors().length, n))
@@ -439,7 +455,7 @@ export function createSkyRenderer(
       ctx.uniform3f(U.orbColor, ...o.color)
       ctx.uniform1f(U.orbFringe, o.fringe)
       ctx.uniform4f(U.orbLens, ...o.lens)
-      ctx.uniform1f(U.body, body)
+      ctx.uniform2f(U.gas, gas[0], gas[1])
       ctx.uniform4fv(U.spark, sparkA)
       ctx.uniform4fv(U.sparkB, sparkB)
       ctx.uniform4fv(U.ripple, rippleData)
@@ -483,7 +499,7 @@ export function createSkyRenderer(
 
   function resize() {
     const changed = fit()
-    if (changed) [weighedAt, weighedFrom] = [-Infinity, ""]
+    if (changed) weighedAt = -Infinity
     if (changed) quality = resizedQuality(quality, performance.now())
     if (changed || reduced) paint()
   }

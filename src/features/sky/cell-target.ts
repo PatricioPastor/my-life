@@ -9,7 +9,7 @@ export interface CellTarget {
 }
 
 /**
- * The small texture the gas is drawn into, one texel per cell. RGBA32UI is always drawable in WebGL2, with no extension;
+ * The small texture the film is drawn into, one texel per cell. RG32UI is always drawable in WebGL2, with no extension;
  * still, null when this driver disagrees, so the caller keeps the single pass.
  */
 export function createCellTarget(ctx: WebGL2RenderingContext): CellTarget | null {
@@ -23,7 +23,7 @@ export function createCellTarget(ctx: WebGL2RenderingContext): CellTarget | null
     width = cols
     height = rows
     ctx.bindTexture(ctx.TEXTURE_2D, texture)
-    ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx.RGBA32UI, cols, rows, 0, ctx.RGBA_INTEGER, ctx.UNSIGNED_INT, null)
+    ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx.RG32UI, cols, rows, 0, ctx.RG_INTEGER, ctx.UNSIGNED_INT, null)
   }
   const dispose = () => {
     ctx.deleteFramebuffer(framebuffer)

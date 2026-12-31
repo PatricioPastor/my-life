@@ -96,13 +96,12 @@ export function SignInPanel({ open, source, onClose, onSignedIn, container }: Si
                 returnTo.current = null
                 if (target?.isConnected) target.focus({ preventScroll: true })
               }}
-              className="signin-panel pointer-events-auto relative w-full max-w-[26rem] border border-ink-faint px-6 pt-6 pb-6 font-sans text-ink sm:px-8 sm:pb-8"
+              className="signin-panel pointer-events-auto relative w-full max-w-[26rem] border border-ink-faint px-6 pt-5 pb-6 font-sans text-ink sm:px-8 sm:pt-6 sm:pb-8"
             >
               {/* Mounted only while open, so every opening starts clean: sign-in mode, nothing typed. */}
               <PanelForm onSignedIn={onSignedIn} />
-              {/* Its line is the title's, and its cross ends where the fields do. */}
               <Dialog.Close
-                className="press absolute top-2 right-2.5 sm:right-4.5 flex h-11 items-center gap-2 px-3 text-xs tracking-[0.08em] text-ink-muted"
+                className="press absolute top-2 right-2 flex h-11 items-center gap-2 px-3 text-xs tracking-[0.08em] text-ink-muted"
                 data-magnetic="light"
                 data-cursor-label="Cerrar"
               >
@@ -211,7 +210,7 @@ function PanelForm({ onSignedIn }: { onSignedIn: (visitor: Visitor) => void }) {
           aria-pressed={reveal}
           aria-controls={passId}
           onClick={() => setReveal((r) => !r)}
-          className="press t-label flex h-11 shrink-0 items-center pl-3 text-ink-muted aria-pressed:text-ink aria-pressed:underline aria-pressed:underline-offset-4"
+          className="press t-label flex h-11 shrink-0 items-center px-1 text-ink-muted aria-pressed:text-ink aria-pressed:underline aria-pressed:underline-offset-4"
         >
           Mostrar
         </button>

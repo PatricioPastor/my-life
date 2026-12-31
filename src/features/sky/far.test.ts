@@ -1,15 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { DUST_ROUND, farOf, NOISE_ROUND, originFor, RIVERS_APART } from "./far"
+import { DUST_ROUND, FAR_VECTORS, farOf, NOISE_ROUND, originFor, RIVERS_APART } from "./far"
+import { buildCellFragment } from "./shaders"
 import { SKY } from "./sky-params"
 import { worldSize } from "./world"
 
 const SIDE = 900
 const PANS = [0, 1, -1535, 1537, -40_000, 1e6 + 0.25, -3e8]
-/** The octaves of the shader's fbm at a place, in full precision. */
-function octaves(x: number, y: number, share: number) {
-  let [px, py] = [(x / SIDE) * SKY.scale * share, (y / SIDE) * SKY.scale * share]
-  return Array.from({ length: 5 }, () => {
+/** The octaves of the shader's film at a place, in full precision. */
+function octaves(x: number, y: number) {
+  let [px, py] = [(x / SIDE) * SKY.scale, (y / SIDE) * SKY.scale]
+  return Array.from({ length: FAR_VECTORS }, () => {
     const at = [px, py] as const
     ;[px, py] = [(0.8 * px + 0.6 * py) * 2.03 + 17.1, (0.8 * py - 0.6 * px) * 2.03 + 17.1]
     return at
@@ -42,13 +43,11 @@ describe("the noise far away", () => {
       for (const [sx, sy] of [[0, 0], [3072, 0], [-3072, 6144]] as const) {
         const origin = { x: Math.round(x / 3072) * 3072 + sx, y: Math.round(y / 3072) * 3072 + sy }
         const { noise } = farOf(origin, SIDE, SKY)
-        ;[1, 0.45].forEach((share, s) => {
-          const near = octaves(x - origin.x, y - origin.y, share)
-          octaves(x, y, share).forEach((truth, i) => {
-            const at = (s * 5 + i) * 4
-            expect(apart(near[i]![0] + noise[at]! + noise[at + 2]!, truth[0], NOISE_ROUND)).toBeLessThan(2e-4)
-            expect(apart(near[i]![1] + noise[at + 1]! + noise[at + 3]!, truth[1], NOISE_ROUND)).toBeLessThan(2e-4)
-          })
+        const near = octaves(x - origin.x, y - origin.y)
+        octaves(x, y).forEach((truth, i) => {
+          const at = i * 4
+          expect(apart(near[i]![0] + noise[at]! + noise[at + 2]!, truth[0], NOISE_ROUND)).toBeLessThan(2e-4)
+          expect(apart(near[i]![1] + noise[at + 1]! + noise[at + 3]!, truth[1], NOISE_ROUND)).toBeLessThan(2e-4)
         })
       }
     }
@@ -56,7 +55,7 @@ describe("the noise far away", () => {
 
   it("is told in whole cells and a share of one, which a float holds exactly", () => {
     const { noise, cells } = farOf({ x: 3072 * 123_457, y: -3072 * 98_765 }, SIDE, SKY)
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < FAR_VECTORS; i++) {
       expect(Number.isInteger(noise[i * 4])).toBe(true)
       expect(Math.abs(noise[i * 4]!)).toBeLessThanOrEqual(NOISE_ROUND / 2)
       expect(noise[i * 4 + 2]).toBeGreaterThanOrEqual(0)
@@ -66,8 +65,7 @@ describe("the noise far away", () => {
   })
 
   it("leaves the planet's own noise alone", () => {
-    const { noise } = farOf({ x: 9e6, y: 9e6 }, SIDE, SKY)
-    expect([...noise.slice(40)].every((v) => v === 0)).toBe(true)
+    expect(buildCellFragment()).toContain("lat * 0.9) + 9.0, vec4(0.0));")
   })
 })
 

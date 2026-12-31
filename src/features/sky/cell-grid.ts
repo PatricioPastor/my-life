@@ -2,13 +2,14 @@
 const MIN_DENSITY = 2 / 3
 
 /**
- * How many texels the gas needs: one per cell of the grid, plus a spare row and column, which is what a pan that stops in
- * the middle of a cell uses up. The grid belongs to the sky: a pan moves it whole, dots and all, and the texture holds the
+ * How many texels the film needs: one per cell of the grid, plus four spare rows and columns. A pan that stops in the
+ * middle of a cell uses up one, a pixel is drawn from the four cells around it, so there is one more at each side, and the
+ * first one is always even. The grid belongs to the sky: a pan moves it whole, dots and all, and the texture holds the
  * cells that are on the screen, from `firstCell` on. (The parallax moves the gas inside it, and the zoom scales the canvas.)
  */
 export function cellGrid(cssW: number, cssH: number, pixel: number): { cols: number; rows: number } {
   const px = Math.max(pixel, 1)
-  return { cols: Math.ceil(cssW / px) + 1, rows: Math.ceil(cssH / px) + 1 }
+  return { cols: Math.ceil(cssW / px) + 4, rows: Math.ceil(cssH / px) + 4 }
 }
 
 /**
@@ -39,6 +40,9 @@ export function panStep(density: number, dpr: number): number {
 
 export const snapPan = (px: number, step: number): number => Math.round(px / step) * step + 0
 
-/** The cell under the first buffer pixel of an axis once the picture has moved `pan` CSS px along it. */
+/**
+ * The first cell of an axis that a pixel may be drawn from once the picture has moved `pan` CSS px along it: the even one
+ * before the first in view. The film takes its slope from pairs of cells, and this way a pan never pairs them anew.
+ */
 export const firstCell = (pan: number, pixel: number, density: number): number =>
-  Math.floor((0.5 / density - pan) / Math.max(pixel, 1))
+  Math.floor((Math.floor((0.5 / density - pan) / Math.max(pixel, 1)) - 1) / 2) * 2
