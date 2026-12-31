@@ -79,3 +79,7 @@
 - **L22 (2026-12-31):** T8 merged with the Veil: 5360 tests; in the built page the sky wraps by its edge, "Volver al inicio" shows, Home returns, one click on the ship's wing opens the cabin, 60 fps, no errors. Its worker was cut off by the network before its report, so its audit list is lost.
 - **L23 (2026-12-31, user, on the rocks' sheet):** "Las rocas, les pondria algun tono amarillo o algo, le daria personalidad."
 - **L24 (2026-12-31):** T8 published (`8997c3b`, Vercel green). `feat/prism` merged into `feat/ship`; the rocks are now gold ore (S25).
+- **L25 (2026-12-31, decisions for T9's integration):** the user asked for rocks that float and break (L17), so `DESIGN.md`'s "shots never remove anything" and "nothing moves for no reason" give way for rocks only; stars, names, places and controls stay untouchable.
+  - Rocks live inside `.sky`, over the canvas and under the stars' names and the memory star, so they zoom away with the sky and no page, panel or dialog is ever under them. Outside the sky view they freeze.
+  - A green disc opens where the ship goes in and another where it comes out: under the hull, over the page. At a star it opens as soon as the ship stays on it (the dwell), never for passing by. The ship comes out about 0.2 s after its disc starts to open. Both close by themselves, also when the ship is let go or something interrupts the trip.
+  - A parked ship is not moved by a rock: the rock goes round it. A flown one is pushed back, with the same knock as an edge.
