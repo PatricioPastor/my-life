@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createShip, type ShipEngine, type ShipOptions } from "./create-ship"
 import { PAINTS } from "./looks/paints"
+import { TRAIL_IDS, TRAILS } from "./looks/trails"
+import { forgetForTests, TRAIL_KEY } from "./remembered"
 import { SHIPS } from "./ships/catalog"
 import type { Bell } from "./shots/shots"
-import { shipTones } from "./solid/tones"
+import { shipTones, wakeTones } from "./solid/tones"
 import type { ShipSound } from "./sound/ship-sound"
 
 const ctx = () =>
@@ -694,6 +696,72 @@ describe("the ship", () => {
       expect(used).not.toContain(PAINTS.cereza.trail[1])
     })
 
+    it("a trail of its own colours the flame, the shots and the engines, whatever the paint, and changes in place", () => {
+      const used = inks()
+      const s = create({ paint: "cereza", trail: "hielo" })
+      expect(used).not.toContain(PAINTS.cereza.trail[2])
+      s.take()
+      s.steer({ helm: AHEAD })
+      run(0.8)
+      expect(used).toContain(TRAILS.hielo.tints[1])
+      expect(used).not.toContain(PAINTS.cereza.trail[1])
+      s.steer({ helm: { thrust: 0, turn: 0 } })
+      run(1.5)
+      used.clear()
+      s.setTrail("trenza")
+      // Nothing of the engines burns now: only the shot.
+      s.fire(true)
+      run(0.1)
+      s.fire(false)
+      expect(used).toContain(TRAILS.trenza.flame![1])
+      expect(used).not.toContain(TRAILS.hielo.flame![1])
+      expect(used).not.toContain(TRAILS.trenza.tints[0])
+      s.setTrail("juego")
+      s.steer({ helm: AHEAD })
+      run(0.6)
+      expect(used).toContain(PAINTS.cereza.trail[1])
+      expect(s.frame.visible).toBe(true)
+    })
+
+    it("what it leaves as it comes apart is of the trail too", () => {
+      const used = inks()
+      const s = create({ paint: "marea", trail: "fuego" })
+      used.clear()
+      void s.enter({ x: 540, y: 380 })
+      run(0.25)
+      expect(s.frame.loose).toBeGreaterThan(10)
+      for (const tone of wakeTones("marea", "fuego")) expect(used).toContain(tone)
+      expect(wakeTones("marea", "fuego")).toEqual([TRAILS.fuego.flame![2], TRAILS.fuego.flame![1]])
+    })
+
+    it.each(TRAIL_IDS)("the trail %s comes from the engines, is gone in under a second, and at rest asks for nothing", (trail) => {
+      const s = create({ trail })
+      s.take()
+      s.steer({ helm: { ...AHEAD, boost: true } })
+      run(1)
+      expect(s.frame.particles).toBeGreaterThan(8)
+      s.steer({ helm: { thrust: 0, turn: 0 } })
+      run(9)
+      expect(s.frame.particles).toBe(0)
+      expect(frames.size).toBe(0)
+    })
+
+    it("the one remembered is worn from the start, and a strange one is that of the paint", () => {
+      const used = inks()
+      localStorage.setItem(TRAIL_KEY, "iris")
+      forgetForTests()
+      create({ paint: "marea" })
+      expect(used).not.toContain(PAINTS.marea.trail[2])
+      ship!.dispose()
+      used.clear()
+      localStorage.setItem(TRAIL_KEY, "humo")
+      forgetForTests()
+      create({ paint: "marea" })
+      expect(used).toContain(PAINTS.marea.trail[2])
+      localStorage.clear()
+      forgetForTests()
+    })
+
     it("with no aura there is nothing of it: no canvas, no frame, no clock", () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
       const s = create({ aura: "ninguna" })
@@ -842,6 +910,12 @@ describe("the ship", () => {
       expect(s.frame.particles).toBe(0)
       s.setPaint("marea")
       run(0.2)
+      expect(s.frame.particles).toBeGreaterThan(5)
+      run(3)
+      expect(s.frame.particles).toBe(0)
+      // A trail is shown for longer: its form needs time to be seen.
+      s.setTrail("burbujas")
+      run(1)
       expect(s.frame.particles).toBeGreaterThan(5)
       s.setShip("aro")
       s.setAura("orbita")

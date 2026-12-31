@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { restAt, STEP_S } from "../flight/flight"
+import { TRAIL_IDS, type TrailId } from "../looks/trails"
 import { createChance, createTrail } from "./emitters"
 import { createPool, KINDS, lineGlyph, PARTICLE_GLYPHS, TRAIL_SLOTS, type Pool } from "./particles"
 
@@ -182,5 +183,91 @@ describe("the particles", () => {
       return list(pool)
     }
     expect(once()).toEqual(once())
+  })
+
+  describe("the forms of a trail", () => {
+    /** A ship that flies to the right for a while with one of them. */
+    const fly = (form: TrailId, nozzles = NOZZLES, seconds = 0.6, after = 0) => {
+      const pool = createPool(360)
+      const trail = createTrail(pool, createChance(5), form)
+      const s = { ...restAt(0, 200, 0), vx: 400, thrust: 1 }
+      for (let t = 0; t < seconds; t += STEP_S) {
+        s.x += s.vx * STEP_S
+        trail.step(STEP_S, s, nozzles, 100)
+        pool.step(STEP_S, null)
+      }
+      for (let t = 0; t < after; t += STEP_S) pool.step(STEP_S, null)
+      return { pool, s, all: list(pool).filter((p) => !p.tone.startsWith("sky")) }
+    }
+
+    it.each(TRAIL_IDS)("%s goes out behind the ship, and is gone in under a second", (form) => {
+      const { s, all, pool } = fly(form)
+      expect(all.length).toBeGreaterThan(20)
+      expect(pool.alive).toBeLessThan(200)
+      for (const p of all) {
+        expect(p.glyph).toBeTruthy()
+        expect(p.tone).toBeTruthy()
+        expect(p.x).toBeLessThan(s.x - 20)
+        expect(Math.abs(p.y - 200)).toBeLessThan(75)
+      }
+      expect(fly(form, NOZZLES, 0.6, 0.99).pool.alive).toBe(0)
+    })
+
+    it("each is made of its own characters and tones", () => {
+      const marks = TRAIL_IDS.map((form) => {
+        const { all } = fly(form)
+        const count = new Map<string, number>()
+        for (const { glyph, tone } of all) count.set(`${glyph} ${tone}`, (count.get(`${glyph} ${tone}`) ?? 0) + 1 / all.length)
+        return count
+      })
+      marks.forEach((a, i) =>
+        marks.slice(i + 1).forEach((b, k) => {
+          const shared = [...a].reduce((sum, [mark, share]) => sum + Math.min(share, b.get(mark) ?? 0), 0)
+          expect(shared, `${TRAIL_IDS[i]} ${TRAIL_IDS[i + 1 + k]}`).toBeLessThan(0.6)
+        }),
+      )
+    })
+
+    it("the bands of iris lie side by side in the order of the sky, whole from one engine and half from each of two", () => {
+      const order = (nozzles: typeof NOZZLES) => {
+        const at = new Map<string, number[]>()
+        for (const { tone, y } of fly("iris", nozzles).all) at.set(tone, [...(at.get(tone) ?? []), y])
+        return [...at].map(([tone, ys]) => [tone, ys.reduce((a, b) => a + b, 0) / ys.length] as const).sort((a, b) => a[1] - b[1]).map(([tone]) => tone)
+      }
+      const bands = ["tint 5", "tint 4", "tint 3", "tint 2", "tint 1"]
+      expect(order(NOZZLES)).toEqual(bands)
+      expect(order([{ x: -50, y: 0, dx: -1, dy: 0 }])).toEqual(bands)
+    })
+
+    it("the squares stay on one grid, that goes with the sky", () => {
+      const { pool, all } = fly("pixeles")
+      const steps = (values: number[], step: number) => new Set(values.map((v) => (((v % step) + step) % step).toFixed(1))).size
+      // As wide as a cell of a ship of this size.
+      const [w, h] = [(7 * 100) / 108, (9 * 100) / 108]
+      expect(steps(all.map((p) => p.x), w)).toBeLessThanOrEqual(2)
+      expect(steps(all.map((p) => p.y), h)).toBeLessThanOrEqual(2)
+      pool.slide(3.5, -2)
+      const moved = list(pool).filter((p) => !p.tone.startsWith("sky"))
+      moved.forEach((p, i) => {
+        expect(p.x - all[i].x).toBeCloseTo(3.5, 3)
+        expect(p.y - all[i].y).toBeCloseTo(-2, 3)
+      })
+    })
+
+    it("a line is as dense however fast it is drawn, and a slow device draws less of all of them", () => {
+      for (const form of TRAIL_IDS) {
+        const count = (density: number) => {
+          const pool = createPool(600)
+          const trail = createTrail(pool, createChance(5), form)
+          trail.setDensity(density)
+          for (let i = 0; i < 40; i++) trail.step(STEP_S, { ...restAt(0, 200, 0), thrust: 1 }, NOZZLES, 100)
+          return pool.alive
+        }
+        expect(count(0.45), form).toBeLessThan(count(1))
+      }
+      const { all } = fly("trenza", [{ x: -50, y: 0, dx: -1, dy: 0 }])
+      const xs = [...new Set(all.map((p) => Math.round(p.x)))].sort((a, b) => a - b)
+      for (let i = 1; i < xs.length; i++) expect(xs[i] - xs[i - 1]).toBeLessThan(12)
+    })
   })
 })

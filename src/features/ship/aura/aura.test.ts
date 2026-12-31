@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { hexToRgb } from "@/shared/lib/color"
 import { AURA_IDS, AURAS, type AuraId } from "../looks/auras"
 import { PAINT_IDS } from "../looks/paints"
+import { flameOf, TRAIL_IDS } from "../looks/trails"
 import { BLANK, createCells, readCells } from "../solid/glyph-cells"
 import { GLYPHS } from "../solid/glyph-shapes"
 import { createRaster, createRasterizer, SAMPLES_X, SAMPLES_Y } from "../solid/rasterize"
@@ -13,6 +14,7 @@ import { auraFrame, auraGrounds, auraTones, createAura, type Weather } from "./a
 const WORN = AURA_IDS.filter((id): id is Exclude<AuraId, "ninguna"> => id !== "ninguna")
 const CALM: Weather = { thrust: 0, speed: 0, turn: 0, vx: 0, vy: 0 }
 const SIZE = 96
+const FLAME = flameOf("nacar")
 
 /** An aura on a real ship, drawn at a heading. */
 function worn(id: (typeof WORN)[number], ship: ShipId = "ballena", heading = 0.6, solid = true) {
@@ -60,7 +62,7 @@ describe.each(WORN)("the aura %s", (id) => {
         const reach = AURAS[id].reach * SIZE
         for (const { x, y, tone } of all) {
           expect(Math.hypot(x, y), `${ship} ${heading}`).toBeLessThanOrEqual(reach + 4)
-          expect(auraTones(id, "nacar")[tone]).toMatch(/^#[0-9a-f]{6}$/i)
+          expect(auraTones(id, FLAME)[tone]).toMatch(/^#[0-9a-f]{6}$/i)
         }
       }
     }
@@ -85,7 +87,7 @@ describe.each(WORN)("the aura %s", (id) => {
     const { aura, list, run } = worn(id)
     run(1, CALM)
     expect(aura.stirred).toBe(false)
-    const light = auraTones(id, "nacar").map((tone) => hexToRgb(tone).reduce((a, b) => a + b, 0))
+    const light = auraTones(id, FLAME).map((tone) => hexToRgb(tone).reduce((a, b) => a + b, 0))
     const weight = () => list().reduce((sum, { tone }) => sum + light[tone], 0)
     const calm = weight()
     const still = looks(aura)
@@ -102,13 +104,15 @@ describe.each(WORN)("the aura %s", (id) => {
     expect(aura.stirred).toBe(false)
   })
 
-  it("has a tone for every one it uses in every paint", () => {
-    for (const paint of PAINT_IDS) expect(auraTones(id, paint)).toHaveLength(auraTones(id, "nacar").length)
+  it("has a tone for every one it uses in every paint and trail, and what is under each", () => {
+    const count = auraTones(id, FLAME).length
+    for (const paint of PAINT_IDS) for (const trail of TRAIL_IDS) expect(auraTones(id, flameOf(paint, trail))).toHaveLength(count)
+    expect(auraGrounds(id, FLAME)?.length ?? count).toBe(count)
   })
 })
 
 describe("where they go", () => {
-  it.each(["halo", "prisma"] as const)("%s goes round the ship and never over it", (id) => {
+  it.each(["halo", "prisma", "corona"] as const)("%s goes round the ship and never over it", (id) => {
     for (const ship of SHIP_IDS) {
       const all = worn(id, ship).list()
       expect(all.filter((c) => c.onHull).length / all.length).toBeLessThan(0.06)
@@ -117,7 +121,7 @@ describe("where they go", () => {
     }
   })
 
-  it.each(["halo", "prisma"] as const)("%s streams behind when the ship runs", (id) => {
+  it.each(["halo", "prisma", "corona"] as const)("%s streams behind when the ship runs", (id) => {
     const { list, run } = worn(id)
     run(1, { thrust: 1, speed: 1, turn: 0, vx: 400, vy: 0 })
     const all = list()
@@ -137,14 +141,14 @@ describe("where they go", () => {
   })
 
   it("in front of the hull the orbit is a band of the flame's colour, and never a cut in it", () => {
-    const night = auraGrounds("orbita", "nacar")![0]
+    const night = auraGrounds("orbita", FLAME)![0]
     const { list } = worn("orbita")
     const over = list().filter((c) => c.onHull)
     expect(over.length).toBeGreaterThan(5)
-    for (const { tone } of over) expect(auraGrounds("orbita", "nacar")![tone]).not.toBe(night)
-    expect(list().filter((c) => !c.onHull && auraGrounds("orbita", "nacar")![c.tone] === night).length).toBeGreaterThan(20)
-    for (const paint of PAINT_IDS) expect(auraGrounds("orbita", paint)).toHaveLength(auraTones("orbita", paint).length)
-    expect(auraGrounds("halo", "nacar")).toBeUndefined()
+    for (const { tone } of over) expect(auraGrounds("orbita", FLAME)![tone]).not.toBe(night)
+    expect(list().filter((c) => !c.onHull && auraGrounds("orbita", FLAME)![c.tone] === night).length).toBeGreaterThan(20)
+    for (const paint of PAINT_IDS) expect(auraGrounds("orbita", flameOf(paint))).toHaveLength(auraTones("orbita", flameOf(paint)).length)
+    expect(auraGrounds("halo", FLAME)).toBeUndefined()
   })
 
   it("the prism's hue slides with speed and with turning, and stays put at rest", () => {
@@ -158,5 +162,54 @@ describe("where they go", () => {
     expect(hues({ ...CALM, speed: 1, vx: 400 })).toBeGreaterThan(0.2)
     expect(Math.abs(hues({ ...CALM, turn: 1 }))).toBeGreaterThan(0.2)
     expect(hues({ ...CALM, turn: 1 }) * hues({ ...CALM, turn: -1 })).toBeLessThan(0)
+  })
+
+  it("the moons pass in front of the ship and behind it", () => {
+    const { aura, list } = worn("lunas")
+    let [front, hidden, most] = [0, 0, 0]
+    for (let i = 0; i < 60; i++) {
+      for (let k = 0; k < 6; k++) aura.step(1 / 6, { ...CALM, thrust: 1 })
+      aura.fill(1)
+      const all = list()
+      const over = all.filter((c) => c.onHull).length
+      if (over > 8) front++
+      most = Math.max(most, all.length)
+      if (all.length < most * 0.75) hidden++
+    }
+    expect(front).toBeGreaterThan(3)
+    expect(hidden).toBeGreaterThan(3)
+  })
+
+  it("the rays are never twice in the same place, and leave from the hull", () => {
+    const { list, run } = worn("rayos")
+    const places = new Set<string>()
+    for (let i = 0; i < 6; i++) {
+      run(3.9, CALM)
+      const all = list()
+      expect(all.length).toBeGreaterThan(12)
+      expect(all.every((c) => !c.onHull)).toBe(true)
+      places.add(all.map((c) => c.i).join())
+    }
+    expect(places.size).toBe(6)
+  })
+
+  it("the echoes stand on both sides of the ship at rest, and both follow it when it runs", () => {
+    const { list, run } = worn("eco", "ballena", 1.57)
+    const sides = (all: { x: number }[]) => [all.filter((c) => c.x < 0).length, all.filter((c) => c.x > 0).length]
+    const [left, right] = sides(list())
+    expect(Math.min(left, right)).toBeGreaterThan(15)
+    run(1, { thrust: 1, speed: 1, turn: 0, vx: 400, vy: 0 })
+    const [behind, ahead] = sides(list())
+    expect(behind).toBeGreaterThan(ahead * 4)
+  })
+
+  it("no two are alike in form", () => {
+    const shapes = WORN.map((id) => new Set(worn(id).list().map((c) => c.i)))
+    shapes.forEach((a, i) =>
+      shapes.slice(i + 1).forEach((b, k) => {
+        const both = [...a].filter((cell) => b.has(cell)).length
+        expect(both / Math.min(a.size, b.size), `${WORN[i]} ${WORN[i + 1 + k]}`).toBeLessThan(0.75)
+      }),
+    )
   })
 })

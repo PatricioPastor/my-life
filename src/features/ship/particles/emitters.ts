@@ -1,4 +1,6 @@
 import type { FlightState } from "../flight/flight"
+import { DEFAULT_TRAIL, type TrailId } from "../looks/trails"
+import { EXHAUSTS } from "./exhausts"
 import type { Pool } from "./particles"
 
 /** A repeatable source of chance: the same flight leaves the same trail. */
@@ -26,7 +28,6 @@ export interface Nozzle {
 const spread = (chance: Chance, amount: number) => (chance() - 0.5) * 2 * amount
 
 /** Exhaust per second at full thrust, shared by the engines. */
-const EXHAUST_PER_S = 130
 const RETRO_PER_S = 70
 /** Dust appears along the way, not over time. */
 const DUST_EVERY_PX = 24
@@ -36,6 +37,13 @@ const BOOSTED = { more: 0.35, faster: 0.45, longer: 0.3, sparks: 3 }
 const SLIDE_PER_S = 110
 const LEAST_SLIDE = 0.1
 const DUST_SPEED = 90
+/** How far round the other thread one goes with each step of it, in turns; and the ship the forms are drawn for. */
+const TURN_EVERY = 1 / 13
+const FULL_SHIP = 108
+const middle = (nozzles: readonly Nozzle[]): Nozzle => {
+  const mean = (of: keyof Nozzle) => nozzles.reduce((sum, nozzle) => sum + nozzle[of], 0) / nozzles.length
+  return { x: mean("x"), y: mean("y"), dx: mean("dx"), dy: mean("dy") }
+}
 
 export interface Trail {
   /** Whatever this step of flight leaves behind. `size` is the ship's length in px. */
@@ -46,9 +54,14 @@ export interface Trail {
   muzzle(s: FlightState, x: number, y: number, dx: number, dy: number): void
   /** Share of the particles to use, for a slow device. */
   setDensity(share: number): void
+  /** What the engines blow from now on. */
+  setForm(id: TrailId): void
 }
 
-export function createTrail(pool: Pool, chance: Chance = createChance()): Trail {
+export function createTrail(pool: Pool, chance: Chance = createChance(), form: TrailId = DEFAULT_TRAIL): Trail {
+  let exhaust = EXHAUSTS[form]
+  /** How far round each other the two threads are, in turns. */
+  let round = 0
   let owed = 0
   let slid = 0
   let travelled = 0
@@ -58,24 +71,42 @@ export function createTrail(pool: Pool, chance: Chance = createChance()): Trail 
     setDensity(share) {
       density = share
     },
+    setForm(id) {
+      exhaust = EXHAUSTS[id]
+      owed = 0
+    },
     step(dt, s, nozzles, size) {
       const speed = Math.hypot(s.vx, s.vy)
       const { more, faster, longer, sparks } = BOOSTED
       // More thrust is more exhaust, faster and longer.
       if (s.thrust > 0.04 && nozzles.length > 0) {
-        owed += EXHAUST_PER_S * density * s.thrust * (1 + more * s.boost) * dt
+        const { kind, every, joined, push: least, pushes, uneven, scatter, keeps } = exhaust
+        const flow = (least + pushes * s.thrust) * Math.max(size / 160, 1) * (1 + faster * s.boost)
+        // A line is as dense however fast it is drawn, and each engine draws its own.
+        const mouths = joined ? [middle(nozzles)] : nozzles
+        const lines = every ? Math.min((speed + flow) / every, exhaust.perS) * mouths.length : 0
+        const rate = (every ? lines : exhaust.perS * s.thrust * (1 + more * s.boost)) * density
+        owed += rate * dt
         while (owed >= 1) {
           owed--
-          const nozzle = nozzles[engine++ % nozzles.length]
+          const part = engine++ % mouths.length
+          const nozzle = mouths[part]
           // Seen close, it is as much longer as the ship is.
-          const push = (90 + 210 * s.thrust) * (0.75 + 0.5 * chance()) * Math.max(size / 160, 1) * (1 + faster * s.boost)
-          const width = size * (nozzles.length > 1 ? 0.05 : 0.085)
-          pool.emit(
-            s.boost > 0.5 && engine % sparks === 0 ? "spark" : "exhaust",
-            s.x + nozzle.x + spread(chance, width), s.y + nozzle.y + spread(chance, width),
-            nozzle.dx * push + s.vx * 0.35 + spread(chance, 26), nozzle.dy * push + s.vy * 0.35 + spread(chance, 26),
-            (0.22 + 0.4 * s.thrust) * (0.6 + 0.6 * chance()) * (1 + longer * s.boost),
-          )
+          const push = flow * (1 - uneven + 2 * uneven * chance())
+          const width = size * (nozzles.length > 1 ? 0.05 : 0.085) * exhaust.wide
+          const hot = s.boost > 0.5 && engine % sparks === 0
+          // In a line each one is where it would be by now, or its steps would be seen.
+          const late = every ? owed / rate : 0
+          const x = s.x + nozzle.x + spread(chance, width) + (nozzle.dx * push - s.vx) * late
+          const y = s.y + nozzle.y + spread(chance, width) + (nozzle.dy * push - s.vy) * late
+          const [vx, vy] = [nozzle.dx * push + s.vx * keeps + spread(chance, scatter), nozzle.dy * push + s.vy * keeps + spread(chance, scatter)]
+          const life = (exhaust.life + exhaust.lives * s.thrust) * (every ? Math.max(size / 160, 1) : (0.6 + 0.6 * chance()) * (1 + longer * s.boost))
+          // A spark takes the place of one of them, but never breaks a line.
+          if (hot) pool.emit("spark", x, y, vx, vy, life)
+          if (hot && !every) continue
+          if (kind === "strand") round = (round + TURN_EVERY) % 1
+          const own = kind === "exhaust" ? 0 : kind === "slice" ? (mouths.length > 1 ? 1 + (part & 1) : 0) : kind === "strand" ? round : chance()
+          pool.emit(kind, x, y, vx, vy, life, own, Math.min(Math.max(size / FULL_SHIP, 0.78), 1.7))
         }
       }
       // In reverse the push comes out of both sides of the nose.

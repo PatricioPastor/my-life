@@ -1,12 +1,12 @@
 import { NEBULA, PALETTE } from "@/shared/lib/palette"
 import type { AuraId } from "../looks/auras"
-import { PAINTS, type PaintId } from "../looks/paints"
+import type { Flame } from "../looks/trails"
 import { cellFrame, type CellFrame } from "../solid/cell-canvas"
 import { BLANK, createCells, type GlyphCells } from "../solid/glyph-cells"
 import { GLYPHS } from "../solid/glyph-shapes"
-import { CAMERA_DISTANCE } from "../solid/projection"
 import { shipFrame } from "../solid/ship-painter"
 import { mix } from "../solid/tones"
+import { BEHIND, corona, echo, GAP, LINE_IDS, lineAlong, moons, onOrbit, rays, wrapped, type AuraFigure, type Stage } from "./figures"
 
 export type WornAura = Exclude<AuraId, "ninguna">
 
@@ -60,33 +60,53 @@ function prismAt(turn: number): string {
   return mix(PRISM_RING[Math.floor(at) % PRISM_RING.length], PRISM_RING[(Math.floor(at) + 1) % PRISM_RING.length], at % 1)
 }
 
-export function auraTones(id: WornAura, paint: PaintId): readonly string[] {
-  const [hot, warm, cool] = PAINTS[paint].trail
+/** Its tones, in the colours of what the engines blow. */
+export function auraTones(id: WornAura, [hot, warm, cool, cold]: Flame): readonly string[] {
   const dim = (color: string, share: number) => mix(PALETTE.void, color, share)
-  if (id === "halo") return [...HALO_STEPS.map((share) => dim(cool, share)), mix(cool, warm, 0.5), warm]
-  if (id === "orbita") return [...ORBIT_STEPS.map((share) => dim(cool, share)), warm, hot, warm, hot]
-  return Array.from({ length: HUES }, (_, i) => PRISM_STEPS.map((share) => dim(prismAt(i / HUES), share))).flat()
+  switch (id) {
+    case "halo":
+      return [...HALO_STEPS.map((share) => dim(cool, share)), mix(cool, warm, 0.5), warm]
+    case "orbita":
+      return [...ORBIT_STEPS.map((share) => dim(cool, share)), warm, hot, warm, hot]
+    case "prisma":
+      return Array.from({ length: HUES }, (_, i) => PRISM_STEPS.map((share) => dim(prismAt(i / HUES), share))).flat()
+    case "corona":
+      return [dim(cold, 0.8), cold, mix(cold, cool, 0.6), cool, mix(cool, warm, 0.6)]
+    case "rayos":
+      return [dim(cool, 0.55), dim(cool, 0.85), mix(cool, warm, 0.5), warm, hot]
+    case "lunas":
+      return [dim(cold, 0.7), mix(cold, cool, 0.4), cool, mix(cool, warm, 0.5), warm, hot]
+    case "eco":
+      return [cool, warm].flatMap((color) => ECHO_STEPS.map((share) => dim(color, share)))
+  }
 }
+const ECHO_STEPS = [0.5, 0.68, 0.86, 1]
 
 /**
  * What is under each of its characters. The orbit passes in front of the hull, so it hides it, and there it is a band of
  * the flame's colour: on the void it would be a cut. The halo is light and nothing else: with a ground it would be a dark
- * fringe over the gas. The prism is thin lines, each on a dot of dark.
+ * fringe over the gas. The corona burns and the echoes shine on a ground of their own colour, and the moons are solid.
+ * The prism and the rays are thin lines, each on a dot of dark.
  */
-export function auraGrounds(id: WornAura, paint: PaintId): readonly (string | undefined)[] | undefined {
+export function auraGrounds(id: WornAura, flame: Flame): readonly (string | undefined)[] | undefined {
   if (id === "halo") return undefined
-  const [, , cool, cold] = PAINTS[paint].trail
-  return auraTones(id, paint).map((_, i) => (id !== "orbita" || i < ORBIT_TONES ? PALETTE.void : i === ORBIT_TONES ? cold : cool))
+  const [, , cool, cold] = flame
+  const tones = auraTones(id, flame)
+  // Only the tips of the corona are ink alone. Pale tones in less light turn olive, so its ground and the echoes' are the deepest one's.
+  if (id === "corona") return tones.map((_, i) => (i < 2 ? undefined : mix(PALETTE.void, i < 4 ? cold : mix(cold, cool, 0.5), 0.66)))
+  if (id === "eco") return tones.map(() => mix(PALETTE.void, cold, 0.5))
+  if (id === "lunas") return tones.map((tone) => mix(PALETTE.void, tone, 0.5))
+  return tones.map((_, i) => (id !== "orbita" || i < ORBIT_TONES ? PALETTE.void : i === ORBIT_TONES ? cold : cool))
 }
+/** Whose grounds are dots, and not whole cells. */
+export const auraSoft = (id: WornAura): boolean => id === "prisma" || id === "rayos" || id === "halo"
 
 // ---- the characters -----------------------------------------------------------------------------------------
 
 const glyphOf = (g: string) => GLYPHS.indexOf(g)
 const SOFT = [".", ".", ".", ":", ":", "-", "+", "*", "*"].map(glyphOf)
-/** Along a line, by its direction in eighths of a turn. */
-const LINES = ["-", "\\", "|", "/"].map(glyphOf)
 /** Characters an aura uses in every one of its tones: written before they are needed, not one by one while it flies. */
-export const auraGlyphs = (id: WornAura): readonly number[] => (id === "prisma" ? LINES : [])
+export const auraGlyphs = (id: WornAura): readonly number[] => (id === "prisma" ? LINE_IDS : [])
 const HEADS = ["@", "#", "o", "*", "+"].map(glyphOf)
 /** The beads of the orbit, on this side of the ship and on the other. */
 const [NEAR_BEAD, FAR_BEAD, FAR_LINE] = ["o", "+", "."].map(glyphOf)
@@ -99,8 +119,6 @@ const FRINGES = [0.055, 0.1, 0.15]
 const FRINGE_SPREAD = 0.016
 /** How much of the streaming they follow: near the hull they stay lines, and not shells. */
 const FRINGE_STREAMS = 0.55
-/** Not on the hull's own outline: a little void between them keeps the shape clear. */
-const GAP = 0.034
 
 /** The orbit: its radius in ship units, how open it is seen, its slant, and the lights on it. */
 const ORBIT = 1.44
@@ -115,17 +133,21 @@ const INNER = 0.88
 /** Where a light is at its brightest it spreads over the cells beside it, this much fainter. */
 const BLOOM = 0.62
 
-/** How much farther an aura gets behind a ship at full speed. */
-const BEHIND = 1.1
-
 const FAR = 10
 /** Seconds the ship's push and a shot stay in it. */
 const FOLLOWS = 5
 const KICK_FADES = 3.4
 const SETTLED = 0.02
 
-const lineAlong = (dx: number, dy: number) => LINES[((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 4) + 4) % 4]
-const wrapped = (turn: number) => ((turn % 1) + 1) % 1
+/** Those that are drawn apart (figures.ts), and how fast each one goes round: at rest, and how much faster pushed, in turns per second. */
+const FIGURES: Partial<Record<WornAura, AuraFigure>> = { corona, rayos: rays, lunas: moons, eco: echo }
+const PACES: Record<WornAura, readonly [number, number]> = {
+  halo: [0.03, 0.2], orbita: [0.03, 0.5], prisma: [0.03, 0.2], corona: [0, 0], rayos: [0.26, 0.75], lunas: [0.011, 0.42], eco: [0, 0],
+}
+/** The ones that need to know how far the hull is. */
+const WRAPS: readonly WornAura[] = ["halo", "prisma", "corona", "eco"]
+/** The corona's flames go faster while it pushes. */
+const HURRIES = 3
 
 export function createAura(id: WornAura, size: number, hull: CellFrame, hullCells: GlyphCells, nearAt: (x: number, y: number) => number): Aura {
   const frame = auraFrame(size)
@@ -259,14 +281,8 @@ export function createAura(id: WornAura, size: number, hull: CellFrame, hullCell
     const unit = (size / 2) * zoom
     const radius = ORBIT * (1 + 0.05 * energy + 0.07 * kick)
     const open = OPEN + sway * 0.12
-    const [cs, sn] = [Math.cos(SLANT + sway * 0.2), Math.sin(SLANT + sway * 0.2)]
-    const deep = Math.sqrt(1 - open * open)
-    const place = (a: number, share = 1) => {
-      const [across, along] = [Math.cos(a) * radius * share, Math.sin(a) * radius * share]
-      const near = CAMERA_DISTANCE / (CAMERA_DISTANCE - along * deep)
-      const y = along * open
-      return { x: (across * cs - y * sn) * near * unit, y: (across * sn + y * cs) * near * unit, near }
-    }
+    const slant = SLANT + sway * 0.2
+    const place = (a: number, share = 1) => onOrbit(a, radius * share, open, slant, unit)
     const put = (col: number, row: number, glyph: number, strength: number) => {
       if (col < 0 || row < 0 || col >= cols || row >= rows) return
       const i = row * cols + col
@@ -310,6 +326,10 @@ export function createAura(id: WornAura, size: number, hull: CellFrame, hullCell
     }
   }
 
+  const stage: Stage = { cells, frame, size, xs, ys, angles, distance, hull, hullCells, nearAt }
+  const figure = FIGURES[id]
+  const [slow, faster] = PACES[id]
+
   return {
     cells,
     get stirred() {
@@ -326,14 +346,14 @@ export function createAura(id: WornAura, size: number, hull: CellFrame, hullCell
       const fast = Math.hypot(vx, vy) || 1
       backX += ((-vx / fast) * speed - backX) * follow
       backY += ((-vy / fast) * speed - backY) * follow
-      time += dt
+      time += dt * (id === "corona" ? 1 + HURRIES * energy : 1)
       hue += dt * (0.02 + 0.5 * speed) + dt * 0.5 * turn
-      round += dt * (id === "orbita" ? 0.03 + 0.5 * energy : 0.03 + 0.2 * energy)
+      round += dt * (slow + faster * energy)
     },
     shot() {
       kick = 1
     },
-    wrap: id === "orbita" ? () => {} : wrap,
-    fill: id === "halo" ? halo : id === "prisma" ? prism : orbit,
+    wrap: WRAPS.includes(id) ? wrap : () => {},
+    fill: figure ? (zoom) => figure(stage, { time, energy, kick, round, sway, backX, backY }, zoom) : id === "halo" ? halo : id === "prisma" ? prism : orbit,
   }
 }

@@ -6,6 +6,7 @@ import type { Bay, Spot, createShip, ShipEngine, ShipFrame } from "../create-shi
 import { IDLE_HELM, type Helm, type Point, type Rest, type Star } from "../flight/flight"
 import { AURAS, type AuraId } from "../looks/auras"
 import type { PaintId } from "../looks/paints"
+import type { TrailId } from "../looks/trails"
 import { chosenAura } from "../remembered"
 import type { ShipId } from "../ships/catalog"
 import type { Bell } from "../shots/shots"
@@ -87,6 +88,7 @@ export interface Pilot {
   setShip(id: ShipId): void
   setPaint(id: PaintId): void
   setAura(id: AuraId): void
+  setTrail(id: TrailId): void
   /** Gives the visitor the controls; false when it cannot now, because something covers the ship. */
   take(): boolean
   release(): void
@@ -861,6 +863,7 @@ export function createPilot(options: PilotOptions): Pilot {
     },
     setShip: (id) => engine.setShip(id),
     setPaint: (id) => engine.setPaint(id),
+    setTrail: (id) => engine.setTrail(id),
     setAura(id) {
       if (id === aura) return
       aura = id

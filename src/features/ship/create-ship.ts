@@ -7,10 +7,11 @@ import {
 } from "./flight/flight"
 import type { AuraId } from "./looks/auras"
 import type { PaintId } from "./looks/paints"
+import { flameOf, type TrailId } from "./looks/trails"
 import { createPool } from "./particles/particles"
 import { createChance, createTrail, type Nozzle } from "./particles/emitters"
 import { createParticleLayer } from "./particles/particle-layer"
-import { chosenAura, chosenPaint, chosenShip } from "./remembered"
+import { chosenAura, chosenPaint, chosenShip, chosenTrail } from "./remembered"
 import { SHIPS, type ShipId } from "./ships/catalog"
 import { shipModel } from "./ships/models"
 import { createTrigger, GUNS } from "./shots/gun"
@@ -45,6 +46,7 @@ export interface ShipOptions {
   ship?: ShipId
   paint?: PaintId
   aura?: AuraId
+  trail?: TrailId
   /** Length in CSS px. */
   size?: number
   /** Less motion: it appears where it belongs, and leaves no trail. */
@@ -70,8 +72,10 @@ export interface ShipEngine {
   readonly frame: Readonly<ShipFrame>
   /** Another ship in the same place, announced in its own voice: call it from the gesture that chose it. */
   setShip(id: ShipId): void
-  /** The hull's colours, and with them the trail, the shots and whatever it comes apart into. */
+  /** The hull's colours, and with them those of a trail that goes with the paint. */
   setPaint(id: PaintId): void
+  /** What the engines blow, and with it the colours of the shots, the sparks, the aura and what it leaves as it comes apart. */
+  setTrail(id: TrailId): void
   setAura(id: AuraId): void
   /** `bare`: there is no room around it for an aura, so it has none meanwhile. */
   setSize(size: number, bare?: boolean): void
@@ -160,9 +164,10 @@ const NEAR_S = 0.36
 /** One turn in about sixteen seconds, seen a little from below its nose. */
 const TURN_PER_S = 0.39
 const PARKED = { heading: 0.62, pitch: 0.06 }
-/** Close, its engines glow; for something new on it they answer for this long. */
+/** Close, its engines glow; for something new on it they answer for this long, and longer when what is new is the trail. */
 const IDLE_GLOW = 0.3
 const REV_S = 0.5
+const SHOW_TRAIL_S = 1.5
 /** Heeding someone it turns this much at most (radians), glows this much, and gets there this fast (per second). */
 const HEED_TURN = 0.5
 const HEED_GLOW = 0.45
@@ -210,6 +215,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   let id = options.ship ?? chosenShip()
   let paint = options.paint ?? chosenPaint()
   let aura = options.aura ?? chosenAura()
+  let flame = options.trail ?? chosenTrail()
   let size = options.size ?? 108
   let reduced = options.reduced ?? false
 
@@ -226,8 +232,8 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   hull.style.visibility = "hidden"
 
   const pool = createPool(POOL)
-  const trail = createTrail(pool)
-  const particles = createParticleLayer(trailCanvas, paint)
+  const trail = createTrail(pool, undefined, flame)
+  const particles = createParticleLayer(trailCanvas, paint, flame)
   const mantle = createAuraLayer(host, layer)
   const shots = createShots(pool, createChance(11))
   const trigger = createTrigger()
@@ -300,14 +306,14 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   function rebuild() {
     const real = close ?? size
     if (sheet) sheet.canvas.width = 0
-    sheet = shipSheet(doc, real, dpr, paint)
+    sheet = shipSheet(doc, real, dpr, paint, flame)
     painter = sheet && createShipPainter(hull, sheet, shipModel(id), real)
     painter?.setCoarse(simple)
     loose = painter && createLooseCells(painter.cells, painter.frame)
     looseSheet = null
     dress()
   }
-  const dress = () => mantle.fit(bare && close === null ? "ninguna" : aura, paint, painter, close ?? size, dpr)
+  const dress = () => mantle.fit(bare && close === null ? "ninguna" : aura, flameOf(paint, flame), painter, close ?? size, dpr)
   function measure() {
     const now = Math.min(window.devicePixelRatio || 1, 3)
     if (!painter || dpr !== now) {
@@ -330,7 +336,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       return {
         x: state.x + (bay.x - state.x) * share, y: state.y + (bay.y - state.y) * share,
         pose: { heading, pitch: pose.pitch + (PARKED.pitch - pose.pitch) * share, roll: pose.roll * (1 - share) },
-        glow: Math.max(IDLE_GLOW * share, rev / REV_S), zoom: size / close + (1 - size / close) * share,
+        glow: Math.max(IDLE_GLOW * share, Math.min(rev / REV_S, 1)), zoom: size / close + (1 - size / close) * share,
       }
     }
     if (close === null || landing === null) return { x: shown.x, y: shown.y, pose, glow, zoom: 1 }
@@ -492,7 +498,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       }
     }
     mantle.place(x, y, visible ? opacity * whole : 0)
-    if (away.alive > 0) looseSheet ??= shipSheet(doc, size, dpr, paint, true)
+    if (away.alive > 0) looseSheet ??= shipSheet(doc, size, dpr, paint, flame, true)
     particles.draw(flying, visible ? away : undefined, looseSheet)
     report()
   }
@@ -554,7 +560,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       return wake()
     }
     const { x, y, pose } = look()
-    const thrust = at.rev / REV_S
+    const thrust = Math.min(at.rev / REV_S, 1)
     if (at.rev > 0) {
       aimNozzles(pose, at.bay.size)
       trail.step(elapsed, { ...restAt(x, y, angleFor(pose.heading)), thrust }, nozzles, at.bay.size)
@@ -573,9 +579,9 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     render()
   }
   /** Something of it is new. Up close its engines say so, in their colours. */
-  function renew(what: () => void) {
+  function renew(what: () => void, revs = REV_S) {
     what()
-    if (stand && !stand.back && !reduced) stand.rev = REV_S
+    if (stand && !stand.back && !reduced) stand.rev = revs
     render()
     if (stand && !reduced) wake()
     else idle()
@@ -683,8 +689,15 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     setPaint(next) {
       if (next === paint) return
       paint = next
-      particles.setPaint(paint)
+      particles.setLook(paint, flame)
       renew(rebuild)
+    },
+    setTrail(next) {
+      if (next === flame) return
+      flame = next
+      trail.setForm(flame)
+      particles.setLook(paint, flame)
+      renew(rebuild, SHOW_TRAIL_S)
     },
     setAura(next) {
       if (next === aura) return

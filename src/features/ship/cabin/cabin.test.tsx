@@ -1,14 +1,16 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { Dialog } from "radix-ui"
 import type { ComponentProps } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AURA_IDS, AURAS } from "../looks/auras"
 import { PAINT_IDS, PAINTS } from "../looks/paints"
-import { AURA_KEY, chosenAura, chosenPaint, chosenShip, forgetForTests, PAINT_KEY, SHIP_KEY } from "../remembered"
+import { TRAIL_IDS, TRAILS } from "../looks/trails"
+import { AURA_KEY, chosenAura, chosenPaint, chosenShip, chosenTrail, forgetForTests, PAINT_KEY, SHIP_KEY, TRAIL_KEY } from "../remembered"
 import { Cabin } from "./cabin"
+import { NARROW } from "./tabs"
 
 type Props = ComponentProps<typeof Cabin>
-const calls = { onPilot: vi.fn(), onPress: vi.fn(), onShip: vi.fn(), onPaint: vi.fn(), onAura: vi.fn(), onBay: vi.fn(), onClose: vi.fn() }
+const calls = { onPilot: vi.fn(), onPress: vi.fn(), onShip: vi.fn(), onPaint: vi.fn(), onAura: vi.fn(), onTrail: vi.fn(), onBay: vi.fn(), onClose: vi.fn() }
 
 function open(props: Partial<Props> = {}) {
   const { onClose, ...on } = calls
@@ -19,8 +21,8 @@ function open(props: Partial<Props> = {}) {
   )
 }
 const group = (name: string) => screen.getByRole("radiogroup", { name })
-const radios = (name = "Modelo") => within(group(name)).getAllByRole("radio")
-const checked = (name = "Modelo") => radios(name).filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent)
+const radios = (name = "Nave") => within(group(name)).getAllByRole("radio")
+const checked = (name = "Nave") => radios(name).filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent)
 
 beforeEach(() => {
   localStorage.clear()
@@ -30,6 +32,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
   for (const spy of Object.values(calls)) spy.mockReset()
 })
@@ -45,13 +48,15 @@ describe("the cabin", () => {
     expect(calls.onPilot).toHaveBeenCalledTimes(1)
   })
 
-  it("has everything the ship can be at once: three groups, each with one chosen and one in the tab order", () => {
+  it("has everything the ship can be at once: four groups, each with one chosen and one in the tab order", () => {
     open()
-    expect(screen.getAllByRole("radiogroup").map((g) => g.getAttribute("aria-label"))).toEqual(["Modelo", "Pintura", "Aura"])
-    expect(radios("Modelo").map((r) => r.textContent)).toEqual(["Ballena", "Grillo", "Mula", "Aro"])
-    expect(radios("Pintura").map((r) => r.textContent)).toEqual(PAINT_IDS.map((id) => PAINTS[id].name))
+    expect(screen.getAllByRole("radiogroup").map((g) => g.getAttribute("aria-label"))).toEqual(["Nave", "Color", "Aura", "Estela"])
+    expect(screen.queryByRole("tablist")).toBeNull()
+    expect(radios("Nave").map((r) => r.textContent)).toEqual(["Ballena", "Grillo", "Mula", "Aro"])
+    expect(radios("Color").map((r) => r.textContent)).toEqual(PAINT_IDS.map((id) => PAINTS[id].name))
     expect(radios("Aura").map((r) => r.textContent)).toEqual(AURA_IDS.map((id) => AURAS[id].name))
-    for (const name of ["Modelo", "Pintura", "Aura"]) {
+    expect(radios("Estela").map((r) => r.textContent)).toEqual(TRAIL_IDS.map((id) => TRAILS[id].name))
+    for (const name of ["Nave", "Color", "Aura", "Estela"]) {
       expect(checked(name)).toEqual([radios(name)[0].textContent])
       expect(radios(name).map((r) => r.tabIndex)).toEqual(radios(name).map((_, i) => (i === 0 ? 0 : -1)))
     }
@@ -76,7 +81,7 @@ describe("the cabin", () => {
     expect(checked()).toEqual(["Aro"])
     expect(calls.onShip.mock.calls.map(([id]) => id)).toEqual(["grillo", "mula", "aro", "ballena", "aro", "ballena", "aro"])
     expect(localStorage.getItem(SHIP_KEY)).toBe("aro")
-    expect([chosenPaint(), chosenAura()]).toEqual(["nacar", "ninguna"])
+    expect([chosenPaint(), chosenAura(), chosenTrail()]).toEqual(["nacar", "ninguna", "juego"])
   })
 
   it("does not keep a key it used, so the sky does not move under it", () => {
@@ -93,15 +98,17 @@ describe("the cabin", () => {
   it("a tap on any of them is told and remembered, and the one it already is says nothing", () => {
     open()
     fireEvent.click(radios()[2])
-    fireEvent.click(radios("Pintura")[3])
+    fireEvent.click(radios("Color")[3])
     fireEvent.click(radios("Aura")[3])
-    expect([checked(), checked("Pintura"), checked("Aura")]).toEqual([["Mula"], ["Jade"], ["Prisma"]])
-    expect([chosenShip(), chosenPaint(), chosenAura()]).toEqual(["mula", "jade", "prisma"])
-    expect([SHIP_KEY, PAINT_KEY, AURA_KEY].map((k) => localStorage.getItem(k))).toEqual(["mula", "jade", "prisma"])
+    fireEvent.click(radios("Estela")[3])
+    expect([checked(), checked("Color"), checked("Aura"), checked("Estela")]).toEqual([["Mula"], ["Jade"], ["Prisma"], ["Iris"]])
+    expect([chosenShip(), chosenPaint(), chosenAura(), chosenTrail()]).toEqual(["mula", "jade", "prisma", "iris"])
+    expect([SHIP_KEY, PAINT_KEY, AURA_KEY, TRAIL_KEY].map((k) => localStorage.getItem(k))).toEqual(["mula", "jade", "prisma", "iris"])
     fireEvent.click(radios()[2])
-    fireEvent.click(radios("Pintura")[3])
+    fireEvent.click(radios("Color")[3])
     fireEvent.click(radios("Aura")[3])
-    expect([calls.onShip, calls.onPaint, calls.onAura].map((f) => f.mock.calls)).toEqual([[["mula"]], [["jade"]], [["prisma"]]])
+    fireEvent.click(radios("Estela")[3])
+    expect([calls.onShip, calls.onPaint, calls.onAura, calls.onTrail].map((f) => f.mock.calls)).toEqual([[["mula"]], [["jade"]], [["prisma"]], [["iris"]]])
   })
 
   it("says the ship's name and its line, and the chosen one is described by it", () => {
@@ -132,19 +139,20 @@ describe("the cabin", () => {
     localStorage.setItem(SHIP_KEY, "aro")
     localStorage.setItem(PAINT_KEY, "noche")
     localStorage.setItem(AURA_KEY, "de fuego")
+    localStorage.setItem(TRAIL_KEY, "humo")
     open()
-    expect([checked(), checked("Pintura"), checked("Aura")]).toEqual([["Aro"], ["Noche"], ["Sin aura"]])
+    expect([checked(), checked("Color"), checked("Aura"), checked("Estela")]).toEqual([["Aro"], ["Noche"], ["Sin aura"], ["A juego"]])
   })
 
   it("works with the storage blocked: the choice lasts the visit", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked") })
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked") })
     open()
-    fireEvent.click(radios("Pintura")[2])
-    expect(checked("Pintura")).toEqual(["Marea"])
+    fireEvent.click(radios("Color")[2])
+    expect(checked("Color")).toEqual(["Marea"])
     cleanup()
     open()
-    expect(checked("Pintura")).toEqual(["Marea"])
+    expect(checked("Color")).toEqual(["Marea"])
   })
 
   it("tells where the ship goes as it opens", () => {
@@ -175,5 +183,79 @@ describe("the cabin", () => {
     cleanup()
     open({ bay: { says: "No se pudo cargar la nave. Vuelve a probar.", wrong: true } })
     expect(screen.getByRole("alert").textContent).toContain("Vuelve a probar")
+  })
+
+  it("says what the visitor has broken only once there is something to say", () => {
+    open({ score: { total: 0, best: 0 } })
+    expect(screen.queryByText(/roca/)).toBeNull()
+    cleanup()
+    open({ score: { total: 12, best: 5 } })
+    expect(screen.getByText("12 rocas, mejor racha 5")).toBeTruthy()
+    cleanup()
+    open({ score: { total: 1, best: 1 } })
+    expect(screen.getByText("1 roca, mejor racha 1")).toBeTruthy()
+    cleanup()
+    open()
+    expect(screen.queryByText(/roca/)).toBeNull()
+  })
+})
+
+describe("the cabin where not everything fits", () => {
+  const heard = new Set<() => void>()
+  let narrow = true
+  beforeEach(() => {
+    narrow = true
+    heard.clear()
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return query === NARROW && narrow
+      },
+      addEventListener: (_: string, f: () => void) => heard.add(f), removeEventListener: (_: string, f: () => void) => heard.delete(f),
+    }))
+  })
+  const tabs = () => within(screen.getByRole("tablist", { name: "Qué cambiar" })).getAllByRole("tab")
+  const seen = () => screen.getAllByRole("radiogroup").map((g) => g.getAttribute("aria-label"))
+
+  it("one line says which group is there, and only that one is seen or reached", () => {
+    open()
+    expect(tabs().map((t) => t.textContent)).toEqual(["Nave", "Color", "Aura", "Estela"])
+    expect(seen()).toEqual(["Nave"])
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pilotar" }))
+    for (const [i, tab] of tabs().entries()) {
+      fireEvent.click(tab)
+      expect(tabs().map((t) => t.getAttribute("aria-selected"))).toEqual(tabs().map((_, k) => String(k === i)))
+      expect(seen()).toEqual([tab.textContent])
+      expect(document.getElementById(tab.getAttribute("aria-controls")!)).toBe(group(tab.textContent!))
+      expect(screen.getByRole("button", { name: "Pilotar" })).toBeTruthy()
+    }
+    fireEvent.click(radios("Estela")[1])
+    expect(calls.onTrail.mock.calls).toEqual([["fuego"]])
+    expect(seen()).toEqual(["Estela"])
+  })
+
+  it("the arrows go along the line and bring each group, and the sky does not hear them", () => {
+    open()
+    const outside = vi.fn()
+    window.addEventListener("keydown", outside)
+    tabs()[0].focus()
+    const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key })
+    press("ArrowRight")
+    expect([document.activeElement, seen()]).toEqual([tabs()[1], ["Color"]])
+    press("End")
+    expect(seen()).toEqual(["Estela"])
+    press("ArrowRight")
+    expect([document.activeElement, seen()]).toEqual([tabs()[0], ["Nave"]])
+    expect(tabs().map((t) => t.tabIndex)).toEqual([0, -1, -1, -1])
+    expect(outside).not.toHaveBeenCalled()
+    window.removeEventListener("keydown", outside)
+    for (const spy of [calls.onShip, calls.onPaint, calls.onAura, calls.onTrail]) expect(spy).not.toHaveBeenCalled()
+  })
+
+  it("turned to a screen with room, everything is in sight again", () => {
+    open()
+    narrow = false
+    act(() => heard.forEach((f) => f()))
+    expect(screen.queryByRole("tablist")).toBeNull()
+    expect(seen()).toHaveLength(4)
   })
 })

@@ -8,6 +8,7 @@ import { blend, toOklch } from "../solid/perceptual"
 import { EDGE_TONES, shipGrounds, shipTones, TONE_STEPS, toneId } from "../solid/tones"
 import { AURA_IDS, AURAS, DEFAULT_AURA } from "./auras"
 import { DEFAULT_PAINT, isPaintId, PAINT_IDS, PAINTS } from "./paints"
+import { DEFAULT_TRAIL, flameOf, isTrailId, TRAIL_IDS, TRAILS } from "./trails"
 
 const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
 const luminance = (hex: string) => {
@@ -37,17 +38,17 @@ const apart = (a: string, b: string) => {
 }
 
 describe("the paints", () => {
-  it("are six, with short names, and the first one is white", () => {
-    expect(PAINT_IDS).toHaveLength(6)
+  it("are twelve, with short names, and the first one is white", () => {
+    expect(PAINT_IDS).toHaveLength(12)
     expect(DEFAULT_PAINT).toBe("nacar")
     const names = PAINT_IDS.map((id) => PAINTS[id].name)
-    expect(new Set(names).size).toBe(6)
+    expect(new Set(names).size).toBe(12)
     // Six of them share a phone's width.
     for (const name of names) expect(name.length).toBeLessThanOrEqual(6)
     expect(PAINTS.nacar.hull).toBe(PALETTE.ink)
-    // The visitor's choice is remembered by these.
-    expect(PAINT_IDS).toEqual(["nacar", "brasa", "marea", "jade", "cereza", "noche"])
-    expect(names).toEqual(["Nácar", "Brasa", "Marea", "Jade", "Cereza", "Noche"])
+    // The visitor's choice is remembered by these: the first six were there before.
+    expect(PAINT_IDS).toEqual(["nacar", "brasa", "marea", "jade", "cereza", "noche", "onix", "rally", "chicle", "monte", "cromo", "dulce"])
+    expect(names).toEqual(["Nácar", "Brasa", "Marea", "Jade", "Cereza", "Noche", "Ónix", "Rally", "Chicle", "Monte", "Cromo", "Dulce"])
     expect(isPaintId("nacar")).toBe(true)
     expect(isPaintId("oro")).toBe(false)
     expect(isPaintId(null)).toBe(false)
@@ -156,9 +157,80 @@ describe("the paints", () => {
   })
 })
 
+describe("the trails", () => {
+  const OWN = TRAIL_IDS.filter((id) => TRAILS[id].flame !== null)
+
+  it("start with the one of the paint, and each has a short name", () => {
+    expect(TRAIL_IDS).toEqual(["juego", "fuego", "hielo", "iris", "burbujas", "estrellas", "pixeles", "trenza"])
+    expect(DEFAULT_TRAIL).toBe("juego")
+    expect(new Set(TRAIL_IDS.map((id) => TRAILS[id].name)).size).toBe(8)
+    // Four of them share a phone's width.
+    for (const id of TRAIL_IDS) expect(TRAILS[id].name.length).toBeLessThanOrEqual(9)
+    expect([isTrailId("iris"), isTrailId("humo"), isTrailId(null)]).toEqual([true, false, false])
+    for (const paint of PAINT_IDS) expect(flameOf(paint)).toBe(PAINTS[paint].trail)
+    expect(OWN).toHaveLength(7)
+  })
+
+  it.each(OWN)("%s burns from white to its colour, whatever the paint, and is seen on the void", (id) => {
+    const flame = flameOf("jade", id)
+    expect(flame).toEqual(flameOf("nacar", id))
+    expect(contrast(flame[0], PALETTE.void)).toBeGreaterThan(17)
+    for (let i = 1; i < flame.length; i++) expect(luminance(flame[i])).toBeLessThan(luminance(flame[i - 1]))
+    expect(toOklch(flame[2])[1]).toBeGreaterThan(0.08)
+    for (const tint of TRAILS[id].tints) expect(contrast(tint, PALETTE.void), tint).toBeGreaterThan(3)
+  })
+
+  it("none is green, in the flame or in what its form is made of", () => {
+    for (const id of OWN) {
+      for (const hex of [...flameOf("nacar", id), ...TRAILS[id].tints]) {
+        const [, colour, hue] = toOklch(hex)
+        if (colour > 0.03) expect(hue < 108 || hue > 190, `${id} ${hex}`).toBe(true)
+      }
+    }
+  })
+
+  it("no two share their colours", () => {
+    for (const a of OWN) {
+      for (const b of OWN) {
+        if (a === b) continue
+        const [p, q] = [flameOf("nacar", a), flameOf("nacar", b)]
+        expect(p.reduce((sum, tone, i) => sum + differs(tone, q[i]), 0), `${a} ${b}`).toBeGreaterThan(0.25)
+      }
+    }
+  })
+
+  it("every one has every tone, and its own lie on a block of their colour", () => {
+    for (const id of TRAIL_IDS) {
+      expect(trailTones("nacar", id)).toHaveLength(TRAIL_SLOTS.length)
+      TRAIL_SLOTS.forEach((slot, i) => {
+        if (!slot.startsWith("tint")) return
+        expect(trailGrounds("nacar", id)[i], `${id} ${slot}`).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(luminance(trailTones("nacar", id)[i])).toBeGreaterThan(luminance(trailGrounds("nacar", id)[i]!))
+      })
+    }
+  })
+
+  it("the ship's engines burn in it, on whatever paint, and nothing else of the ship changes", () => {
+    const engines = [3, 5]
+    for (const id of OWN) {
+      const [own, other] = [shipTones("nacar"), shipTones("nacar", id)]
+      const [grounds] = [shipGrounds("nacar", id)]
+      TONE_STEPS.forEach((steps, material) => {
+        for (let i = 0; i < steps; i++) {
+          const at = toneId(material, i)
+          if (!engines.includes(material)) expect(other[at]).toBe(own[at])
+          expect(contrast(other[at], grounds[at]), `${id} ${material} ${i}`).toBeGreaterThan(1.5)
+        }
+      })
+      expect(other[toneId(3, 1)]).toBe(flameOf("nacar", id)[2])
+    }
+  })
+})
+
 describe("the auras", () => {
   it("start with none, and each says how much room it takes", () => {
-    expect(AURA_IDS).toHaveLength(4)
+    expect(AURA_IDS).toEqual(["ninguna", "halo", "orbita", "prisma", "corona", "rayos", "lunas", "eco"])
+    expect(new Set(AURA_IDS.map((id) => AURAS[id].name)).size).toBe(8)
     expect(DEFAULT_AURA).toBe(AURA_IDS[0])
     expect(AURAS[DEFAULT_AURA].reach).toBe(0)
     for (const id of AURA_IDS.slice(1)) {

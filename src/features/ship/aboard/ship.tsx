@@ -325,6 +325,7 @@ export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, 
             onShip={(id) => pilot.current?.setShip(id)}
             onPaint={(id) => pilot.current?.setPaint(id)}
             onAura={(id) => pilot.current?.setAura(id)}
+            onTrail={(id) => pilot.current?.setTrail(id)}
             onBay={(at) => {
               bay.current = at
               pilot.current?.cabin(at)

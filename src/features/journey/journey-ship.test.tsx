@@ -110,7 +110,7 @@ describe("the cabin", () => {
     fireEvent.click(ship())
     expect(items()).toEqual(expected)
     expect(document.getElementById("ship-who")!.textContent).toBe(who)
-    expect(screen.getAllByRole("radio")).toHaveLength(4 + 6 + 4)
+    expect(screen.getAllByRole("radio")).toHaveLength(4 + 12 + 8 + 8)
   })
 
   it("says Escribir once: in a star's place the bar has it", async () => {
