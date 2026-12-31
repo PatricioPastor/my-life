@@ -36,6 +36,10 @@
 - **S25 Golden rocks.** "Las rocas, les pondria algun tono amarillo o algo, le daria personalidad." Then: "Las rocas estan muy amarillas, solo algunos detalles, no 100%".
 - **S26 Prism colours.** "el color ese prisma, no me gusta como se complementan el celeste rosa y verde [...] tienen que ser complementarios pero esos colores se ven como cutres".
 - **S27 The new sky.** With three pictures, described in L27: "EL primero, me gsuta la paleta de colores y el dibujo. EL segundo, me interesa, la composicion de los colores, variedad y densidad en los elementos y el tercero, me gsuto el patron, efecto de movimiento y combinacion de colores". It replaces S10, S18's Veil and S26's prism.
+- **S28 Touch.** "Podrias mejorar un poco la experiencia mobile de navegacion, si voy a los bordes externos se dificulta navegar".
+- **S29 No selecting.** "veo muy mal que al clickear muchas veces me permita copiar, eso, corregirlo tambien".
+- **S30 Vibrant ship.** "habria que hacer mas vibrante a la nave".
+- **S31 Drift and boost.** "agregarle alguna mecanica para derrapar o algo con shift y acelerar mas con el ctrl, mejoraria la navegación y seria mas divertido".
 
 ## Tasks
 
@@ -51,6 +55,8 @@
 - [x] **T9** (S21, S23, S25) Portals and rocks. S24 goes with T7.
 - [x] **T10** (S25) Rocks with gold details only (`af8cf7c`).
 - [x] **T11** (S26, S27) The new sky: palette, spirals, planets, comets.
+- [ ] **T12** (S28, S29, S31) Touch that does not depend on the edges, nothing selectable in the sky, drift and boost.
+- [ ] **T13** (S30) A vibrant ship that stands out over the galaxies.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
@@ -94,3 +100,9 @@
   - Third: spirals of square cells whose size follows the density, winding along a diagonal stream; magenta and cyan arms, orange sparks between them, plus-shaped stars; it reads as moving.
 - **L28 (2026-12-31):** T9 and T10 published (`b043796`): 5498 tests; flown on the build with 60 fps, no errors, no rock over a name, both discs open and close on the way in and back. T11, the new sky, is being built in `feat/prism` (worktree `/var/tmp/ml-prism`); its captures go to the user before it is published.
 - **L29 (2026-12-31, user, on the built page):** "Publicalo". T11 published: 5529 tests; on the build 60 fps, no errors, rocks and portals still work over it. Known weak points: comets are small, and some far views are mostly void. Not tried on real phones, Safari or the T470s.
+- **L30 (2026-12-31, user, from an iPhone inside Instagram's browser, with a capture):** "Podrias mejorar un poco la experiencia mobile de navegacion, si voy a los bordes externos se dificulta navegar g tambien, veo muy mal que al clickear muchas veces me permita copiar, eso, corregirlo tambien. Despues, habria que hacer mas vibrante a la nave y agregarle alguna mecanica para derrapar o algo con shift y acelerar mas con el ctrl, mejoraria la navegación y seria mas divertido". In the capture the ship, dark blue and thin, is lost over the galaxy.
+- **L31 (decisions):**
+  - Touch flight is a stick that starts wherever the finger lands: the ship goes the way the finger has moved from there, faster the farther. It replaces "the ship goes to the finger", which needs the screen's edges, where the phone has its own gestures. The view keeps the ship away from the edges. Pushing the stick past its end is the boost; a hard turn while boosting drifts. A quick tap still shoots, with a second finger too. The stick is drawn small and faint where the finger landed.
+  - Unflown, dragging the sky starts anywhere, with inertia, and never needs an edge.
+  - `Shift` drifts: the nose turns freely and faster while the ship keeps sliding the way it went, with sparks from its side; letting go gives a small push along the nose, larger the longer the slide.
+  - `Ctrl` boosts, and so does a double tap of forward, held. `Ctrl+W` closes the tab and no page can stop it: while flying with both down the page asks before leaving; other `Ctrl` combinations of the flight keys do nothing else.
