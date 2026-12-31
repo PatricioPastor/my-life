@@ -14,9 +14,10 @@ import type { createAround } from "./around"
 import { createBoxReader, obstaclesIn } from "./boxes"
 import { berthsFor, calmSpot, clearance, course, distanceTo, isClear, KEPT, type Berth, type Box, type Space } from "./calm-spot"
 import { createDwell, loosening, nearestTarget, type Near, type ShipTarget } from "./dwell"
-import { askedPull, edgePan, viewAhead, type Ask } from "./edge"
+import { askedPull, edgePan, viewAhead, viewInside, type Ask } from "./edge"
 import { beneath, hitSize, isComing, movedHand, type Hand as Pointer } from "./grab"
 import { attachHand, type Hand } from "./hand"
+import { drawStick } from "./stick"
 
 /** The screen the ship is in. */
 export interface ShipView {
@@ -59,6 +60,8 @@ export interface PilotOptions {
   /** The rocks, and the discs it goes in and comes out through, which open in `discs`. Without them it only flies. */
   around?: typeof createAround
   discs?: HTMLElement
+  /** The stick a finger steers with, drawn where it lands. */
+  stick?: HTMLElement
   view: ShipView
   sky: ShipSky
   reduced: boolean
@@ -179,6 +182,8 @@ export function createPilot(options: PilotOptions): Pilot {
   let steered = false
   /** What the visitor's hand is asking for. */
   let hand: { helm: Helm | null; target: Point | null } = { helm: IDLE_HELM, target: null }
+  /** The last hand on it was a finger: neither the ship nor the finger is to need an edge. */
+  let fingered = false
   /** It points at a star, and the view must not take that away from under it. */
   let exactly = false
   let exit: Point | null = null
@@ -548,13 +553,23 @@ export function createPilot(options: PilotOptions): Pilot {
   function asked({ angle }: Readonly<ShipFrame>): Ask {
     if (hand.target) return { move: null, target: exactly ? null : hand.target }
     const thrust = hand.helm?.thrust ?? 0
-    return { move: thrust === 0 ? null : { x: Math.cos(angle) * thrust, y: Math.sin(angle) * thrust }, target: null }
+    const way = hand.helm?.way ?? angle
+    return { move: thrust === 0 ? null : { x: Math.cos(way) * thrust, y: Math.sin(way) * thrust }, target: null }
+  }
+
+  /** The view goes with its flight: a boosted one is looked further ahead of, and one that a finger flies is kept off the edges. */
+  function flownView(frame: Readonly<ShipFrame>, dt: number): Point | null {
+    const ahead = viewAhead(frame, space, dt, reduced ? 0 : frame.boost)
+    const inside = fingered ? viewInside(frame, space, dt) : null
+    if (!ahead || !inside) return ahead ?? inside
+    // On an axis it already goes along, that is enough.
+    return { x: ahead.x || inside.x, y: ahead.y || inside.y }
   }
 
   function takeViewAlong(frame: Readonly<ShipFrame>, dt: number) {
     if (view.kind === "sky") {
       const led = hand.target !== null
-      const by = led ? edgePan(frame, exactly ? null : hand.target, space, dt) : viewAhead(frame, space, dt)
+      const by = led ? edgePan(frame, exactly ? null : hand.target, space, dt) : flownView(frame, dt)
       if (!by) return
       const pan = sky.pan.offset()
       sky.pan.follow({ x: pan.x + by.x, y: pan.y + by.y })
@@ -876,6 +891,9 @@ export function createPilot(options: PilotOptions): Pilot {
       // The reticle is only a mark while the mouse leads; otherwise it is the pointer it always was.
       if (followsMouse()) stage.dataset.led = ""
       steered = true
+      fingered = false
+      // What was selected would have the keys, the menu and the eye.
+      doc.getSelection()?.removeAllRanges()
       hand = { helm: IDLE_HELM, target: null }
       // What the cabin had behind it was not chosen either.
       const behind = inCabin && view.kind === "sky" ? nearestTarget(sky.targets(), at()) : null
@@ -898,9 +916,13 @@ export function createPilot(options: PilotOptions): Pilot {
         shootAt: (point) => {
           if (!warping && !suspended) engine.shootAt(point)
         },
+        stick: (at) => {
+          if (options.stick) drawStick(options.stick, at)
+        },
         followsMouse,
         touched: (by) => {
           steered = true
+          fingered = by === "pointer"
           if (stage.dataset.piloting !== by) stage.dataset.piloting = by
         },
         letGo: onLetGo,

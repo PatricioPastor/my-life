@@ -10,6 +10,7 @@ const ctx = () =>
   new Proxy({}, { get: (_, key) => (key === "canvas" ? undefined : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D
 
 const AHEAD = { thrust: 1, turn: 0 }
+const AT = (s: ShipEngine) => ({ x: s.frame.x, y: s.frame.y })
 
 let frames: Map<number, FrameRequestCallback>
 let now: number
@@ -173,6 +174,132 @@ describe("the ship", () => {
       expect(s.frame.vx).toBeLessThan(-30)
       expect(bumps(sound)).toHaveLength(1)
       expect(s.frame.particles).toBe(0)
+    })
+  })
+
+  it("boosted against something it is stopped there, whatever the push; at its own speed it only gets the push", () => {
+    for (const [boost, stops] of [[true, true], [false, false]] as const) {
+      const s = create({ ship: "mula" })
+      s.setWorld({ bounds: { left: -1e5, top: -1e5, right: 1e5, bottom: 1e5 }, stars: [] })
+      s.take()
+      s.steer({ helm: { ...AHEAD, ...(boost && { boost }) } })
+      run(2)
+      const { vx } = s.frame
+      s.bump(AT(s), { x: -150, y: 0 }, 1)
+      s.steer({ helm: { thrust: 0, turn: 0 } })
+      run(1 / 60)
+      if (stops) expect(s.frame.vx).toBeLessThan(40)
+      else expect(s.frame.vx).toBeGreaterThan(vx - 150)
+      s.dispose()
+    }
+  })
+
+  it("met on its way, it is put back where it was met", () => {
+    const s = create()
+    s.take()
+    s.steer({ helm: AHEAD })
+    run(0.5)
+    s.bump(AT(s), { x: -600, y: 0 }, 1, { x: s.frame.x - 40, y: 400 })
+    const { x } = s.frame
+    run(1 / 60)
+    expect(s.frame.x).toBeLessThan(x - 30)
+    expect(s.frame.vx).toBeLessThan(0)
+  })
+
+  describe("the drift and the boost", () => {
+    const SLIDE = { thrust: 1, turn: 1, drift: true }
+    const BOOST = { thrust: 1, turn: 0, boost: true }
+    const free = (options: ShipOptions = {}) => {
+      const s = create(options)
+      s.setWorld({ bounds: { left: -1e5, top: -1e5, right: 1e5, bottom: 1e5 }, stars: [] })
+      s.take()
+      return s
+    }
+
+    it("are told and heard, each as much as there is of it", () => {
+      const sound = fakeSound()
+      const s = free({ sound })
+      s.steer({ helm: AHEAD })
+      run(1)
+      expect(sound.update).toHaveBeenLastCalledWith(expect.objectContaining({ drift: 0, boost: 0 }))
+      expect(s.frame.boost).toBe(0)
+      s.steer({ helm: { ...SLIDE, boost: true } })
+      run(0.4)
+      const { drift, boost, speed } = sound.update.mock.lastCall![0]
+      expect(drift).toBeGreaterThan(0.3)
+      expect(boost).toBeGreaterThan(0.9)
+      expect(Math.max(drift, boost, speed)).toBeLessThanOrEqual(1)
+      expect(s.frame.boost).toBeGreaterThan(0.9)
+      s.steer({ helm: { thrust: 0, turn: 0 } })
+      run(4)
+      expect(frames.size).toBe(0)
+      expect(sound.update.mock.lastCall![0].drift).toBe(0)
+    })
+
+    it("leave more behind them, and nothing at all with less motion", () => {
+      const most = (helm: object, reduced = false) => {
+        const s = free({ reduced })
+        s.steer({ helm: AHEAD })
+        run(1)
+        s.steer({ helm: { ...AHEAD, ...helm } })
+        let top = 0
+        for (let i = 0; i < 36; i++) {
+          run(1 / 60)
+          top = Math.max(top, s.frame.particles)
+        }
+        const { speed } = s.frame
+        s.dispose()
+        return { top, speed }
+      }
+      const plain = most({})
+      expect(most({ boost: true }).top).toBeGreaterThan(plain.top * 1.15)
+      expect(most({ turn: 1, drift: true }).top).toBeGreaterThan(most({ turn: 1 }).top)
+      expect(most({ boost: true }, true)).toEqual({ top: 0, speed: expect.closeTo(most({ boost: true }).speed, 3) })
+      expect(most({ turn: 1, drift: true }, true).top).toBe(0)
+    })
+
+    it("holding only the drift, at rest, asks for no frames", () => {
+      const s = free()
+      s.steer({ helm: { thrust: 0, turn: 0, drift: true } })
+      run(2)
+      expect(frames.size).toBe(0)
+    })
+
+    it("do not outlive a crossing nor the controls", async () => {
+      const s = free()
+      s.steer({ helm: BOOST })
+      run(1)
+      const inside = s.enter({ x: s.frame.x, y: s.frame.y })
+      run(1)
+      await inside
+      const out = s.leave({ x: 100, y: 100 }, 0)
+      s.steer({ helm: { thrust: 0, turn: 0 } })
+      run(1)
+      await out
+      expect(s.frame.boost).toBe(0)
+      s.steer({ helm: SLIDE })
+      run(0.5)
+      s.release()
+      run(6)
+      expect(frames.size).toBe(0)
+      expect(s.frame.speed).toBe(0)
+    })
+
+    it("a shot at a point while something steers leaves at once, and the ship goes on where it was sent", () => {
+      const there = { bells: () => [], part: vi.fn(() => []), rang: vi.fn() }
+      const s = free({ range: there })
+      s.steer({ helm: { thrust: 1, turn: 0, way: 0 } })
+      run(1)
+      const { vx } = s.frame
+      s.shootAt({ x: s.frame.x, y: s.frame.y - 300 })
+      run(1 / 60)
+      expect(there.part).toHaveBeenCalledTimes(1)
+      const [from, to] = there.part.mock.calls[0] as unknown as [{ x: number; y: number }, { x: number; y: number }]
+      expect(to.y).toBeLessThan(from.y - 200)
+      run(0.4)
+      expect(there.part).toHaveBeenCalledTimes(1)
+      expect(Math.abs(s.frame.angle)).toBeLessThan(0.05)
+      expect(s.frame.vx).toBeGreaterThan(vx * 0.95)
     })
   })
 

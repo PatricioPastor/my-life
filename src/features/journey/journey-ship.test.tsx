@@ -335,7 +335,7 @@ describe("taking the controls", () => {
     await toSky()
     await board()
     const help = () => document.querySelector(".ship-help")
-    expect(help()!.textContent).toBe("Flechas o WASD para volar. Espacio dispara, Enter entra, Esc la suelta.")
+    expect(help()!.textContent).toBe("Flechas o WASD para volar. Shift derrapa, Ctrl acelera, Espacio dispara, Enter entra, Esc la suelta.")
     fireEvent.click(ship())
     expect(help()).toBeNull()
     await board()
@@ -346,7 +346,26 @@ describe("taking the controls", () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("pointer: coarse"), addEventListener() {}, removeEventListener() {} }))
     await toSky()
     await board()
-    expect(document.querySelector(".ship-help")!.textContent).toBe("Mantén el dedo para guiarla. Un toque en el cielo dispara, y en la nave la suelta.")
+    expect(document.querySelector(".ship-help")!.textContent).toBe("Arrastra y vuela, estira y acelera, toca y dispara.")
+  })
+
+  it("says it once more to whoever had flown it before it could do this", async () => {
+    localStorage.setItem("ship-flown", "1")
+    await toSky()
+    await board()
+    expect(document.querySelector(".ship-help")!.textContent).toContain("Shift derrapa")
+    fireEvent.click(ship())
+    await board()
+    expect(document.querySelector(".ship-help")).toBeNull()
+  })
+
+  it("has a stick for a finger, which is nothing for a reader nor in the way of a press", async () => {
+    await toSky()
+    const stick = document.querySelector<HTMLElement>(".ship-stick")!
+    expect(flight.options!.stick).toBe(stick)
+    expect(stick.getAttribute("aria-hidden")).toBe("true")
+    expect(stick.closest(".pointer-events-none")).toBe(root())
+    expect(stick.childElementCount).toBe(1)
   })
 
   it("draws a portal beside the way back, at every level, only while flying", async () => {

@@ -316,3 +316,40 @@ describe("a sky pushed from the edge of the screen", () => {
     expect(pan.step(DT)).toBe(false)
   })
 })
+
+describe("a flick", () => {
+  const glide = (far?: boolean) => {
+    const pan = createSkyPan()
+    pan.resize({ width: 390, height: 844 })
+    pan.setEnabled(true)
+    pan.grab()
+    for (let i = 0; i < 8; i++) pan.drag(16, 0, 1 / 60)
+    const { x } = pan.offset()
+    pan.release(true, far)
+    let steps = 0
+    while (pan.step(1 / 60)) steps++
+    return { by: pan.offset().x - x, seconds: steps / 60 }
+  }
+
+  it("may be let go to glide farther, and always ends", () => {
+    const [short, long] = [glide(), glide(true)]
+    expect(long.by).toBeGreaterThan(short.by * 1.4)
+    expect(long.seconds).toBeLessThan(2)
+    expect(glide(false)).toEqual(short)
+  })
+
+  it("the next one, let go as ever, is as short as ever", () => {
+    const pan = createSkyPan()
+    pan.setEnabled(true)
+    const flick = (far: boolean) => {
+      pan.grab()
+      for (let i = 0; i < 8; i++) pan.drag(16, 0, 1 / 60)
+      const { x } = pan.offset()
+      pan.release(true, far)
+      while (pan.step(1 / 60));
+      return pan.offset().x - x
+    }
+    flick(true)
+    expect(flick(false)).toBeCloseTo(glide().by, 6)
+  })
+})

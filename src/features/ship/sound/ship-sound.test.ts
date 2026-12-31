@@ -94,6 +94,33 @@ describe("the ship's sound", () => {
     expect(pitch()).toBeLessThan(fast)
   })
 
+  it("the drift and the boost each have a layer of their own, quieter than the engine at full, that comes and goes softly", () => {
+    const s = sound()
+    s.start(timbre)
+    const [c] = contexts
+    const gains = () => c.nodes.filter((n) => n.kind === "gain").map((n) => n.gain.value)
+    const flight = { thrust: 1, speed: 1, near: 0 }
+    s.update(flight)
+    const plain = gains()
+    s.update({ ...flight, drift: 0, boost: 0 })
+    expect(gains()).toEqual(plain)
+    const louder = (more: { drift?: number; boost?: number }) => {
+      const before = c.nodes.map((n) => n.gain.calls.length)
+      s.update({ ...flight, ...more })
+      expect(c.nodes.flatMap((n, i) => n.gain.calls.slice(before[i])).every((call) => call.how === "target")).toBe(true)
+      const which = gains().flatMap((v, i) => (v > plain[i]! + 0.01 ? [i] : []))
+      return { which, most: Math.max(...which.map((i) => gains()[i]!)) }
+    }
+    const [drift, boost] = [louder({ drift: 1 }), louder({ boost: 1 })]
+    expect(drift.which).toHaveLength(1)
+    expect(boost.which).toHaveLength(1)
+    expect(drift.which).not.toEqual(boost.which)
+    const engine = Math.max(...plain.filter((_, i) => c.nodes.filter((n) => n.kind === "gain")[i] !== master(c) && plain[i] !== OUTPUT))
+    expect(Math.max(drift.most, boost.most)).toBeLessThan(engine)
+    s.update({ ...flight, drift: 0, boost: 0 })
+    expect(gains()).toEqual(plain)
+  })
+
   it("every short sound starts and ends at silence, and lets its nodes go", () => {
     const s = sound()
     s.start(timbre)

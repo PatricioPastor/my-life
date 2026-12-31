@@ -20,8 +20,8 @@ const NOTE_GAP_S = 0.09
 export interface ShipSound {
   /** The visitor took the controls. Call it from their gesture: browsers allow sound from there only. */
   start(timbre: Timbre): void
-  /** How the flight is going, each from 0 to 1: engines, speed, and how near a star is. */
-  update(flight: { thrust: number; speed: number; near: number }): void
+  /** How the flight is going, each from 0 to 1: engines, speed, how near a star is, and how much of a drift and of the boost. */
+  update(flight: { thrust: number; speed: number; near: number; drift?: number; boost?: number }): void
   play(noise: ShipNoise, strength?: number): void
   /** Something of the sky rang: `note` says which one it is, and always sounds the same. */
   ring(note: number): void
@@ -51,6 +51,9 @@ interface Voice {
   engine: GainNode
   air: GainNode
   hum: GainNode
+  /** The hiss of a drift, and the roar under a boost. */
+  slide: GainNode
+  roar: GainNode
   sources: AudioScheduledSourceNode[]
   nodes: AudioNode[]
 }
@@ -149,18 +152,20 @@ export function createShipSound({
       flying = timbre
       settle()
     },
-    update({ thrust, speed, near }) {
+    update({ thrust, speed, near, drift = 0, boost = 0 }) {
       const now = heard()
       if (!now?.voice) return
-      const { timbre, low, high, tone, engine, air, hum } = now.voice
+      const { timbre, low, high, tone, engine, air, hum, slide, roar } = now.voice
       const at = now.context.currentTime
-      const pitch = timbre.base + timbre.rise * (0.65 * speed + 0.35 * thrust)
+      const pitch = timbre.base + timbre.rise * (0.65 * speed + 0.35 * thrust + 0.4 * boost)
       low.frequency.setTargetAtTime(pitch, at, 0.12)
       high.frequency.setTargetAtTime(pitch * timbre.second, at, 0.14)
       tone.frequency.setTargetAtTime(timbre.tone * (0.55 + 1.1 * thrust + 0.5 * speed), at, 0.09)
       engine.gain.setTargetAtTime(0.05 + 0.17 * thrust + 0.07 * speed, at, 0.09)
       air.gain.setTargetAtTime(timbre.air * (0.02 + 0.26 * thrust * thrust + 0.14 * speed), at, 0.12)
       hum.gain.setTargetAtTime(0.14 * near * near, at, 0.25)
+      slide.gain.setTargetAtTime(0.16 * drift, at, 0.06)
+      roar.gain.setTargetAtTime(0.2 * boost, at, 0.12)
     },
     play(noise, strength = 1) {
       const now = heard()
@@ -247,7 +252,16 @@ function startVoice({ context, master, noise }: Session, timbre: Timbre): Voice 
   const breath = context.createBiquadFilter()
   breath.type = "bandpass"
   breath.frequency.setValueAtTime(timbre.tone * 1.6, at)
-  const [engine, air, hum] = [quiet(), quiet(), quiet()]
+  const band = (type: BiquadFilterType, pitch: number) => {
+    const node = context.createBiquadFilter()
+    node.type = type
+    node.frequency.setValueAtTime(pitch, at)
+    wind.connect(node)
+    return node
+  }
+  // Both are made of the same air: a thin one, scraped, and a deep one.
+  const [thin, deep] = [band("bandpass", 2300), band("lowpass", timbre.base * 4)]
+  const [engine, air, hum, slide, roar] = [quiet(), quiet(), quiet(), quiet(), quiet()]
   low.connect(tone)
   high.connect(tone)
   tone.connect(engine)
@@ -257,15 +271,19 @@ function startVoice({ context, master, noise }: Session, timbre: Timbre): Voice 
   air.connect(master)
   star.connect(hum)
   hum.connect(master)
+  thin.connect(slide)
+  slide.connect(master)
+  deep.connect(roar)
+  roar.connect(master)
   const sources = [low, high, star, wind]
   for (const source of sources) source.start(at)
   engine.gain.setTargetAtTime(0.05, at, 0.2)
-  return { timbre, low, high, star, tone, engine, air, hum, sources, nodes: [...sources, tone, breath, engine, air, hum] }
+  return { timbre, low, high, star, tone, engine, air, hum, slide, roar, sources, nodes: [...sources, tone, breath, thin, deep, engine, air, hum, slide, roar] }
 }
 
-function endVoice({ engine, air, hum, sources, nodes }: Voice, context: AudioContext) {
+function endVoice({ engine, air, hum, slide, roar, sources, nodes }: Voice, context: AudioContext) {
   const at = context.currentTime
-  for (const gain of [engine, air, hum]) gain.gain.setTargetAtTime(0, at, 0.04)
+  for (const gain of [engine, air, hum, slide, roar]) gain.gain.setTargetAtTime(0, at, 0.04)
   for (const source of sources) source.stop(at + 0.3)
   sources[0].onended = () => {
     for (const node of nodes) node.disconnect()

@@ -170,6 +170,20 @@ describe("the ship against a rock", () => {
     expect(rest[0]![1]).not.toBe(push)
   })
 
+  it("so fast that it was past the rock between two frames, it is met where they touched, and not let by", () => {
+    create()
+    around.setLive(true)
+    const { x, y } = find()
+    Object.assign(ship, { x: x + 62, y, vx: 7500, vy: 0 })
+    run(0.02)
+    expect(bump).toHaveBeenCalled()
+    const [at, push, , from] = bump.mock.calls[0]!
+    expect(from!.x).toBeLessThan(x)
+    expect(Math.abs(from!.y - y)).toBeLessThan(3)
+    expect(at.x).toBeGreaterThan(from!.x)
+    expect(push.x).toBeLessThan(-20)
+  })
+
   it("one that nobody flies pushes the rock and is not moved, and one out of sight touches nothing", () => {
     create()
     around.setLive(true)

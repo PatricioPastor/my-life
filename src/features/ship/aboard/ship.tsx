@@ -12,9 +12,9 @@ import type { LabelSide, Pilot, ShipSky, ShipView } from "./pilot"
 import { beneath, presses } from "./grab"
 import { useMenuPlace } from "./menu-place"
 
-/** Kept once the visitor knows the ship can be touched, and once they have flown it. */
+/** Kept once the visitor knows the ship can be touched, and once they have flown it: another key when its controls change. */
 export const MET_KEY = "ship-met"
-export const FLOWN_KEY = "ship-flown"
+export const FLOWN_KEY = "ship-flown-2"
 /** The hint waits for the sky to be calm, and leaves by itself. */
 const HINT_AFTER_MS = 2600
 const HINT_STAYS_MS = 6000
@@ -31,8 +31,8 @@ const BAY_SAYS = {
   failed: { says: "No se pudo cargar la nave. Vuelve a probar.", wrong: true },
 }
 const HELP = {
-  fine: "Flechas o WASD para volar. Espacio dispara, Enter entra, Esc la suelta.",
-  coarse: "Mantén el dedo para guiarla. Un toque en el cielo dispara, y en la nave la suelta.",
+  fine: "Flechas o WASD para volar. Shift derrapa, Ctrl acelera, Espacio dispara, Enter entra, Esc la suelta.",
+  coarse: "Arrastra y vuela, estira y acelera, toca y dispara.",
 }
 
 export interface ShipHandle {
@@ -86,6 +86,7 @@ export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, 
   const root = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const discs = useRef<HTMLDivElement>(null)
+  const stick = useRef<HTMLDivElement>(null)
   const mover = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const pilot = useRef<Pilot | null>(null)
@@ -137,7 +138,7 @@ export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, 
         if (!stage || !host.current || !discs.current || !mover.current) return null
         const now = live.current
         pilot.current = launch({
-          stage, host: host.current, discs: discs.current, mover: mover.current, view: now.view, reduced: now.reduced, slow: now.slow,
+          stage, host: host.current, discs: discs.current, stick: stick.current ?? undefined, mover: mover.current, view: now.view, reduced: now.reduced, slow: now.slow,
           sky: {
             pan: now.sky.pan, targets: () => live.current.sky.targets(), drawn: (space) => live.current.sky.drawn(space),
             bells: () => live.current.sky.bells(), part: (from, to, seconds) => live.current.sky.part(from, to, seconds), rang: (bell) => live.current.sky.rang(bell),
@@ -307,6 +308,10 @@ export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, 
       {/* The discs it goes in and comes out through: under it, and over the page. */}
       <div ref={discs} aria-hidden="true" className="absolute inset-0" />
       <div ref={host} aria-hidden="true" className="ship-host absolute inset-0" />
+      {/* Where a finger steers from: a ring where it landed and a dot under it. */}
+      <div ref={stick} aria-hidden="true" className="ship-stick">
+        <i />
+      </div>
       <Dialog.Root open={open} onOpenChange={(next) => !next && setCabin(null)}>
         {open && (
           <Cabin

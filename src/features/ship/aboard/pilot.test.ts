@@ -135,8 +135,18 @@ const point = (x: number, y: number) => {
   follows = true
   stage.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, pointerType: "mouse", bubbles: true }))
 }
-const key = (code: string, type = "keydown") =>
-  document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }))
+const key = (code: string, type = "keydown", mods: KeyboardEventInit = {}) =>
+  document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true, ...mods }))
+const CTRL = { ctrlKey: true }
+/** A finger, on whatever is told or on the sky. */
+const finger = (type: string, x: number, y: number, { id = 7, on = stage as Element } = {}) =>
+  on.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerType: "touch", pointerId: id, bubbles: true, cancelable: true }))
+/** Puts a finger down and moves it that way: the ship is sent there until it is lifted. */
+const push = (dx: number, dy: number, at = { x: 200, y: 600 }) => {
+  finger("pointerdown", at.x, at.y)
+  finger("pointermove", at.x + dx, at.y + dy)
+}
+const lift = () => finger("pointerup", 200, 600)
 const RADIUS = 54
 
 describe("the ship at rest", () => {
@@ -999,6 +1009,186 @@ describe("the ship in flight", () => {
   })
 })
 
+describe("a finger flying it", () => {
+  const PHONE = { width: 390, height: 844 }
+
+  it.each([[70, 0], [0, 70], [-50, -50]])("goes where it is pushed (%i, %i), for as long as it is, about the middle of a phone all the way", async (dx, dy) => {
+    size = PHONE
+    await board()
+    page.innerHTML = ""
+    // From a corner, where it may have been parked.
+    engine.place(40, 800, 0)
+    push(dx, dy)
+    await run(3)
+    const from = pan.offset()
+    for (let i = 0; i < 60; i++) {
+      await run(0.1)
+      expect(at().x).toBeGreaterThan(390 * 0.2)
+      expect(at().x).toBeLessThan(390 * 0.8)
+      expect(at().y).toBeGreaterThan(844 * 0.2)
+      expect(at().y).toBeLessThan(844 * 0.8)
+    }
+    const went = { x: from.x - pan.offset().x, y: from.y - pan.offset().y }
+    expect(Math.atan2(went.y, went.x)).toBeCloseTo(Math.atan2(dy, dx), 1)
+    expect(Math.hypot(went.x, went.y)).toBeGreaterThan(1500)
+    lift()
+    await run(4)
+    expect(engine.frame.speed).toBe(0)
+    const { x, y } = pan.offset()
+    await run(2)
+    expect(pan.offset()).toEqual({ x, y })
+  })
+
+  it("over a star it goes by however fast, and lifted beside it, it goes in", async () => {
+    for (const far of [64, 120]) {
+      await board()
+      engine.place(500, 189, 0)
+      push(far, 0)
+      await run(2)
+      expect(calls.onNear).toHaveBeenCalledWith("writing", "Escritos")
+      expect(calls.onEntered).not.toHaveBeenCalled()
+      lift()
+      pilot!.dispose()
+      calls.onNear.mockClear()
+    }
+    pan.follow({ x: 0, y: 0 })
+    await board()
+    engine.place(700, 189, 0)
+    push(64, 0)
+    await run(0.25)
+    lift()
+    await run(2)
+    expect(calls.onEntered.mock.calls).toEqual([["star"]])
+  })
+
+  it("boosted over a star with the keys it never goes in either", async () => {
+    await board()
+    engine.place(300, 189, 0)
+    key("ControlLeft", "keydown", CTRL)
+    await run(1.6)
+    expect(engine.frame.speed).toBeGreaterThan(550)
+    expect(calls.onNear).toHaveBeenCalledWith("writing", "Escritos")
+    expect(calls.onEntered).not.toHaveBeenCalled()
+    key("ControlLeft", "keyup")
+  })
+
+  it("scrolls a page at its end with the finger in the middle of it, enters what it is lifted over, and leaves by the portal", async () => {
+    size = PHONE
+    await board(PLACE)
+    page.innerHTML = `<div data-ship-back><button>Universo</button><i data-ship-portal data-at="150,28,48,48"></i></div>
+      <div class="overflow-y-auto" data-at="0,81,390,763"><button data-ship-entry="0" data-at="24,300,342,90">Uno</button></div>`
+    const [scroller, entry, back] = [page.querySelector(".overflow-y-auto")!, page.querySelector("[data-ship-entry]")!, page.querySelector("button")!]
+    let top = 0
+    Object.defineProperties(scroller, { scrollHeight: { value: 2400 }, clientHeight: { value: 763 }, scrollTop: { get: () => top } })
+    scroller.scrollTo = ((to: ScrollToOptions) => void (top = to.top!)) as never
+    const [opened, left] = [vi.fn(), vi.fn()]
+    entry.addEventListener("click", opened)
+    back.addEventListener("click", left)
+    await run(0.4)
+    engine.place(195, 480, Math.PI / 2)
+    push(0, 64)
+    await run(2.5)
+    expect(top).toBeGreaterThan(300)
+    expect(calls.onEntered).not.toHaveBeenCalled()
+    lift()
+    engine.place(195, 420, -Math.PI / 2)
+    push(0, -40)
+    await run(0.15)
+    lift()
+    await run(2)
+    expect(opened).toHaveBeenCalledTimes(1)
+    expect(calls.onEntered.mock.calls).toEqual([["entry"]])
+    engine.place(174, 300, -Math.PI / 2)
+    push(0, -64)
+    await until(() => left.mock.calls.length > 0, 3)
+    expect(calls.onEntered).toHaveBeenLastCalledWith("portal")
+    lift()
+  })
+
+  it("goes on through a crossing with the finger still down", async () => {
+    await board()
+    page.innerHTML = ""
+    push(64, 0)
+    pilot!.setView({ ...PLACE })
+    await run(1.05)
+    await run(1)
+    const { x } = engine.frame
+    await run(0.2)
+    expect(engine.frame.x - x).toBeGreaterThan(20)
+    lift()
+  })
+
+  it("a second finger shoots, and the ship goes on the way it was sent", async () => {
+    await board()
+    engine.place(500, 420, 0)
+    push(64, 0)
+    await run(0.6)
+    const { speed } = engine.frame
+    finger("pointerdown", 700, 200, { id: 8 })
+    await run(0.05)
+    finger("pointerup", 700, 200, { id: 8 })
+    await run(0.2)
+    expect(sound.play.mock.calls.filter(([name]) => name === "shot")).toHaveLength(1)
+    expect(engine.frame.speed).toBeGreaterThan(speed * 0.95)
+    expect(Math.abs(engine.frame.angle)).toBeLessThan(0.1)
+    lift()
+  })
+
+  it("the stick is drawn where it lands, and gone with it and with the ship", async () => {
+    const stick = document.createElement("div")
+    stick.innerHTML = "<i></i>"
+    start({ stick })
+    await run(8)
+    pilot!.take()
+    const on = () => "on" in stick.dataset
+    push(40, 0)
+    expect(on()).toBe(true)
+    expect(stick.style.transform).toBe("translate3d(200px, 600px, 0)")
+    lift()
+    expect(on()).toBe(false)
+    push(40, 0)
+    pilot!.release()
+    expect(on()).toBe(false)
+  })
+
+  it("nothing is left selected when the ship is taken", async () => {
+    start()
+    await run(8)
+    const word = page.querySelector("button")!
+    document.getSelection()!.selectAllChildren(word)
+    expect(document.getSelection()!.toString()).toBe("stories")
+    pilot!.take()
+    expect(document.getSelection()!.toString()).toBe("")
+  })
+})
+
+describe("the view of a boosted ship", () => {
+  const ahead = async (reduced: boolean, boosted: boolean) => {
+    start({ reduced })
+    await run(8)
+    pilot!.take()
+    engine.place(500, 420, 0)
+    if (boosted) key("ControlLeft", "keydown", CTRL)
+    else key("KeyW")
+    await run(5)
+    const room = 1440 - at().x
+    const { speed } = engine.frame
+    key("ControlLeft", "keyup")
+    key("KeyW", "keyup")
+    pilot!.dispose()
+    return { room, speed }
+  }
+
+  it("is a little further ahead, and with less motion where it always is", async () => {
+    const [plain, boosted, calm] = [await ahead(false, false), await ahead(false, true), await ahead(true, true)]
+    expect(boosted.speed).toBeGreaterThan(plain.speed * 1.6)
+    expect(boosted.room).toBeGreaterThan(plain.room + 80)
+    expect(boosted.room).toBeLessThan(plain.room + 260)
+    expect(calm.speed).toBeCloseTo(boosted.speed, 0)
+    expect(Math.abs(calm.room - plain.room)).toBeLessThan(20)
+  })
+})
+
 describe("the sky it flies in", () => {
   const boardWith = async (view = SKY, over: Partial<PilotOptions> = {}) => {
     start({ view, around: createAround, discs, ...over })
@@ -1203,6 +1393,33 @@ describe("the sky it flies in", () => {
     }
     expect(Math.hypot(engine.frame.x - parked.x, engine.frame.y - parked.y)).toBeLessThan(1)
     expect(heard("bump")).toBe(0)
+  })
+
+  it.each(SHIP_IDS)("%s boosted against a rock does not go through it, on a slow screen either", async (id) => {
+    chooseShip(id)
+    for (const slow of [false, true]) {
+      await boardWith()
+      const { x, y } = await rock()
+      engine.place(x - 330, y, 0)
+      const nearest = () => Math.min(...centres(far).map((r) => (r.x > engine.frame.x - 20 ? Math.hypot(r.x - engine.frame.x, r.y - engine.frame.y) : Infinity)))
+      key("ControlLeft", "keydown", CTRL)
+      // One frame in six.
+      const lags = slow && [
+        vi.spyOn(window, "requestAnimationFrame").mockImplementation((f) => setTimeout(() => f(performance.now()), 96) as unknown as number),
+        vi.spyOn(window, "cancelAnimationFrame").mockImplementation((frame) => clearTimeout(frame)),
+      ]
+      let hit = Infinity
+      for (let i = 0; i < 120 && hit === Infinity; i++) {
+        await run(0.017)
+        if (heard("bump") > 0) hit = nearest()
+      }
+      key("ControlLeft", "keyup")
+      expect(hit, `${id} ${slow}`).toBeLessThan(110)
+      expect(hit, `${id} ${slow}`).toBeGreaterThan(20)
+      pilot!.dispose()
+      if (lags) for (const lag of lags) lag.mockRestore()
+      sound.play.mockClear()
+    }
   })
 
   it("a shot that reaches a rock breaks it and rings nothing", async () => {

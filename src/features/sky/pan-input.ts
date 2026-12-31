@@ -131,15 +131,25 @@ export function attachPan({ stage, sky, pan, onExplore, caught = () => false }: 
   }
 
   const letGo = (coast: boolean) => {
+    const far = press?.type === "touch"
     press = null
-    pan.release(coast)
+    pan.release(coast, far)
     mark()
+  }
+  /** Nobody will tell that a finger came up: the window went away under it. */
+  const onLost = () => {
+    if (press) letGo(false)
+  }
+  const onHidden = () => {
+    if (document.hidden) onLost()
   }
 
   const onDown = (e: PointerEvent) => {
     offEdge()
     if (!pan.enabled() || !(e.target instanceof Element) || !(sky.contains(e.target) || e.target.closest(DRAGS))) return
     if (e.pointerType === "mouse" && e.button !== 0) return
+    // The first finger of all is down again: the one before came up without a word.
+    if (press && e.isPrimary && e.pointerType === press.type) letGo(false)
     if (press && press.id !== e.pointerId) {
       // Two fingers are the browser's own zoom.
       lastTap = null
@@ -241,6 +251,8 @@ export function attachPan({ stage, sky, pan, onExplore, caught = () => false }: 
   const unsubscribe = pan.subscribe(onPanned)
   window.addEventListener("pointermove", onHover, { capture: true, passive: true })
   window.addEventListener("blur", onGone)
+  window.addEventListener("blur", onLost)
+  document.addEventListener("visibilitychange", onHidden)
   document.documentElement.addEventListener("mouseleave", onGone)
   window.addEventListener("pointerdown", onDown, { capture: true })
   window.addEventListener("pointermove", onMove, { capture: true, passive: true })
@@ -259,6 +271,8 @@ export function attachPan({ stage, sky, pan, onExplore, caught = () => false }: 
     letGo(false)
     window.removeEventListener("pointermove", onHover, { capture: true })
     window.removeEventListener("blur", onGone)
+    window.removeEventListener("blur", onLost)
+    document.removeEventListener("visibilitychange", onHidden)
     document.documentElement.removeEventListener("mouseleave", onGone)
     window.removeEventListener("pointerdown", onDown, { capture: true })
     window.removeEventListener("pointermove", onMove, { capture: true })

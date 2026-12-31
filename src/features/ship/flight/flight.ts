@@ -28,6 +28,12 @@ export interface Star extends Point {
 export interface Helm {
   thrust: number
   turn: number
+  /** A direction on the screen to turn to and go, as fast as `thrust` says, instead of `turn`: how a finger steers. */
+  way?: number
+  /** Its grip lets go: the nose swings while the ship goes on the way it went. */
+  drift?: boolean
+  /** Ahead, faster than the ship goes by itself. */
+  boost?: boolean
 }
 
 /** A place where a ship that nobody pushes comes to rest: a point, or a line `span` px to each side of it. */
@@ -77,6 +83,16 @@ export interface FlightState {
   /** How hard the engines (below 0, in reverse) and the brake are actually working: neither starts at once. */
   thrust: number
   braking: number
+  /** How much of the drift and of the boost there is, 0 to 1: neither comes nor goes at once. */
+  drift: number
+  boost: number
+  /** How fast it slides sideways in a drift, as a share of its speed: above 0 to its right, below to its left. */
+  slide: number
+  /** The slide it has gathered, and the push along the nose it still has to get for it (px per second). */
+  charge: number
+  surge: number
+  /** It drifts by itself, until the nose is where it was sent. */
+  swinging: boolean
   /** Close enough to its target to hold there. */
   holding: boolean
   /** A place to rest is bringing it in. */
@@ -90,7 +106,8 @@ export type FlightEvent =
   | { type: "brake"; strength: number }
 
 export const restAt = (x: number, y: number, angle = -0.6): FlightState => ({
-  x, y, vx: 0, vy: 0, angle, turn: 0, roll: 0, rollRate: 0, pitch: 0, pitchRate: 0, thrust: 0, braking: 0, holding: false, drawn: false, touching: 0,
+  x, y, vx: 0, vy: 0, angle, turn: 0, roll: 0, rollRate: 0, pitch: 0, pitchRate: 0, thrust: 0, braking: 0,
+  drift: 0, boost: 0, slide: 0, charge: 0, surge: 0, swinging: false, holding: false, drawn: false, touching: 0,
 })
 
 /** It holds inside the first distance from its target and leaves again past the second, so a still hand never shakes it. */
@@ -105,6 +122,8 @@ const TURN_BRAKE = 0.65
 const PULL = 150
 const WALL_SPRING = 110
 const WALL_DAMPING = 9
+/** This far past an edge nothing goes on, however fast it came. */
+const WALL_GIVE = 36
 const BUMP_SPEED = 40
 /** By hand it turns at this share of its fastest, and takes and leaves a turn at these shares of its quickness. */
 const HELM_TURN = 0.78
@@ -116,6 +135,26 @@ const REVERSE_PUSH = 0.6
 const REVERSE_BRAKE = 0.7
 /** By hand the hull holds its course better: the slip of a turn is seen, and settles. */
 const HELM_GRIP = 3
+/** Boosted it goes this much faster, pushed as much harder; and how soon that comes and goes, per second. */
+const BOOST = 0.7
+const BOOST_COMES = 9
+const BOOST_GOES = 3.2
+/** How soon the grip lets go and holds again, per second. The nose is this much quicker. */
+const DRIFT_COMES = 16
+const DRIFT_GOES = 4.5
+const DRIFT_QUICKNESS = 2.2
+/** The engines bite this much harder against the way a drift still goes: only to stop it, never to go faster. */
+const DRIFT_BITES = 1.5
+/** Sent somewhere by a finger the nose gets there this much sooner than by itself: a thumb has no patience. */
+const WAY_TURN = 1.25
+/** A slide counts past this share of its speed. This much of it (in seconds at full speed) is the whole push, which is this share of its speed. */
+const SLIDES = 0.22
+const FULL_CHARGE = 0.2
+const PUSH = 0.34
+const PUSH_GIVES = 10
+/** Sent this far from where its nose is while it boosts it drifts, until it is this near (radians). */
+const SWINGS = (70 * Math.PI) / 180
+const SWUNG = 0.2
 /** With nothing pushing it loses speed this much faster than its own drag, and faster still beside a place to rest. */
 const COAST_DRAG = 1.9
 const REST_DRAG = 4.5
@@ -146,9 +185,15 @@ function wantedVelocity(s: FlightState, intent: Intent, h: Handling): Point | nu
   return { x: (dx / distance) * speed, y: (dy / distance) * speed }
 }
 
-/** How hard the engines have to push for a speed along the nose, 0 to 1. */
-const pushFor = (speed: number, forward: number, h: Handling) =>
-  clamp((speed - forward) / (h.maxSpeed * 0.16) + (speed * h.drag) / h.thrust, 0, 1)
+/** How hard the engines, `power` times what they are, have to push for a speed along the nose: 0 to 1. */
+const pushFor = (speed: number, forward: number, h: Handling, power = 1) =>
+  clamp((speed - forward) / (h.maxSpeed * power * 0.16) + (speed * h.drag) / (h.thrust * power), 0, 1)
+
+/** A step from one value to another, sooner up than down or the other way. Near enough it is there. */
+function toward(from: number, to: number, comes: number, goes: number): number {
+  const next = from + (to - from) * (1 - Math.exp(-STEP_S * (to > from ? comes : goes)))
+  return Math.abs(to - next) < 0.002 ? to : next
+}
 
 /** The nearest place to rest within reach of a ship that nobody pushes, and the way to it. */
 function restBeside(s: FlightState, rests: readonly Rest[] | undefined) {
@@ -177,33 +222,50 @@ export function stepFlight(s: FlightState, intent: Intent, world: World, h: Hand
   const [nx, ny] = [Math.cos(s.angle), Math.sin(s.angle)]
   const forward = s.vx * nx + s.vy * ny
 
+  const way = helm?.way
+  const off = way === undefined ? 0 : shortest(s.angle, way)
+  const boosting = helm?.boost === true && helm.thrust > 0
+  s.swinging = way !== undefined && Math.abs(off) > (s.swinging ? SWUNG : SWINGS) && (s.swinging || boosting)
+  const drifting = helm !== null && (helm.drift === true || s.swinging)
+  s.boost = toward(s.boost, boosting ? 1 : 0, BOOST_COMES, BOOST_GOES)
+  s.drift = toward(s.drift, drifting ? 1 : 0, DRIFT_COMES, DRIFT_GOES)
+  const power = 1 + BOOST * s.boost
+  const swing = 1 + (h.swing - 1) * s.drift
+
   // Turning: a steering torque with inertia. The nose follows what is asked, never faster than the ship can.
   const facing = parking && intent.face !== undefined ? shortest(s.angle, intent.face) : 0
-  const error = wanted ? shortest(s.angle, Math.atan2(wanted.y, wanted.x)) : facing
-  if (helm) {
-    const turnWanted = helm.turn * h.turnRate * HELM_TURN
-    const quickness = h.turnAccel * (helm.turn === 0 || helm.turn * s.turn < 0 ? HELM_LEAVES : HELM_TAKES)
+  const error = way !== undefined ? off : wanted ? shortest(s.angle, Math.atan2(wanted.y, wanted.x)) : facing
+  const nimble = h.turnAccel * (1 + (DRIFT_QUICKNESS - 1) * s.drift)
+  if (helm && way === undefined) {
+    const turnWanted = helm.turn * h.turnRate * HELM_TURN * swing
+    const quickness = nimble * (helm.turn === 0 || helm.turn * s.turn < 0 ? HELM_LEAVES : HELM_TAKES)
     s.turn += clamp((turnWanted - s.turn) * 12, -quickness, quickness) * dt
   } else {
-    const turnWanted = clamp(error * 6.5, -h.turnRate, h.turnRate)
-    s.turn += clamp((turnWanted - s.turn) * 14, -h.turnAccel, h.turnAccel) * dt
+    const fastest = h.turnRate * swing * (way === undefined ? 1 : WAY_TURN)
+    const turnWanted = clamp(error * 6.5, -fastest, fastest)
+    s.turn += clamp((turnWanted - s.turn) * 14, -nimble, nimble) * dt
   }
   s.angle += s.turn * dt
 
   // Engines: they push along the nose, and only once it points more or less the right way.
   const wantedSpeed = wanted ? Math.hypot(wanted.x, wanted.y) : 0
-  const aligned = wanted ? Math.max(Math.cos(error), 0) : 0
+  const aligned = wanted || way !== undefined ? Math.max(Math.cos(error), 0) : 0
+  /** How fast it is asked to go ahead by hand. A finger asks for a speed, a key for all of it. */
+  const most = h.maxSpeed * power * (way === undefined ? 1 : (helm?.thrust ?? 0))
   const reversing = helm !== null && helm.thrust < 0
   const thrust =
     reversing ? helm.thrust * REVERSE_PUSH * pushFor(h.maxSpeed * REVERSE_SPEED, -forward, h)
-    : helm ? helm.thrust * pushFor(h.maxSpeed, forward, h)
+    : way !== undefined ? aligned * pushFor(most, forward, h, power)
+    : helm ? helm.thrust * pushFor(most, forward, h, power)
     : wanted ? aligned * pushFor(wantedSpeed, forward, h) : 0
   s.thrust += (thrust - s.thrust) * (1 - Math.exp(-dt * (Math.abs(thrust) > Math.abs(s.thrust) ? 14 : 7)))
   if (Math.abs(s.thrust) < 0.002) s.thrust = 0
 
   // The brake: asked for, holding a place, arriving too fast, or still flying away from where it now wants to go.
   const excess = wanted ? forward - wantedSpeed : 0
-  const away = wanted ? -(s.vx * wanted.x + s.vy * wanted.y) / (wantedSpeed * h.maxSpeed) : 0
+  const away =
+    way !== undefined ? (-(s.vx * Math.cos(way) + s.vy * Math.sin(way)) / h.maxSpeed) * (1 - s.drift)
+    : wanted ? -(s.vx * wanted.x + s.vy * wanted.y) / (wantedSpeed * h.maxSpeed) : 0
   const brake =
     intent.brake || (intent.target && s.holding && !parking) ? 1
     : reversing ? clamp(forward / 80, 0, REVERSE_BRAKE)
@@ -215,17 +277,36 @@ export function stepFlight(s: FlightState, intent: Intent, world: World, h: Hand
   if (wasBraking < 0.4 && s.braking >= 0.4 && speed > 90) events.push({ type: "brake", strength: clamp(speed / h.maxSpeed, 0, 1) })
 
   const [beforeX, beforeY] = [s.vx, s.vy]
-  s.vx += nx * s.thrust * h.thrust * dt
-  s.vy += ny * s.thrust * h.thrust * dt
+  const against = s.thrust > 0 && speed > 0 ? Math.max(-forward / speed, 0) : 0
+  const force = s.thrust * h.thrust * power * (1 + DRIFT_BITES * s.drift * against)
+  s.vx += nx * force * dt
+  s.vy += ny * force * dt
   // Sliding sideways fades faster than gliding ahead: that is what makes it go where it points.
   const side = s.vy * nx - s.vx * ny
-  const kept = side * (1 - Math.exp(-(h.grip + (helm ? HELM_GRIP : 0)) * dt))
+  const grip = h.grip + (helm ? HELM_GRIP : 0)
+  const kept = side * (1 - Math.exp(-(grip + (h.slip - grip) * s.drift) * dt))
   s.vx += ny * kept
   s.vy -= nx * kept
+  s.slide = s.drift === 0 ? 0 : s.drift * clamp(side / h.maxSpeed, -1, 1) + 0
+  if (!helm) s.charge = s.surge = 0
+  else if (drifting) s.charge += Math.max(Math.abs(s.slide) - SLIDES, 0) * dt
+  else if (s.charge > 0) {
+    // Out of the slide: what it gathered goes along the nose, in a moment and not at once.
+    s.surge = Math.min(s.charge / FULL_CHARGE, 1) * PUSH * h.maxSpeed
+    s.charge = 0
+  }
+  if (s.surge > 0) {
+    const given = s.surge < 1 ? s.surge : s.surge * (1 - Math.exp(-PUSH_GIVES * dt))
+    s.surge -= given
+    s.vx += nx * given
+    s.vy += ny * given
+  }
   const pushed = helm !== null && helm.thrust !== 0
   const beside = helm && !pushed && helm.turn === 0 ? restBeside(s, world.rests) : null
   const held = beside !== null && beside.distance < beside.rest.hold
-  const glide = Math.exp(-(h.drag + (helm && !pushed ? COAST_DRAG : 0) + (beside && !held ? REST_DRAG : 0)) * dt)
+  // A finger that asks for less than it has lets it glide too.
+  const gliding = helm !== null && (!pushed || (way !== undefined && forward > most))
+  const glide = Math.exp(-(h.drag + (gliding ? COAST_DRAG * (1 - s.drift) : 0) + (beside && !held ? REST_DRAG : 0)) * dt)
   s.vx *= glide
   s.vy *= glide
   const moving = Math.hypot(s.vx, s.vy)
@@ -247,7 +328,7 @@ export function stepFlight(s: FlightState, intent: Intent, world: World, h: Hand
       s.vy += dy * pull
     }
   }
-  const top = h.maxSpeed * 1.12
+  const top = h.maxSpeed * 1.12 * power
   const now = Math.hypot(s.vx, s.vy)
   if (now > top) {
     s.vx *= top / now
@@ -314,6 +395,7 @@ function bounce(s: FlightState, b: Bounds, h: Handling, events: FlightEvent[]) {
       s.pitchRate -= (3.5 * strength) / h.mass
     }
     s[key] += (dir * out * WALL_SPRING - s[key] * WALL_DAMPING) * STEP_S
+    if (out > WALL_GIVE && s[key] * dir < 0) s[key] = 0
   }
   hit(1, "x", b.left - s.x, 1)
   hit(2, "x", s.x - b.right, -1)
@@ -331,7 +413,7 @@ export function kick(s: FlightState, dx: number, dy: number, h: Handling): void 
 /** Nothing left to move: the loop can stop. */
 export function isStill(s: FlightState, intent: Intent): boolean {
   return (
-    s.vx === 0 && s.vy === 0 && !s.drawn && Math.abs(s.thrust) < 0.01 && Math.abs(s.turn) < 0.01 && Math.abs(s.roll) < 0.004 &&
+    s.vx === 0 && s.vy === 0 && s.surge === 0 && !s.drawn && Math.abs(s.thrust) < 0.01 && Math.abs(s.turn) < 0.01 && Math.abs(s.roll) < 0.004 &&
     Math.abs(s.rollRate) < 0.02 && Math.abs(s.pitch) < 0.004 && Math.abs(s.pitchRate) < 0.02 &&
     !(intent.helm && (intent.helm.thrust || intent.helm.turn)) && (!intent.target || s.holding) &&
     (intent.face === undefined || !intent.exact || Math.abs(shortest(s.angle, intent.face)) < 0.03)

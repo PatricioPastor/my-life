@@ -48,19 +48,39 @@ const KEEPS = 0.32
 /** Nearer than that (it was taken there), the view gains on it this fast, per second, once it flies this many px a second. */
 const GAINS_PER_S = 1.6
 const FLYING = 160
+/** Boosted it keeps this much more, and starts as much before. */
+const BOOSTED = 0.1
+/** A ship a finger flies is kept this far from every side, as a share of it, and brought in from there this fast, per second. */
+const INNER = 0.23
+const COMES_IN_PER_S = 2.4
+
+type Moving = Point & { vx: number; vy: number }
 
 /**
  * How far (px) the picture goes with a ship flown by hand, which goes along with it: the view follows its flight, so there
- * is always room to see what it is heading for. A ship that is still, wherever it is, moves nothing. Null: it holds still.
+ * is always room to see what it is heading for, and more while it boosts (`boost`, 0 to 1). A ship that is still, wherever
+ * it is, moves nothing. Null: it holds still.
  */
-export function viewAhead({ x, y, vx, vy }: Point & { vx: number; vy: number }, { width, height }: Space, dt: number): Point | null {
+export function viewAhead({ x, y, vx, vy }: Moving, { width, height }: Space, dt: number, boost = 0): Point | null {
+  const [starts, keeps] = [STARTS + BOOSTED * boost, KEEPS + BOOSTED * boost]
   const axis = (at: number, v: number, side: number) => {
     if (v === 0) return 0
     const ahead = v > 0 ? side - at : at
-    const share = Math.min(Math.max((STARTS * side - ahead) / ((STARTS - KEEPS) * side), 0), 1)
-    const short = Math.max(KEEPS * side - ahead, 0) * Math.min(Math.abs(v) / FLYING, 1)
+    const share = Math.min(Math.max((starts * side - ahead) / ((starts - keeps) * side), 0), 1)
+    const short = Math.max(keeps * side - ahead, 0) * Math.min(Math.abs(v) / FLYING, 1)
     return -(v * share + Math.sign(v) * short * GAINS_PER_S) * dt + 0
   }
   const [dx, dy] = [axis(x, vx, width), axis(y, vy, height)]
+  return dx === 0 && dy === 0 ? null : { x: dx, y: dy }
+}
+
+/**
+ * How far (px) the picture goes to have a ship that a finger flies about the middle of the screen, whichever way it goes:
+ * neither it nor the finger ever needs an edge. Only while it flies. Null: it is there.
+ */
+export function viewInside({ x, y, vx, vy }: Moving, { width, height }: Space, dt: number): Point | null {
+  const share = (1 - Math.exp(-COMES_IN_PER_S * dt)) * Math.min(Math.hypot(vx, vy) / FLYING, 1)
+  const axis = (at: number, side: number) => (Math.max(INNER * side - at, 0) - Math.max(at - (1 - INNER) * side, 0)) * share
+  const [dx, dy] = [axis(x, width), axis(y, height)]
   return dx === 0 && dy === 0 ? null : { x: dx, y: dy }
 }

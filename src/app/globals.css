@@ -344,12 +344,44 @@
   .sky {
     transition: transform 1150ms cubic-bezier(0.77, 0, 0.175, 1);
   }
+  /* Also while it holds still: a page that bounces, or zooms by a double tap, is not a sky. Two fingers still zoom it. */
+  [data-still],
+  .sky {
+    touch-action: pinch-zoom;
+  }
   /* While it can be moved, one finger moves the sky and two still zoom the page; dragging over a name selects nothing. */
   .sky[data-explorable] {
     touch-action: pinch-zoom;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
+  }
+  /*
+   * A place is not text to take: a press repeated or held on the sky, the ship, a way back or any button selects nothing
+   * and opens no menu of the browser's. `data-still` is a screen with nothing to read, and while the ship is flown no
+   * screen has. What is read, and what is written in a field, can always be selected otherwise.
+   */
+  .ui {
+    -webkit-tap-highlight-color: transparent;
+  }
+  [data-still],
+  .sky,
+  [data-ship-ui],
+  [data-ship-back],
+  .portal-layer,
+  .mem-stage,
+  .ui button,
+  [data-piloting],
+  [data-piloting] * {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .ui:not([data-piloting]) :is(.signin, [data-glass-text]),
+  :is([data-still], [data-piloting], .mem-stage) :is(input, textarea, select) {
+    user-select: text;
+    -webkit-user-select: text;
+    -webkit-touch-callout: default;
   }
   /* The rocks (src/features/rocks) come some time after the sky: the first one brings all of them up out of the dark. */
   .rocks:not(:empty) {
@@ -2232,6 +2264,39 @@
   [data-engine="ready"] > .ship-host {
     animation: fade 360ms ease-out both;
   }
+  /* The stick a finger steers with (src/features/ship/aboard/stick.ts): the ring where it landed, as wide as its reach,
+     and a dot under it. A quick tap is over before it shows. */
+  .ship-stick {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 128px;
+    height: 128px;
+    margin: -64px 0 0 -64px;
+    border: 1px solid var(--ink-faint);
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .ship-stick > i {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    margin: -8px 0 0 -8px;
+    border-radius: 50%;
+    background: var(--ink-muted);
+    opacity: 0.6;
+  }
+  .ship-stick[data-on] {
+    opacity: 1;
+    transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1) 100ms;
+  }
+  /* Past the ring it boosts. */
+  .ship-stick[data-boost] {
+    border-color: var(--ink-muted);
+  }
   /* Its button rides on it. Until the ship is here, or if it never comes, it is a word where the ship would be. */
   .ship-mover {
     position: absolute;
@@ -2367,6 +2432,8 @@
     padding: max(12px, env(safe-area-inset-top)) var(--edge-x) max(4px, env(safe-area-inset-bottom));
     overflow: hidden auto;
     overscroll-behavior: contain;
+    /* Pressed again and again it does not zoom. */
+    touch-action: manipulation;
     font-size: 12px;
     letter-spacing: 0.08em;
     color: var(--ink);
@@ -2744,13 +2811,11 @@
     top: 50%;
     font-style: normal;
   }
-  /* In flight the finger is the helm. */
+  /* In flight the finger is the helm, from the ship itself too. */
   [data-piloting],
-  [data-piloting] * {
-    touch-action: none;
-  }
+  [data-piloting] *,
   [data-piloting] .ship-button {
-    touch-action: manipulation;
+    touch-action: none;
   }
   /* Taking the controls, the mark says who has the keyboard; then the ship answers to it, and is its own mark. */
   .ui[data-piloting] .ship-button:focus-visible {
@@ -2765,6 +2830,9 @@
     .ship-host[data-afloat] > [data-part="ship"],
     .ship-portal-ring {
       animation: none;
+    }
+    .ship-stick[data-on] {
+      transition: none;
     }
   }
   /* Locked: a dashed ring around the orb's window and a padlock on its shoulder. Shape, not colour. */

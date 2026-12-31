@@ -3,6 +3,8 @@ import { homeOffset, revealOffset, worldSize, type Offset, type Size, type SkyPl
 
 /** A flick loses its speed about twice as fast as in the memories: a short glide, never a slide out of control. */
 const COAST_DECAY_PER_S = 7
+/** A finger's is longer: on a phone it is the only way to go far. */
+const FAR_COAST_DECAY_PER_S = 4
 const MAX_SPEED = 2400
 /** How fast the wheel's, the keys' and a short way's glide closes in: nearly all of it in 200 ms, landed by 350. */
 const GLIDE_PER_S = 20
@@ -28,10 +30,10 @@ export interface SkyPan {
   /** Off, it halts where it is, and nothing moves it until it is on again. */
   setEnabled: (enabled: boolean) => void
   enabled: () => boolean
-  /** A press holds the sky still, `drag` moves it with the hand, and `release` lets it go (`coast`: it was a flick). */
+  /** A press holds the sky still, `drag` moves it with the hand, and `release` lets it go (`coast`: it was a flick; `far`: a finger's). */
   grab: () => void
   drag: (dx: number, dy: number, dt: number) => void
-  release: (coast: boolean) => void
+  release: (coast: boolean, far?: boolean) => void
   /** Moves the picture by a wheel's or a key's step. */
   scroll: (dx: number, dy: number) => void
   /** Keeps the picture going at a speed (CSS px per second), which it gathers little by little; null lets it coast to a stop. */
@@ -64,6 +66,7 @@ export function createSkyPan(): SkyPan {
   let goal: Offset | null = null
   /** The long way there, when it is one. */
   let travel: { from: Offset; age: number; length: number } | null = null
+  let coasting = COAST_DECAY_PER_S
   let pushing: Offset | null = null
   let held = false
   let enabled = false
@@ -145,9 +148,10 @@ export function createSkyPan(): SkyPan {
       velocity = sampleVelocity(velocity, dx, dy, dt, MAX_SPEED)
       move({ x: at.x + dx, y: at.y + dy })
     },
-    release: (coast) => {
+    release: (coast, far = false) => {
       if (!held) return
       held = false
+      coasting = far ? FAR_COAST_DECAY_PER_S : COAST_DECAY_PER_S
       if (!coast || reduced) velocity = { x: 0, y: 0 }
       if (moving()) notify()
     },
@@ -160,6 +164,7 @@ export function createSkyPan(): SkyPan {
       if (speed && (!enabled || held)) return
       const started = speed !== null && pushing === null
       pushing = speed
+      coasting = COAST_DECAY_PER_S
       if (reduced) velocity = { x: 0, y: 0 }
       if (started) notify()
     },
@@ -203,7 +208,7 @@ export function createSkyPan(): SkyPan {
         return moving()
       }
       const next = { x: at.x + velocity.x * dt, y: at.y + velocity.y * dt }
-      velocity = inertiaStep(velocity, dt, COAST_DECAY_PER_S)
+      velocity = inertiaStep(velocity, dt, coasting)
       move(next)
       return moving()
     },

@@ -14,6 +14,9 @@ export interface Handling {
   turnAccel: number
   /** How fast it stops sliding sideways: high is precise, low drifts through the turns. */
   grip: number
+  /** The same while it drifts, and how many times faster the nose swings then. */
+  slip: number
+  swing: number
   brake: number
   /** Lean at the fastest turn. */
   bank: number
@@ -48,28 +51,28 @@ export const SHIPS: Record<ShipId, ShipInfo> = {
     id: "ballena",
     name: "Ballena",
     line: "Ancha y noble. Tarda en frenar.",
-    handling: { thrust: 700, drag: 1.6, maxSpeed: 400, turnRate: 3.4, turnAccel: 18, grip: 3.2, brake: 620, bank: 0.62, mass: 1.35 },
+    handling: { thrust: 700, drag: 1.6, maxSpeed: 400, turnRate: 3.4, turnAccel: 18, grip: 3.2, slip: 0.9, swing: 1.8, brake: 620, bank: 0.62, mass: 1.35 },
     timbre: { base: 52, rise: 30, wave: "sawtooth", second: 1.5, tone: 420, air: 0.5 },
   },
   grillo: {
     id: "grillo",
     name: "Grillo",
     line: "Pequeña y curiosa. Gira en un instante.",
-    handling: { thrust: 1020, drag: 2.2, maxSpeed: 430, turnRate: 5, turnAccel: 34, grip: 5.6, brake: 980, bank: 0.78, mass: 0.75 },
+    handling: { thrust: 1020, drag: 2.2, maxSpeed: 430, turnRate: 5, turnAccel: 34, grip: 5.6, slip: 1.1, swing: 1.8, brake: 980, bank: 0.78, mass: 0.75 },
     timbre: { base: 86, rise: 62, wave: "triangle", second: 2.01, tone: 760, air: 0.3 },
   },
   mula: {
     id: "mula",
     name: "Mula",
     line: "Dos motores y ninguna prisa.",
-    handling: { thrust: 620, drag: 1.25, maxSpeed: 450, turnRate: 3, turnAccel: 14, grip: 2.8, brake: 560, bank: 0.5, mass: 1.6 },
+    handling: { thrust: 620, drag: 1.25, maxSpeed: 450, turnRate: 3, turnAccel: 14, grip: 2.8, slip: 0.9, swing: 1.8, brake: 560, bank: 0.5, mass: 1.6 },
     timbre: { base: 43, rise: 26, wave: "square", second: 1.007, tone: 330, air: 0.42 },
   },
   aro: {
     id: "aro",
     name: "Aro",
     line: "Más que volar, se desliza.",
-    handling: { thrust: 680, drag: 1.2, maxSpeed: 420, turnRate: 4.2, turnAccel: 22, grip: 1.9, brake: 700, bank: 0.7, mass: 1 },
+    handling: { thrust: 680, drag: 1.2, maxSpeed: 420, turnRate: 4.2, turnAccel: 22, grip: 1.9, slip: 0.6, swing: 1.75, brake: 700, bank: 0.7, mass: 1 },
     timbre: { base: 65, rise: 49, wave: "triangle", second: 1.26, tone: 540, air: 0.6 },
   },
 }

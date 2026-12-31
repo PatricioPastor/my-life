@@ -563,6 +563,9 @@ export function Journey({
   const tunnelBack = screen === "orbReturn" || portalLinger === "back"
   const isOwner = visitor.status === "approved" && visitor.isOwner === true
 
+  // Over the sky there is nothing to read, so nothing to select (globals.css).
+  const still = screen !== "place" && screen !== "entry" && screen !== "memories"
+
   const back = () => {
     hush()
     dispatch({ type: "back" })
@@ -600,6 +603,7 @@ export function Journey({
         stageRef.current = el
         setStage(el)
       }}
+      data-still={still || undefined}
       className="ui relative h-svh w-full clip-overflow bg-void font-sans text-ink"
       style={themeVars(params)}
     >

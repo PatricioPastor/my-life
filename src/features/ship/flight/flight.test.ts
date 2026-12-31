@@ -24,6 +24,7 @@ const speed = (s: { vx: number; vy: number }) => Math.hypot(s.vx, s.vy)
 
 describe("the flight", () => {
   it("is the same at 30, 60 and 144 frames per second", () => {
+    const both: Intent = { ...NO_INTENT, helm: { thrust: 1, turn: -1, drift: true, boost: true } }
     const at = (hz: number) => {
       const s = restAt(2000, 2000, 0)
       const stepper = createStepper()
@@ -31,7 +32,7 @@ describe("the flight", () => {
       for (let i = 0; i < 2 * hz; i++) {
         stepper.advance(1 / hz, () => {
           t += STEP_S
-          stepFlight(s, t < 0.6 ? AHEAD : t < 1.1 ? press(1, 1) : t < 1.4 ? BACK : NOTHING, WORLD, SHIPS.grillo.handling, [])
+          stepFlight(s, t < 0.6 ? AHEAD : t < 1.1 ? press(1, 1) : t < 1.4 ? BACK : t < 1.7 ? both : NOTHING, WORLD, SHIPS.grillo.handling, [])
         })
       }
       return s
@@ -239,5 +240,210 @@ describe("the ship's own controls", () => {
     expect(off.y).toBeGreaterThan(on.y + 8)
     expect(isStill(on, NOTHING)).toBe(true)
     expect(slide([row], 1650).y).toBeCloseTo(off.y, 5)
+  })
+})
+
+/** Far more room than any of them flies in a test. */
+const OPEN: World = { bounds: { left: -1e5, top: -1e5, right: 1e5, bottom: 1e5 }, stars: [] }
+
+describe("the drift", () => {
+  const DEG = Math.PI / 180
+  const slide = (thrust: number, turn = 0, boost = false): Intent => ({ ...NO_INTENT, helm: { thrust, turn, drift: true, ...(boost && { boost }) } })
+  /** Everything it needs to come back the way it came: how long, and how far on it went before it did. */
+  function turnBack(id: ShipId, drifts: boolean) {
+    const from = fly(id, 2.5, AHEAD, OPEN).s
+    const start = from.x
+    let left = false
+    const { path } = fly(id, 4, () => {
+      // Whoever flies it lets go of the turn, and of the drift, as the nose gets there.
+      left ||= from.angle > Math.PI - 0.35
+      return left ? AHEAD : drifts ? slide(1, 1) : press(1, 1)
+    }, OPEN, from)
+    const back = path.findIndex((p) => p.vx < -SHIPS[id].handling.maxSpeed * 0.7)
+    return {
+      seconds: back * STEP_S,
+      nose: path.findIndex((p) => p.angle > Math.PI - 0.35) * STEP_S,
+      wide: Math.max(...path.slice(0, back).map((p) => p.y)) - Math.min(...path.slice(0, back).map((p) => p.y)),
+      on: Math.max(...path.map((p) => p.x)) - start,
+    }
+  }
+
+  it.each(SHIP_IDS)("%s turns round in half the room, its nose clearly sooner, and is on its way back no later than without it", (id) => {
+    const [plain, drifted] = [turnBack(id, false), turnBack(id, true)]
+    expect(drifted.wide).toBeLessThan(plain.wide * 0.55)
+    expect(drifted.nose).toBeLessThan(plain.nose * 0.72)
+    expect(drifted.seconds).toBeLessThan(plain.seconds * 1.08)
+    // It slides, and is not on ice.
+    expect(drifted.on).toBeGreaterThan(120)
+    expect(drifted.on).toBeLessThan(330)
+  })
+
+  it.each(SHIP_IDS)("%s goes on the way it went while its nose swings, sliding to the outer side", (id) => {
+    const { s } = fly(id, 2, AHEAD)
+    const from = speed(s)
+    fly(id, 0.4, slide(0, 1), OPEN, s)
+    expect(s.angle).toBeGreaterThan(48 * DEG)
+    expect(Math.abs(Math.atan2(s.vy, s.vx))).toBeLessThan(22 * DEG)
+    expect(speed(s)).toBeGreaterThan(from * 0.4)
+    // Turning right, it slides to its left.
+    expect(s.slide).toBeLessThan(-0.35)
+    expect(fly(id, 0.4, press(1, 1), OPEN, fly(id, 2, AHEAD).s).s.slide).toBe(0)
+  })
+
+  it("lets go softly: the grip is not back at once, and it ends going where it points", () => {
+    const { s } = fly("ballena", 2, AHEAD)
+    fly("ballena", 0.45, slide(1, 1), OPEN, s)
+    const slip = () => Math.abs(Math.atan2(s.vy, s.vx) - s.angle)
+    const before = slip()
+    fly("ballena", 0.05, AHEAD, OPEN, s)
+    expect(slip()).toBeGreaterThan(before * 0.7)
+    fly("ballena", 0.9, AHEAD, OPEN, s)
+    expect(slip()).toBeLessThan(6 * DEG)
+  })
+
+  /** Slides for a while and lets go of everything: the speed it gets along its nose, at the most. */
+  const pushed = (id: ShipId, seconds: number) => {
+    const { s } = fly(id, 2.5, AHEAD)
+    fly(id, seconds, (t) => slide(0, t < 0.42 ? 1 : 0), OPEN, s)
+    const along = () => s.vx * Math.cos(s.angle) + s.vy * Math.sin(s.angle)
+    const before = along()
+    let most = 0
+    for (let i = 0; i < 40; i++) {
+      fly(id, STEP_S, { ...NO_INTENT, helm: { thrust: 0, turn: 0 } }, OPEN, s)
+      most = Math.max(most, along() - before)
+    }
+    return most
+  }
+
+  it.each(SHIP_IDS)("%s gets a small push along its nose, larger after a longer slide, and never past its cap", (id) => {
+    const { maxSpeed } = SHIPS[id].handling
+    const [short, long, longest] = [pushed(id, 0.3), pushed(id, 0.6), pushed(id, 5)]
+    expect(long).toBeGreaterThan(short + maxSpeed * 0.04)
+    for (const push of [short, long, longest]) expect(push).toBeLessThan(maxSpeed * 0.4)
+  })
+
+  it("tapping it gives nothing: not at rest, not straight ahead, not in a turn", () => {
+    const tapped = (t: number) => t % 0.2 < 0.1
+    const pressed = (thrust: number, turn: number) => (t: number) => (tapped(t) ? slide(thrust, turn) : press(thrust, turn))
+    expect(speed(fly("grillo", 2, pressed(0, 0)).s)).toBe(0)
+    expect(speed(fly("grillo", 2, pressed(0, 1)).s)).toBe(0)
+    for (const id of SHIP_IDS) {
+      expect(speed(fly(id, 3, pressed(1, 0)).s)).toBeCloseTo(speed(fly(id, 3, AHEAD).s), 6)
+      const top = Math.max(...fly(id, 5, pressed(1, 1)).path.map(speed))
+      expect(top).toBeLessThanOrEqual(Math.max(...fly(id, 5, AHEAD).path.map(speed)) * 1.03)
+      // Nor let go of the push: one slide after another only slows it down.
+      const { s } = fly(id, 2.5, AHEAD, OPEN)
+      const from = speed(s)
+      const pumped = fly(id, 3, (t) => (t % 0.5 < 0.4 ? slide(0, 1) : NOTHING), OPEN, s).path.map(speed)
+      expect(Math.max(...pumped)).toBeLessThanOrEqual(from)
+      expect(pumped.at(-1)).toBeLessThan(from * 0.5)
+    }
+  })
+
+  it.each(SHIP_IDS)("%s without speed only turns tighter", (id) => {
+    const [plain, tight] = [fly(id, 0.6, TURN).s, fly(id, 0.6, slide(0, 1)).s]
+    expect(tight.angle).toBeGreaterThan(plain.angle * 1.25)
+    expect([tight.x, tight.y, tight.slide]).toEqual([2000, 2000, 0])
+    const { s } = fly(id, 0.6, NOTHING, OPEN, tight)
+    expect(speed(s)).toBe(0)
+  })
+
+  it("is each ship's own: Grillo is there first and Ballena slides the longest of the two", () => {
+    expect(turnBack("grillo", true).seconds).toBeLessThan(turnBack("ballena", true).seconds * 0.9)
+    expect(turnBack("grillo", true).on).toBeLessThan(turnBack("ballena", true).on)
+  })
+})
+
+describe("the boost", () => {
+  const boost = (thrust = 1, turn = 0): Intent => ({ ...NO_INTENT, helm: { thrust, turn, boost: true } })
+
+  it.each(SHIP_IDS)("%s goes about 1.7 times as fast, and gets there pushed as much harder", (id) => {
+    const [plain, fast] = [fly(id, 3, AHEAD).s, fly(id, 3, boost()).s]
+    expect(speed(fast) / speed(plain)).toBeGreaterThan(1.6)
+    expect(speed(fast) / speed(plain)).toBeLessThan(1.8)
+    expect(speed(fly(id, 0.4, boost()).s)).toBeGreaterThan(speed(fly(id, 0.4, AHEAD).s) * 1.3)
+    expect(fast.boost).toBeCloseTo(1, 2)
+  })
+
+  it.each(SHIP_IDS)("%s ends it softly, with the push still held or not", (id) => {
+    for (const after of [AHEAD, NOTHING]) {
+      const { s } = fly(id, 3, boost())
+      let last = speed(s)
+      const { path } = fly(id, 1.6, after, OPEN, s)
+      for (const p of path) {
+        expect(last - speed(p)).toBeLessThan(27)
+        last = speed(p)
+      }
+      if (after === AHEAD) expect(last).toBeLessThan(SHIPS[id].handling.maxSpeed * 1.12)
+    }
+  })
+
+  it("is only for going ahead: back it is as ever", () => {
+    expect(fly("mula", 2, boost(-1)).s.vx).toBeCloseTo(fly("mula", 2, BACK).s.vx, 6)
+  })
+
+  it.each(SHIP_IDS)("%s boosted into a corner of the world comes back from it, and never far out", (id) => {
+    const world = { ...WORLD, bounds: { left: 0, top: 0, right: 2300, bottom: 2300 } }
+    const { path, events } = fly(id, 4, (t) => (t < 2.5 ? boost() : NOTHING), world, restAt(1500, 1500, Math.PI / 4))
+    expect(Math.max(...path.map((p) => Math.max(p.x, p.y)))).toBeLessThan(2300 + 46)
+    expect(events.filter((e) => e.type === "bump").length).toBeGreaterThan(0)
+    expect(path.at(-1)!.x).toBeLessThan(2302)
+  })
+
+  it("and the drift work at once: it swings round at full speed and comes out of it faster than it could alone", () => {
+    const { s } = fly("aro", 3, boost())
+    fly("aro", 0.7, { ...NO_INTENT, helm: { thrust: 1, turn: 1, boost: true, drift: true } }, OPEN, s)
+    expect(Math.abs(s.slide)).toBeGreaterThan(0.4)
+    expect(speed(s)).toBeGreaterThan(300)
+    fly("aro", 1.5, boost(), OPEN, s)
+    expect(speed(s)).toBeGreaterThan(SHIPS.aro.handling.maxSpeed * 1.4)
+  })
+})
+
+describe("flown by a way to go", () => {
+  const go = (way: number, thrust = 1, boost = false): Intent => ({ ...NO_INTENT, helm: { thrust, turn: 0, way, ...(boost && { boost }) } })
+
+  it.each(SHIP_IDS)("%s turns its nose there, whatever way it had, and goes", (id) => {
+    for (const way of [0, 1.3, -2.2, Math.PI]) {
+      const { s, path } = fly(id, 1.9, go(way))
+      expect(Math.cos(s.angle - way)).toBeGreaterThan(0.999)
+      expect(Math.cos(Math.atan2(s.vy, s.vx) - way)).toBeGreaterThan(0.98)
+      // Round once at the most, and steady when it is there.
+      expect(Math.max(...path.map((p) => Math.abs(p.angle)))).toBeLessThan(Math.PI + 0.3)
+      expect(Math.abs(s.turn)).toBeLessThan(0.05)
+    }
+  })
+
+  it("goes as fast as it is asked, and slows down when it is asked for less", () => {
+    const { s } = fly("ballena", 2.5, go(0))
+    const full = speed(s)
+    expect(speed(fly("ballena", 2.5, go(0, 0.5)).s)).toBeGreaterThan(full * 0.4)
+    expect(speed(fly("ballena", 2.5, go(0, 0.5)).s)).toBeLessThan(full * 0.62)
+    fly("ballena", 0.8, go(0, 0.3), OPEN, s)
+    expect(speed(s)).toBeLessThan(full * 0.45)
+    // Let go, it settles as with the keys.
+    fly("ballena", 2.4, NOTHING, OPEN, s)
+    expect(isStill(s, NOTHING)).toBe(true)
+  })
+
+  it.each(SHIP_IDS)("%s sent back at full speed is on its way back within a second and a third", (id) => {
+    const { s } = fly(id, 2.5, go(0))
+    const { path } = fly(id, 2.5, go(Math.PI), OPEN, s)
+    expect(path.findIndex((p) => p.vx < -SHIPS[id].handling.maxSpeed * 0.5) * STEP_S).toBeLessThan(1.33)
+  })
+
+  it("a hard turn while it boosts drifts by itself until the nose is there; a gentle one, or without boost, does not", () => {
+    const most = (way: number, boosted: boolean) => {
+      const { s } = fly("ballena", 2, go(0, 1, boosted))
+      const { path } = fly("ballena", 1.6, go(way, 1, boosted), OPEN, s)
+      return { drift: Math.max(...path.map((p) => p.drift)), end: s.drift, path }
+    }
+    const hard = most(1.6, true)
+    expect(hard.drift).toBeGreaterThan(0.9)
+    expect(hard.end).toBeLessThan(0.05)
+    const [there, over] = [hard.path.findIndex((p) => p.angle > 1.45), hard.path.findIndex((p) => p.drift > 0.9)]
+    expect(over).toBeLessThan(there)
+    expect(most(0.9, true).drift).toBe(0)
+    expect(most(1.6, false).drift).toBe(0)
   })
 })

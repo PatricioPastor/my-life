@@ -29,6 +29,8 @@ export interface ShipFrame {
   vx: number
   vy: number
   speed: number
+  /** How much of the boost there is, 0 to 1. */
+  boost: number
   /** Direction of the nose on the screen. */
   angle: number
   visible: boolean
@@ -99,7 +101,7 @@ export interface ShipEngine {
   setSimple(on: boolean): void
   /** The trigger: a press is a shot, and held it goes on in short bursts. Only while the visitor has the controls. */
   fire(on: boolean): void
-  /** One shot toward a point: it turns there, and the shot leaves almost at once. */
+  /** One shot toward a point: it turns there, and the shot leaves almost at once. While something steers it, it leaves at once and the nose stays. */
   shootAt(point: Point): void
   /** It is beside something it may go into: it starts to come apart toward it, `amount` (0 to 1) of the way. Null: whole again. */
   loosen(toward: Point | null, amount: number): void
@@ -109,9 +111,10 @@ export interface ShipEngine {
   carry(dx: number, dy: number): void
   /**
    * Something knocks on it at a point, and gives it this speed (px per second), with the knock of an edge. `strength` 0 is
-   * a touch that goes on: it only pushes. Only while the visitor has the controls.
+   * a touch that goes on: it only pushes. `from`: where the ship was when they met, if it is past that by now. Only while
+   * the visitor has the controls.
    */
-  bump(at: Point, push: Point, strength: number): void
+  bump(at: Point, push: Point, strength: number, from?: Point): void
   /**
    * Comes apart into a point and disappears. The place can open at once: nothing has to wait for the promise. A point that
    * moves meanwhile (a star of a sky that zooms) is given as the way to ask where it is.
@@ -140,6 +143,8 @@ const POOL = 360
 const AIM_S = 0.2
 const AIMED = 0.18
 const AFTER_AIM_S = 0.5
+/** Against something faster than this share of its own speed, it is stopped there. */
+const TOO_FAST = 1.15
 /** With less motion a shot gets this share of the way. */
 const SHORT_SHOT = 0.55
 /**
@@ -271,7 +276,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
   let disposed = false
   const events: FlightEvent[] = []
   const nozzles: Nozzle[] = []
-  const frame: ShipFrame = { x: state.x, y: state.y, vx: 0, vy: 0, speed: 0, angle: state.angle, visible, near: null, particles: 0, loose: 0 }
+  const frame: ShipFrame = { x: state.x, y: state.y, vx: 0, vy: 0, speed: 0, boost: 0, angle: state.angle, visible, near: null, particles: 0, loose: 0 }
   const away = {
     get alive() {
       return loose?.away ?? 0
@@ -364,7 +369,9 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     shots.step(STEP_S)
     const { maxSpeed, turnRate } = SHIPS[id].handling
     const speed = Math.hypot(state.vx, state.vy) / maxSpeed
-    if (mantle.worn && !reduced) mantle.step(STEP_S, { thrust: state.thrust, speed, turn: state.turn / turnRate, vx: state.vx, vy: state.vy })
+    // As much as an aura shows: a drift turns faster, and a boost is.
+    const turn = Math.min(Math.max(state.turn / turnRate, -1), 1)
+    if (mantle.worn && !reduced) mantle.step(STEP_S, { thrust: state.thrust, speed: Math.min(speed, 1.12), turn, vx: state.vx, vy: state.vy })
     pool.step(STEP_S, visible ? { x: state.x, y: state.y, speed: Math.min(speed, 1) } : null)
     for (const event of events) {
       if (piloted) {
@@ -497,6 +504,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     frame.vx = state.vx
     frame.vy = state.vy
     frame.speed = Math.hypot(state.vx, state.vy)
+    frame.boost = state.boost
     frame.angle = shown.angle
     frame.visible = visible
     frame.particles = pool.alive
@@ -526,6 +534,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     if (piloted) {
       sound.update({
         thrust: Math.abs(state.thrust), speed: Math.min(frame.speed / SHIPS[id].handling.maxSpeed, 1), near: frame.near?.share ?? 0,
+        drift: Math.abs(state.slide), boost: state.boost,
       })
     }
     onFrame?.(frame)
@@ -840,7 +849,8 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
     },
     shootAt(at) {
       if (!piloted || !visible || warp) return
-      aim = { at, left: AIM_S, shot: false }
+      if (hand.helm && (hand.helm.thrust !== 0 || hand.helm.turn !== 0)) shoot(at)
+      else aim = { at, left: AIM_S, shot: false }
       wake()
     },
     loosen(toward, amount) {
@@ -860,11 +870,20 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       pool.slide(dx, dy)
       shots.slide(dx, dy)
     },
-    bump(at, push, strength) {
+    bump(at, push, strength, from) {
       if (!piloted || !visible || warp || stand) return
-      kick(state, push.x, push.y, SHIPS[id].handling)
+      if (from) for (const s of [state, before]) Object.assign(s, { x: from.x, y: from.y })
+      const { handling } = SHIPS[id]
       const length = Math.hypot(push.x, push.y) || 1
-      if (strength > 0) events.push({ type: "bump", x: at.x, y: at.y, nx: push.x / length, ny: push.y / length, strength })
+      const [nx, ny] = [push.x / length, push.y / length]
+      const into = () => -(state.vx * nx + state.vy * ny)
+      const boosted = into() > handling.maxSpeed * TOO_FAST
+      kick(state, push.x, push.y, handling)
+      // Faster than it goes by itself, the push of a rock would not stop it.
+      const left = boosted ? Math.max(into(), 0) : 0
+      state.vx += nx * left
+      state.vy += ny * left
+      if (strength > 0) events.push({ type: "bump", x: at.x, y: at.y, nx, ny, strength })
       wake()
     },
     enter(spot) {
@@ -887,6 +906,7 @@ export function createShip(host: HTMLElement, options: ShipOptions = {}): ShipEn
       // Already on it, there is nothing to turn toward.
       const turn = distance > 24 ? Math.atan2(Math.sin(off), Math.cos(off)) : 0
       state.vx = state.vy = state.turn = 0
+      state.drift = state.boost = state.slide = state.charge = state.surge = 0
       return cross({ way: "in", from: { x: state.x, y: state.y }, to: point, pole, angle: state.angle, turn })
     },
     leave(spot, angle = state.angle) {

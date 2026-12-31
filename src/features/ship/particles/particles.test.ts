@@ -74,6 +74,43 @@ describe("the particles", () => {
     expect(Math.max(...list(full).map((p) => p.x))).toBeLessThan(250)
   })
 
+  it("boosted the exhaust is longer, thicker and hotter, and gone in under a second all the same", () => {
+    const burn = (boost: number) => {
+      const pool = createPool(600)
+      const trail = createTrail(pool)
+      for (let i = 0; i < 60; i++) {
+        trail.step(STEP_S, { ...restAt(300, 200, 0), thrust: 1, boost }, NOZZLES, 100)
+        pool.step(STEP_S, null)
+      }
+      const left = list(pool)
+      const share = (tones: string[]) => left.filter((p) => tones.includes(p.tone)).length / left.length
+      const far = Math.min(...left.map((p) => p.x))
+      for (let t = 0; t < 0.99; t += STEP_S) pool.step(STEP_S, null)
+      return { count: left.length, far, hot: share(["hot", "warm"]), after: pool.alive }
+    }
+    const [plain, fast] = [burn(0), burn(1)]
+    expect(fast.count).toBeGreaterThan(plain.count * 1.2)
+    expect(250 - fast.far).toBeGreaterThan((250 - plain.far) * 1.25)
+    expect(fast.hot).toBeGreaterThan(plain.hot)
+    expect([plain.after, fast.after]).toEqual([0, 0])
+  })
+
+  it("a drift throws sparks from the side it slides to, more the more it slips, and none from the other", () => {
+    const slip = (slide: number) => {
+      const pool = createPool(500)
+      const trail = createTrail(pool)
+      // The nose to the right, sliding down the screen: its right side.
+      for (let i = 0; i < 60; i++) trail.step(STEP_S, { ...restAt(300, 200, 0), slide, drift: 1 }, NOZZLES, 100)
+      return list(pool)
+    }
+    const [little, much, other] = [slip(0.3), slip(0.8), slip(-0.8)]
+    expect(little.length).toBeGreaterThan(3)
+    expect(much.length).toBeGreaterThan(little.length * 2)
+    expect(much.every((p) => p.y > 205)).toBe(true)
+    expect(other.every((p) => p.y < 195)).toBe(true)
+    expect(slip(0.02)).toEqual([])
+  })
+
   it("in reverse it puffs ahead, from both sides of the nose, and the engines are out", () => {
     const pool = createPool(500)
     const trail = createTrail(pool)

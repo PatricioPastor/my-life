@@ -33,7 +33,7 @@ afterEach(() => {
 })
 
 const el = (id: string) => document.getElementById(id)!
-type Over = { pointerType?: string; pointerId?: number; button?: number; buttons?: number }
+type Over = { isPrimary?: boolean; pointerType?: string; pointerId?: number; button?: number; buttons?: number }
 const at = (x: number, y: number, over: Over = {}) => ({ clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", button: 0, buttons: 1, ...over })
 const down = (t: Element, x: number, y: number, over?: Over) => fireEvent.pointerDown(t, at(x, y, over))
 const move = (t: Element, x: number, y: number, over?: Over) => {
@@ -119,6 +119,65 @@ describe("dragging", () => {
     up(el("hud"), 500, 400)
     fireEvent.click(el("hud"))
     expect(click).toHaveBeenCalledTimes(1)
+  })
+
+  it("starts over the name of a star as on the sky, with a finger too, and the tap there still opens it", () => {
+    el("star").innerHTML = `<span id="name">Ahora</span>`
+    drag(el("name"), -70, 30, { pointerType: "touch" })
+    fireEvent.click(el("name"))
+    settle()
+    expect(pan.offset()).toEqual({ x: -70, y: 30 })
+    expect(starClick).not.toHaveBeenCalled()
+    down(el("name"), 500, 400, { pointerType: "touch" })
+    up(el("name"), 504, 403, { pointerType: "touch" })
+    fireEvent.click(el("name"))
+    expect(starClick).toHaveBeenCalledTimes(1)
+  })
+
+  const flick = (pointerType: string, end: (x: number) => void = (x) => up(el("gas"), x, 400, { pointerType })) => {
+    down(el("gas"), 200, 400, { pointerType })
+    for (let i = 1; i <= 6; i++) move(el("gas"), 200 + i * 14, 400, { pointerType })
+    const left = pan.offset().x
+    end(284)
+    settle()
+    vi.advanceTimersByTime(3000)
+    return pan.offset().x - left
+  }
+
+  it("glides farther from a finger's flick: a phone has no other way to go far", () => {
+    const [mouse, finger] = [flick("mouse"), flick("touch")]
+    expect(finger).toBeGreaterThan(mouse * 1.4)
+    expect(finger).toBeLessThan(mouse * 2.2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("a finger the browser takes for a gesture of its own leaves the sky where it was, and free", () => {
+    expect(flick("touch", (x) => fireEvent.pointerCancel(el("gas"), at(x, 400, { pointerType: "touch" })))).toBe(0)
+    expect(stage.dataset.panning).toBeUndefined()
+    drag(el("gas"), 40, 0, { pointerType: "touch", pointerId: 9 })
+    settle()
+    expect(pan.offset().x).toBe(70 + 40)
+  })
+
+  it.each<[string, () => void]>([
+    ["the window goes", () => window.dispatchEvent(new Event("blur"))],
+    ["the tab is hidden", () => {
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true)
+      document.dispatchEvent(new Event("visibilitychange"))
+      hidden.mockRestore()
+    }],
+    ["nothing is told", () => {}],
+  ])("a finger that never came up, because %s, does not hold the next one", (_what, lose) => {
+    down(el("gas"), 500, 400, { pointerType: "touch" })
+    move(el("gas"), 530, 400, { pointerType: "touch" })
+    move(el("gas"), 560, 400, { pointerType: "touch" })
+    lose()
+    const { x } = pan.offset()
+    const next = { pointerType: "touch", pointerId: 2, isPrimary: true }
+    down(el("gas"), 300, 300, next)
+    move(el("gas"), 320, 300, next)
+    move(el("gas"), 370, 300, next)
+    expect(pan.offset().x).toBe(x + 50)
   })
 
   it("leaves two fingers to the browser's own zoom", () => {

@@ -126,23 +126,29 @@ export function createAround({ rocksHost, warpHost, sky, sound, reduced: calm, s
     if (fit() || changed || !reduced) wake()
   }
 
-  /** The ship and a rock push each other. */
-  function meet(rocks: Rocks) {
+  /** The ship and a rock push each other, wherever they met since the last frame, `dt` ms ago. */
+  function meet(rocks: Rocks, dt: number) {
     const { frame } = ship
     if (!frame.visible) return
-    hull.x = frame.x
-    hull.y = frame.y
     hull.vx = frame.vx
     hull.vy = frame.vy
     hull.radius = ship.size() * HULL
-    const back = rocks.touch(hull)
+    const [wx, wy] = [(frame.vx * dt) / 1000, (frame.vy * dt) / 1000]
+    const steps = Math.max(Math.ceil(Math.hypot(wx, wy) / hull.radius), 1)
+    let back: ReturnType<Rocks["touch"]> = null
+    let left = steps
+    while (!back && left-- > 0) {
+      hull.x = frame.x - (wx * left) / steps
+      hull.y = frame.y - (wy * left) / steps
+      back = rocks.touch(hull)
+    }
     if (!back) return
     const again = clock - touchedAt < APART_MS
     touchedAt = clock
     if (!ship.flown()) return
     const push = Math.hypot(back.x, back.y) || 1
-    const at = { x: frame.x - (back.x / push) * hull.radius, y: frame.y - (back.y / push) * hull.radius }
-    ship.bump(at, { x: back.x, y: back.y }, again ? 0 : Math.min(push / HARDEST, 1))
+    const at = { x: hull.x - (back.x / push) * hull.radius, y: hull.y - (back.y / push) * hull.radius }
+    ship.bump(at, { x: back.x, y: back.y }, again ? 0 : Math.min(push / HARDEST, 1), left > 0 ? { x: hull.x, y: hull.y } : undefined)
   }
 
   type Disc = (typeof both)[number]
@@ -164,7 +170,7 @@ export function createAround({ rocksHost, warpHost, sky, sound, reduced: calm, s
       fit()
       rockClock += dt
       more = rocks.frame(rockClock, sky.pan.offset())
-      meet(rocks)
+      meet(rocks, dt)
     }
     for (const disc of both) {
       if (disc.warp.state === "closed") continue
