@@ -20,7 +20,7 @@ Three things follow from that:
 
 - Neutral black void, light ink, and white light split as by a prism: a white edge, then light blue, green and pink, always in that order.
 - The sky is a thin veil, like a film of soap: long bands on mostly void, a few strong and most faint. White is their edge, a line and never an area. No yellow, orange or red in the sky, the stars or the portals.
-- The rocks are gold ore: a cold shadow, gold where the light falls, veins of the prism. It is the sky's one warm thing, always duller than `--signal`, so it never reads as something to press.
+- The rocks are dark slate with a few threads and specks of gold, never a gold rock. Their light shows only where they crack. The gold is always duller than `--signal`, so it never reads as something to press.
 - The ship goes in and comes out through a disc of thick green light, there only while it passes. Nothing else is that green.
 - Pink is always in sight in the bands. Under a third of the sky is lit; the calm void is where other things live.
 - A star, its name and the title of its place share one color. Words over the veil stand on a soft patch of void.

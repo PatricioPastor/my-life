@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { viewMatrix } from "@/features/ship/solid/projection"
-import { HUE } from "./looks"
+import { goldTone, HUE, hueTone, WHITE } from "./looks"
 import { createRockPainter, createSheets } from "./rock-painter"
 import { rockShape, SHAPES } from "./shapes"
 
@@ -26,4 +26,19 @@ it.each(Array.from({ length: SHAPES }, (_, i) => i))("half of rock %i shows its 
   // No hole in its middle, and its bands have the colours of the prism.
   expect(shards.some((s) => Math.hypot(s.x, s.y) < 8)).toBe(true)
   expect(shards.filter((s) => s.tone >= HUE).length).toBeGreaterThan(shards.length * 0.3)
+})
+
+it.each(Array.from({ length: SHAPES }, (_, i) => i))("rock %i is stone with a little gold, and shows light only once it is cracked", (shape) => {
+  const pose = { heading: 0.7, pitch: 0.3, roll: 0.5 }
+  const painter = createRockPainter(document.createElement("canvas"), createSheets(document, 1), rockShape(shape, "whole"), 88, 1)!
+  const isLight = (tone: number) => tone >= WHITE && tone < goldTone(0)
+  painter.draw(pose, null, 1)
+  const whole = painter.shards()
+  const gold = whole.filter((s) => s.tone >= goldTone(0)).length / whole.length
+  expect(gold).toBeGreaterThan(0.03)
+  expect(gold).toBeLessThan(0.25)
+  expect(whole.some((s) => isLight(s.tone))).toBe(false)
+  painter.draw(pose, { at: [0, 0, 1], ways: [[1, 0, 0], [0, 1, 0]], reach: 2.4, flash: 0 }, 2)
+  expect(painter.shards().some((s) => isLight(s.tone))).toBe(true)
+  expect(goldTone(0)).toBeGreaterThan(hueTone(5, 3))
 })

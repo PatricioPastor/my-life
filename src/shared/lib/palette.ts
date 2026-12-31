@@ -41,8 +41,10 @@ export const EMBER_GAS = {
   hot: PORTAL.rings[0],
 } as const
 
-/** The rocks: gold ore, from a cold shadow to where the light falls on it. The ship is always lighter, and `signal` purer. */
-export const MINERAL = ["#20222E", "#3A3436", "#5C4A35", "#836536", "#AB843C", "#CFA24A", "#E8C169"] as const
+/** The rocks: dark slate, from its shadow to where the light falls on it. The ship is always lighter. */
+export const MINERAL = ["#1C2230", "#2C3546", "#414D61", "#59667C", "#738198", "#8E9BB1", "#A9B4C6"] as const
+/** What they are worth: threads and specks of gold in the slate, from a glimmer to full. Duller than `signal`. */
+export const GOLD = ["#5A4626", "#94722F", "#CB9D42", "#F0CB74"] as const
 
 /**
  * A portal that opens in the sky: the prism's own green with all its light, from the rim to a core that is nearly white.

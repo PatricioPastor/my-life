@@ -1,4 +1,4 @@
-import { MINERAL, PALETTE, PRISM } from "@/shared/lib/palette"
+import { GOLD, MINERAL, PALETTE, PRISM } from "@/shared/lib/palette"
 import { EDGE_GLYPHS, GLYPHS, LIGHT_GLYPHS } from "@/features/ship/solid/glyph-shapes"
 import { blend, fromOklch, toOklch } from "@/features/ship/solid/perceptual"
 
@@ -33,9 +33,9 @@ function glows(hex: string): string[] {
 
 export const WHITE = MINERAL.length
 export const HUE = WHITE + GLOWS
-/** Every tone in one list, the rows of the sheet: stone from dark to light, white, and each hue, from a glimmer to full. */
+/** Every tone in one list, the rows of the sheet: stone from dark to light, white, each hue and gold, from a glimmer to full. */
 export const ROCK_TONES: readonly string[] = [
-  ...MINERAL, ...[0.34, 0.56, 0.78, 1].map((share) => blend(PALETTE.void, PALETTE.ink, share)), ...RING.flatMap(glows),
+  ...MINERAL, ...[0.34, 0.56, 0.78, 1].map((share) => blend(PALETTE.void, PALETTE.ink, share)), ...RING.flatMap(glows), ...GOLD,
 ]
 
 export const whiteTone = (level: number) => WHITE + Math.min(Math.max(Math.round(level), 0), GLOWS - 1)
@@ -44,5 +44,6 @@ export function hueTone(hue: number, level: number): number {
   const at = ((Math.round(hue) % HUES) + HUES) % HUES
   return HUE + at * GLOWS + Math.min(Math.max(Math.round(level), 0), GLOWS - 1)
 }
+export const goldTone = (level: number) => HUE + HUES * GLOWS + Math.min(Math.max(Math.round(level), 0), GOLD.length - 1)
 /** As a prism does it: `far` 0 is white, then light blue, green and pink at 1. */
 export const splitTone = (far: number, level: number) => (far < 0.2 ? whiteTone(level) : hueTone(((far - 0.2) / 0.8) * 4, level))

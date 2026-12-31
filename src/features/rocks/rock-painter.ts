@@ -6,7 +6,7 @@ import { unproject, viewMatrix, type Pose } from "@/features/ship/solid/projecti
 import { toneId } from "@/features/ship/solid/tones"
 import { createRaster, createRasterizer, SAMPLES_X, SAMPLES_Y } from "@/features/ship/solid/rasterize"
 import type { Shard } from "./burst"
-import { hueTone, ROCK_GLYPHS, ROCK_TONES, rockGlyph, STONE, WHITE, whiteTone } from "./looks"
+import { goldTone, hueTone, ROCK_GLYPHS, ROCK_TONES, rockGlyph, STONE, WHITE, whiteTone } from "./looks"
 import { veinAt, type RockShape } from "./shapes"
 
 /** Characters for each size of rock: smaller ones for a smaller rock, as a ship does. A screen with no more pixels to give keeps them larger. */
@@ -74,6 +74,8 @@ const TURN_STEP = Math.PI / 105
 const NOWHERE = 99
 /** Along a vein, its colours go round this many times. */
 const VEIN_TURNS = 2.3
+/** Specks of gold, fixed in the stone: where three waves through it meet, which is in few places. */
+const isSpeck = (x: number, y: number, z: number) => Math.sin(8.3 * x + 1.1) * Math.sin(9.1 * y + 2.3) * Math.sin(7.7 * z + 0.7) > 0.66
 const LINES = ["-", "\\", "|", "/"].map(rockGlyph)
 const CRYSTAL = ["*", "+", "x", "v", "^"].map(rockGlyph)
 const HEART = rockGlyph("#")
@@ -105,6 +107,7 @@ export function createRockPainter(canvas: HTMLCanvasElement, sheets: Sheets, { m
   const toHeart = new Float32Array(cells)
   const hues = new Float32Array(cells)
   const wasVein = new Uint8Array(cells)
+  const specks = new Uint8Array(cells)
   const point: [number, number, number] = [0, 0, 0]
   let matrix = viewMatrix({ heading: 0, pitch: 0, roll: 0 })
   let drawn = ""
@@ -145,6 +148,7 @@ export function createRockPainter(canvas: HTMLCanvasElement, sheets: Sheets, { m
         continue
       }
       const [x, y, z] = [point[0] + home[0], point[1] + home[1], point[2] + home[2]]
+      specks[i] = isSpeck(x, y, z) ? 1 : 0
       for (let v = 0; v < veins.length; v++) far[v * cells + i] = veinAt(veins[v], x, y, z)
       hues[i] = (x * n0 + y * n1 + z * n2 + z * 0.6) * VEIN_TURNS + matrix[8]
       if (!crack) continue
@@ -164,6 +168,7 @@ export function createRockPainter(canvas: HTMLCanvasElement, sheets: Sheets, { m
         continue
       }
       let line = -1
+      let main = false
       let open = false
       for (let v = 0; v < SHEETS; v++) {
         const isCrack = v >= veins.length
@@ -172,18 +177,22 @@ export function createRockPainter(canvas: HTMLCanvasElement, sheets: Sheets, { m
         toCrack[i] = Math.min(toCrack[i], Math.abs(far[v * cells + i]) / 0.42)
         if (turn < 0) continue
         line = turn
+        main ||= v === 0
         open = crack !== null && reached[i] < crack.reach
         if (open) break
       }
       wasVein[i] = line < 0 ? 0 : 1
+      const light = solid.tones[i] / (WHITE - 1)
+      const level = light > 0.75 ? 3 : light > 0.45 ? 2 : light > 0.2 ? 1 : 0
       if (line < 0) {
+        if (specks[i]) look.tones[i] = goldTone(level)
         // The stone beside an open crack takes some of its light.
-        if (crack && reached[i] < crack.reach && toCrack[i] < 0.34 && look.tones[i] < 5) look.tones[i] += 1
+        else if (crack && reached[i] < crack.reach && toCrack[i] < 0.34 && look.tones[i] < 5) look.tones[i] += 1
         continue
       }
       look.glyphs[i] = LINES[line]
-      const light = solid.tones[i] / (WHITE - 1)
-      if (!open || !crack) look.tones[i] = hueTone(hues[i], light > 0.75 ? 3 : light > 0.45 ? 2 : light > 0.2 ? 1 : 0)
+      // Of its veins only the first is of gold, and the others are stone; what a crack lets out is light.
+      if (!open || !crack) look.tones[i] = main || specks[i] ? goldTone(level) : solid.tones[i]
       else {
         const flash = crack.flash > 0 && Math.abs(reached[i] - crack.flash) < 0.3
         look.tones[i] = flash || reached[i] < 0.34 ? whiteTone(3) : hueTone(hues[i] * 1.4, 3)
