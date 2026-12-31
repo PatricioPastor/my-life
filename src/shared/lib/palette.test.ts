@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { EMBER_GAS, PALETTE, PORTAL, PRISM, STAR_COLORS, STAR_TINT } from "./palette"
+import { EMBER_GAS, MINERAL, PALETTE, PORTAL, PRISM, STAR_COLORS, STAR_TINT, WARP } from "./palette"
 
 describe("PALETTE", () => {
   it("holds the void, the ink and the signal", () => {
@@ -37,5 +37,25 @@ describe("star colors", () => {
   it("indexes light blue, green, pink and pearl in that order", () => {
     expect(STAR_COLORS).toEqual(["sky", "leaf", "rose", "pearl"])
     expect(STAR_TINT).toEqual({ sky: 0, leaf: 1, rose: 2, pearl: 3 })
+  })
+})
+
+describe("MINERAL and WARP", () => {
+  const light = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).reduce((sum, v, i) => sum + v * [0.21, 0.72, 0.07][i], 0)
+
+  it("a rock is a grey-blue that never gets as light as the ship", () => {
+    expect(MINERAL.map(light)).toEqual([...MINERAL.map(light)].sort((a, b) => a - b))
+    expect(light(MINERAL[MINERAL.length - 1])).toBeLessThan(light(PRISM.pearl) * 0.82)
+  })
+
+  it("a disc portal is green from its rim to its core, where it is nearly white", () => {
+    expect(Object.keys(WARP)).toEqual(["deep", "moss", "leaf", "lime", "core"])
+    const steps = Object.values(WARP)
+    expect(steps.map(light)).toEqual([...steps.map(light)].sort((a, b) => a - b))
+    for (const hex of steps) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+      expect(g, hex).toBeGreaterThanOrEqual(Math.max(r, b))
+    }
+    expect(light(WARP.core)).toBeGreaterThan(235)
   })
 })

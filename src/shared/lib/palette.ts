@@ -40,3 +40,12 @@ export const EMBER_GAS = {
   crimson: PORTAL.rings[2],
   hot: PORTAL.rings[0],
 } as const
+
+/** The rocks: a grey-blue mineral, from its shadow to where the light falls on it. The ship is always lighter. */
+export const MINERAL = ["#1D2431", "#2F3A4D", "#465469", "#607088", "#7D8EA7", "#9AAAC2", "#B6C3D6"] as const
+
+/**
+ * A portal that opens in the sky: the prism's own green with all its light, from the rim to a core that is nearly white.
+ * Nothing else is this green.
+ */
+export const WARP = { deep: "#0B3B26", moss: "#15803F", leaf: "#3FDC6B", lime: "#B4F96F", core: "#F5FFE2" } as const

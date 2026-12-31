@@ -4,7 +4,8 @@ import { shipModel } from "../ships/models"
 import { bestGlyph, BLANK, createCells, holdLevel, readCells, type GlyphCells } from "./glyph-cells"
 import { EDGE_GLYPHS, GLYPHS, SAMPLES } from "./glyph-shapes"
 import { createMeshBuilder } from "./mesh"
-import { headingFor, project, viewMatrix } from "./projection"
+import { fromOklch, toOklch } from "./perceptual"
+import { headingFor, project, unproject, viewMatrix } from "./projection"
 import { createRaster, createRasterizer, SAMPLES_X, SAMPLES_Y } from "./rasterize"
 import { shipFrame } from "./ship-painter"
 import { shipTones, toneId } from "./tones"
@@ -45,6 +46,31 @@ describe("the projection", () => {
   it("keeps lengths: turning a ship never stretches it", () => {
     const m = viewMatrix({ heading: 1.1, pitch: 0.3, roll: -0.6 })
     for (const c of [0, 1, 2]) expect(Math.hypot(m[c], m[c + 3], m[c + 6])).toBeCloseTo(1, 6)
+  })
+})
+
+describe("back from the screen", () => {
+  it("finds the point of the solid that is seen there", () => {
+    const m = viewMatrix({ heading: 1.1, pitch: 0.3, roll: -0.6 })
+    for (const p of [[0.4, -0.2, 0.7], [-0.9, 0.1, 0], [0, 0, 0]] as const) {
+      const { x, y, near } = project(m, p)
+      const back: [number, number, number] = [0, 0, 0]
+      unproject(m, x, y, near, back)
+      for (const c of [0, 1, 2]) expect(back[c]).toBeCloseTo(p[c], 6)
+    }
+  })
+})
+
+describe("a perceptual colour", () => {
+  it("goes there and back", () => {
+    for (const hex of ["#a9dbff", "#a8efcb", "#07070b", "#ffffff"]) expect(fromOklch(...toOklch(hex))).toBe(hex)
+  })
+
+  it("one the screen cannot show keeps its light and its hue, and loses colour", () => {
+    const [l, c, h] = toOklch(fromOklch(0.8, 0.4, 145))
+    expect(l).toBeCloseTo(0.8, 1)
+    expect(c).toBeLessThan(0.3)
+    expect(h).toBeCloseTo(145, -1)
   })
 })
 
