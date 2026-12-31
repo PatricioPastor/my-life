@@ -8,7 +8,7 @@ import { createRaster, createRasterizer, SAMPLES_X, SAMPLES_Y } from "../solid/r
 import { shipFrame } from "../solid/ship-painter"
 import { SHIP_IDS, type ShipId } from "../ships/catalog"
 import { shipModel } from "../ships/models"
-import { auraFrame, auraTones, createAura, type Weather } from "./aura"
+import { auraFrame, auraGrounds, auraTones, createAura, type Weather } from "./aura"
 
 const WORN = AURA_IDS.filter((id): id is Exclude<AuraId, "ninguna"> => id !== "ninguna")
 const CALM: Weather = { thrust: 0, speed: 0, turn: 0, vx: 0, vy: 0 }
@@ -134,6 +134,17 @@ describe("where they go", () => {
         expect(all.length - seen.length, `${ship} behind`).toBeGreaterThan(5)
       }
     }
+  })
+
+  it("in front of the hull the orbit is a band of the flame's colour, and never a cut in it", () => {
+    const night = auraGrounds("orbita", "nacar")![0]
+    const { list } = worn("orbita")
+    const over = list().filter((c) => c.onHull)
+    expect(over.length).toBeGreaterThan(5)
+    for (const { tone } of over) expect(auraGrounds("orbita", "nacar")![tone]).not.toBe(night)
+    expect(list().filter((c) => !c.onHull && auraGrounds("orbita", "nacar")![c.tone] === night).length).toBeGreaterThan(20)
+    for (const paint of PAINT_IDS) expect(auraGrounds("orbita", paint)).toHaveLength(auraTones("orbita", paint).length)
+    expect(auraGrounds("halo", "nacar")).toBeUndefined()
   })
 
   it("the prism's hue slides with speed and with turning, and stays put at rest", () => {

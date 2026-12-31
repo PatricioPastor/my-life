@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { EMBER_GAS, GOLD, MINERAL, NEBULA, PALETTE, PORTAL, STAR_COLORS, STAR_TINT, WARP } from "./palette"
+import { GOLD, MINERAL, NEBULA, PALETTE, PORTAL, STAR_COLORS, STAR_TINT, WARP } from "./palette"
 
 describe("PALETTE", () => {
   it("holds the void, the ink and the signal", () => {
@@ -26,23 +26,11 @@ describe("NEBULA", () => {
   })
 })
 
-describe("PORTAL, the ship's embers", () => {
+describe("PORTAL, the old embers", () => {
   it("holds the ring colors, Coffee Bean and the near-black background", () => {
     expect(PORTAL.rings).toEqual(["#FFC15E", "#F7B05B", "#F7934C", "#CC5803"])
     expect(PORTAL.coffee).toBe("#1F1300")
     expect(PORTAL.deep).toBe("#0A0600")
-  })
-})
-
-describe("EMBER_GAS", () => {
-  it("builds the gas ramp from the portal palette only", () => {
-    expect(EMBER_GAS).toEqual({
-      haze: "#1F1300",
-      dusk: "#532801",
-      wine: "#CC5803",
-      crimson: "#F7934C",
-      hot: "#FFC15E",
-    })
   })
 })
 

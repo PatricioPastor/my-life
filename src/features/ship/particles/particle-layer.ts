@@ -1,6 +1,7 @@
+import { PALETTE } from "@/shared/lib/palette"
 import { createGlyphSheet, type GlyphSheet } from "../solid/glyph-sheet"
 import type { PaintId } from "../looks/paints"
-import { PARTICLE_GLYPHS, trailTones } from "./particles"
+import { PARTICLE_GLYPHS, trailGrounds, trailTones } from "./particles"
 
 /** For a ship of the desktop size; the trail of a smaller one is finer, down to a point. */
 const CELL = { cellW: 7, cellH: 9, fontPx: 10 }
@@ -8,6 +9,8 @@ const FULL_SHIP = 108
 const MIN_SCALE = 0.78
 /** The trail covers the whole view: past this density it costs memory and nobody sees it. */
 const MAX_DPR = 2
+/** Round the blocks of a flame there is a thin line of night, as round the ship. */
+const INSET = 0.14
 
 /** Some characters to draw, each with its tone. */
 export interface Characters {
@@ -55,7 +58,7 @@ export function createParticleLayer(canvas: HTMLCanvasElement, paint: PaintId): 
     if (sheet?.dpr !== size.dpr || sheetScale !== size.scale) {
       const { dpr, scale } = size
       const cell = { cellW: CELL.cellW * scale, cellH: CELL.cellH * scale, fontPx: CELL.fontPx * scale }
-      sheet = createGlyphSheet(canvas.ownerDocument, { glyphs: PARTICLE_GLYPHS, tones: trailTones(paint), ...cell }, dpr)
+      sheet = createGlyphSheet(canvas.ownerDocument, { glyphs: PARTICLE_GLYPHS, tones: trailTones(paint), ...cell, ground: trailGrounds(paint), inset: INSET, edge: PALETTE.void }, dpr)
       sheetScale = scale
     }
     return ctx !== null && sheet !== null
@@ -67,17 +70,22 @@ export function createParticleLayer(canvas: HTMLCanvasElement, paint: PaintId): 
     const { tileW, tileH, canvas: tiles } = from
     const { dpr } = size
     const [w, h] = [(tileW * dpr) / from.dpr, (tileH * dpr) / from.dpr]
+    let [l, t, r, b] = [dirty.left, dirty.top, dirty.right, dirty.bottom]
     some.each((x, y, glyph, tone) => {
       const left = Math.round(x * dpr - w / 2)
       const top = Math.round(y * dpr - h / 2)
       if (left < -w || top < -h || left > canvas.width || top > canvas.height) return
       from.ready(glyph, tone)
       target.drawImage(tiles, glyph * tileW, tone * tileH, tileW, tileH, left, top, w, h)
-      dirty.left = Math.min(dirty.left, left)
-      dirty.top = Math.min(dirty.top, top)
-      dirty.right = Math.max(dirty.right, Math.ceil(left + w))
-      dirty.bottom = Math.max(dirty.bottom, Math.ceil(top + h))
+      if (left < l) l = left
+      if (top < t) t = top
+      if (left + w > r) r = left + w
+      if (top + h > b) b = top + h
     })
+    dirty.left = l
+    dirty.top = t
+    dirty.right = Math.ceil(r)
+    dirty.bottom = Math.ceil(b)
   }
 
   return {

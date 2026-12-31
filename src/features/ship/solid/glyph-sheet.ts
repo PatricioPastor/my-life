@@ -18,11 +18,14 @@ export interface GlyphSheetSpec {
   fontPx: number
   /**
    * For cells that touch: each tile is opaque, on this colour, and exactly its cell, so a cell can be drawn again alone.
-   * Without it a tile is only ink.
+   * Without it a tile is only ink. A list is one for each tone, undefined for those that are only ink.
    */
-  ground?: string
+  ground?: string | readonly (string | undefined)[]
   /** The ground fades out before the edge of its tile: a dot of dark and not a square, for what is thin and all around. */
   soft?: boolean
+  /** The ground stops this far from each side of its tile, as a share of it, and what is left is of the `edge` colour. */
+  inset?: number
+  edge?: string
 }
 
 /** Half of a soft ground, as a share of its tile. */
@@ -31,7 +34,7 @@ const FONT = "ui-monospace, Menlo, Consolas, monospace"
 
 /** One column per character, one row per tone. Null where the browser gives no canvas. */
 export function createGlyphSheet(doc: Document, spec: GlyphSheetSpec, dpr: number): GlyphSheet | null {
-  const { glyphs, tones, cellW, cellH, fontPx, ground, soft } = spec
+  const { glyphs, tones, cellW, cellH, fontPx, ground, soft, inset = 0, edge } = spec
   const canvas = doc.createElement("canvas")
   // Cells land on whole pixels, so some are one wider than others.
   const tileW = Math.ceil(cellW * dpr)
@@ -53,6 +56,10 @@ export function createGlyphSheet(doc: Document, spec: GlyphSheetSpec, dpr: numbe
   /** The ground of the tile whose corner is at (0, 0). */
   function fillGround(color: string) {
     if (!ctx) return
+    if (edge) {
+      ctx.fillStyle = edge
+      ctx.fillRect(0, 0, tileW, tileH)
+    }
     ctx.fillStyle = color
     if (soft) {
       ctx.beginPath()
@@ -60,7 +67,10 @@ export function createGlyphSheet(doc: Document, spec: GlyphSheetSpec, dpr: numbe
       ctx.globalAlpha = 0.86
       ctx.fill()
       ctx.globalAlpha = 1
-    } else ctx.fillRect(0, 0, tileW, tileH)
+    } else {
+      const [x, y] = [Math.round(tileW * inset), Math.round(tileH * inset)]
+      ctx.fillRect(x, y, tileW - 2 * x, tileH - 2 * y)
+    }
   }
   const written = new Uint8Array(glyphs.length * tones.length)
 
@@ -73,9 +83,10 @@ export function createGlyphSheet(doc: Document, spec: GlyphSheetSpec, dpr: numbe
     ctx.beginPath()
     ctx.rect(x, y, tileW, tileH)
     ctx.clip()
-    if (ground) {
+    const under = typeof ground === "string" ? ground : ground?.[tone]
+    if (under) {
       ctx.translate(x, y)
-      fillGround(ground)
+      fillGround(under)
       ctx.translate(-x, -y)
     }
     ctx.fillStyle = tones[tone]

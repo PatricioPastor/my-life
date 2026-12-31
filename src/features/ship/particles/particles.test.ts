@@ -44,6 +44,22 @@ describe("the particles", () => {
     }
   })
 
+  it("a flame drags its next colour behind it, and what only sits there drags nothing", () => {
+    const pool = createPool(4)
+    pool.emit("exhaust", 0, 0, 300, 0, 0.5)
+    pool.step(0.05, null)
+    const [behind, head, ...rest] = list(pool)
+    expect(rest).toEqual([])
+    expect(head.x - behind.x).toBeGreaterThan(4)
+    expect(head.x - behind.x).toBeLessThan(12)
+    expect(TRAIL_SLOTS.indexOf(behind.tone as never)).toBeGreaterThanOrEqual(TRAIL_SLOTS.indexOf(head.tone as never))
+    pool.clear()
+    pool.emit("exhaust", 0, 0, 0, 0, 0.5)
+    pool.emit("spark", 0, 0, 300, 0, 0.5)
+    pool.step(0.05, null)
+    expect(list(pool)).toHaveLength(2)
+  })
+
   it("a line runs along its movement", () => {
     expect([lineGlyph(1, 0), lineGlyph(1, 1), lineGlyph(0, 1), lineGlyph(1, -1), lineGlyph(-1, 0), lineGlyph(-1, 1)]).toEqual(
       ["-", "\\", "|", "/", "-", "/"],

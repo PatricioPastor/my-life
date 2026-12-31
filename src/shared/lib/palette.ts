@@ -35,22 +35,13 @@ export type StarColorKey = (typeof STAR_COLORS)[number]
 
 export const STAR_TINT: Record<StarColorKey, number> = { ice: 0, cyan: 1, blush: 2, pearl: 3 }
 
-/** The ship's embers: with the rocks' gold, the only warm light close to the visitor. Nothing else reads this or EMBER_GAS. */
+/** The embers the sky was once made of. Nothing is painted with them now: they are what the site no longer looks like. */
 export const PORTAL = {
   /** Sunflower Gold, Sunlit Clay, Sandy Brown, Bronze Spice. */
   rings: ["#FFC15E", "#F7B05B", "#F7934C", "#CC5803"],
   coffee: "#1F1300",
   /** Coffee Bean at a third of its brightness per channel. */
   deep: "#0A0600",
-} as const
-
-/** From coffee to gold. Dusk is Coffee Bean mixed 30% toward Bronze Spice. */
-export const EMBER_GAS = {
-  haze: PORTAL.coffee,
-  dusk: "#532801",
-  wine: PORTAL.rings[3],
-  crimson: PORTAL.rings[2],
-  hot: PORTAL.rings[0],
 } as const
 
 /** The rocks: dark slate, from its shadow to where the light falls on it. The ship is always lighter. */

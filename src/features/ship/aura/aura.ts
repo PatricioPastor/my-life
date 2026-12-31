@@ -44,11 +44,12 @@ export function auraFrame(size: number): CellFrame & { fontPx: number } {
 
 // ---- the tones ----------------------------------------------------------------------------------------------
 
-const HALO_STEPS = [0.34, 0.46, 0.6, 0.78, 1]
-/** The far side of the orbit, the near one, over the hull, and the lights that run along it. */
-const ORBIT_STEPS = [0.26, 0.36, 0.52, 0.7, 1, 1]
-/** Over a light hull it has to be lit, or it would be a cut in it. */
-const OVER_HULL = 0.7
+/** Of the colour the flame has further out, and then of the one it has at its mouth: pale ones, dimmed, turn grey. */
+const HALO_STEPS = [0.42, 0.62, 0.86] as const
+const HALO_TONES = HALO_STEPS.length + 2
+/** The far side of the orbit, the near one, and the lights that run along it; after them, both as they are over the hull. */
+const ORBIT_STEPS = [0.34, 0.5, 0.74, 1] as const
+const ORBIT_TONES = ORBIT_STEPS.length + 2
 const HUES = 12
 const PRISM_STEPS = [0.42, 0.7, 1]
 /** The sky's cyan, blue, violet and pink, there and back, so that cyan never lies next to pink. Deep: thin and dimmed, pale ones turn gray. */
@@ -60,11 +61,22 @@ function prismAt(turn: number): string {
 }
 
 export function auraTones(id: WornAura, paint: PaintId): readonly string[] {
-  const [hot, warm] = PAINTS[paint].trail
+  const [hot, warm, cool] = PAINTS[paint].trail
   const dim = (color: string, share: number) => mix(PALETTE.void, color, share)
-  if (id === "halo") return HALO_STEPS.map((share) => dim(warm, share))
-  if (id === "orbita") return ORBIT_STEPS.map((share, i) => dim(i > 4 ? hot : warm, share))
+  if (id === "halo") return [...HALO_STEPS.map((share) => dim(cool, share)), mix(cool, warm, 0.5), warm]
+  if (id === "orbita") return [...ORBIT_STEPS.map((share) => dim(cool, share)), warm, hot, warm, hot]
   return Array.from({ length: HUES }, (_, i) => PRISM_STEPS.map((share) => dim(prismAt(i / HUES), share))).flat()
+}
+
+/**
+ * What is under each of its characters. The orbit passes in front of the hull, so it hides it, and there it is a band of
+ * the flame's colour: on the void it would be a cut. The halo is light and nothing else: with a ground it would be a dark
+ * fringe over the gas. The prism is thin lines, each on a dot of dark.
+ */
+export function auraGrounds(id: WornAura, paint: PaintId): readonly (string | undefined)[] | undefined {
+  if (id === "halo") return undefined
+  const [, , cool, cold] = PAINTS[paint].trail
+  return auraTones(id, paint).map((_, i) => (id !== "orbita" || i < ORBIT_TONES ? PALETTE.void : i === ORBIT_TONES ? cold : cool))
 }
 
 // ---- the characters -----------------------------------------------------------------------------------------
@@ -206,7 +218,7 @@ export function createAura(id: WornAura, size: number, hull: CellFrame, hullCell
         const light = 1 - away / reach + breath + 0.18 * energy + 0.3 * kick
         if (away > reach || light <= DITHER[(row & 3) * 4 + (col & 3)] * 0.8) continue
         glyphs[i] = SOFT[Math.min(Math.floor(light * 0.72 * SOFT.length), SOFT.length - 1)]
-        tones[i] = Math.min(Math.floor(light * 0.8 * HALO_STEPS.length), HALO_STEPS.length - 1)
+        tones[i] = Math.min(Math.floor(light * 0.8 * HALO_TONES), HALO_TONES - 1)
       }
     }
   }
@@ -261,7 +273,8 @@ export function createAura(id: WornAura, size: number, hull: CellFrame, hullCell
       if (strength <= strengths[i]) return
       strengths[i] = strength
       glyphs[i] = glyph
-      tones[i] = Math.min(Math.floor(strength * ORBIT_STEPS.length), ORBIT_STEPS.length - 1)
+      const level = Math.min(Math.floor(strength * ORBIT_TONES), ORBIT_TONES - 1)
+      tones[i] = nearAt(xs[col], ys[row]) > 0 ? ORBIT_TONES + (level < ORBIT_TONES - 1 ? 0 : 1) : level
     }
     for (let k = 0; k < ORBIT_SAMPLES; k++) {
       const a = (k / ORBIT_SAMPLES) * Math.PI * 2
@@ -285,14 +298,13 @@ export function createAura(id: WornAura, size: number, hull: CellFrame, hullCell
         }
         const bead = wrapped((a / (Math.PI * 2) - round) * BEADS) < 0.5
         const lit = (front ? 0.66 : 0.34) * (bead ? 1 : 0.7) + stirred
-        const strength = hullNear > 0 ? Math.max(lit, OVER_HULL) : lit
         const head = glow > 0.72
         const glyph = head ? HEADS[Math.min(Math.floor((1 - glow) * 18), HEADS.length - 1)] : front ? (bead ? NEAR_BEAD : line) : bead ? FAR_BEAD : FAR_LINE
-        put(col, row, glyph, strength)
+        put(col, row, glyph, lit)
         if (glow < 0.9) continue
         for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const [bx, by] = [x + dc * cellW, y + dr * cellH]
-          if (nearAt(bx, by) <= near) put(col + dc, row + dr, FAR_BEAD, strength * BLOOM)
+          if (nearAt(bx, by) <= near) put(col + dc, row + dr, FAR_BEAD, lit * BLOOM)
         }
       }
     }

@@ -2,16 +2,17 @@ import { NEBULA } from "@/shared/lib/palette"
 import type { AuraId } from "../looks/auras"
 import { PAINTS, type PaintId } from "../looks/paints"
 
-/** A paint as the ship wears it: the hull from shadow to light, its wings, and the trail that goes out behind. */
+/** A paint as the ship wears it: the hull from shadow to light, its wings, its glass, and the trail that goes out behind. */
 export function PaintMark({ id }: { id: PaintId }) {
-  const { shadow, body, hull, accent, trail } = PAINTS[id]
+  const { shadow, body, hull, accent, glass, trail } = PAINTS[id]
   const squares = [[40, 5, trail[1]], [48, 4, trail[2]], [55, 3, trail[3]]] as const
   return (
     <svg width="58" height="12" viewBox="0 0 58 12" aria-hidden="true" shapeRendering="crispEdges">
-      <path d="M0 0h7v12H0z" fill={shadow} />
-      <path d="M7 0h9v12H7z" fill={body} />
-      <path d="M16 0h9v12h-9z" fill={hull} />
-      <path d="M28 2h8v8h-8z" fill={accent} />
+      <path d="M0 0h5v12H0z" fill={shadow} />
+      <path d="M5 0h8v12H5z" fill={body} />
+      <path d="M13 0h6v12h-6z" fill={hull} />
+      <path d="M21 2h8v8h-8z" fill={accent} />
+      <path d="M31 4h5v5h-5z" fill={glass} />
       {squares.map(([x, size, color]) => (
         <rect key={x} x={x} y={6 - Math.ceil(size / 2)} width={size} height={size} fill={color} />
       ))}

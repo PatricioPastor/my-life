@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest"
+import { PALETTE } from "@/shared/lib/palette"
+import { createCellCanvas } from "./cell-canvas"
 import { SHIP_IDS } from "../ships/catalog"
 import { shipModel } from "../ships/models"
 import { bestGlyph, BLANK, createCells, holdLevel, readCells, type GlyphCells } from "./glyph-cells"
 import { EDGE_GLYPHS, GLYPHS, SAMPLES } from "./glyph-shapes"
-import { createMeshBuilder } from "./mesh"
+import { createGlyphSheet, type GlyphSheet } from "./glyph-sheet"
+import { createMeshBuilder, MATERIALS } from "./mesh"
 import { fromOklch, toOklch } from "./perceptual"
 import { headingFor, project, unproject, viewMatrix } from "./projection"
 import { createRaster, createRasterizer, SAMPLES_X, SAMPLES_Y } from "./rasterize"
-import { shipFrame } from "./ship-painter"
-import { shipTones, toneId } from "./tones"
+import { READING, shipFrame } from "./ship-painter"
+import { EDGE_TONES, shipTones, toneId } from "./tones"
 
 const LEVEL = { heading: 0, pitch: 0, roll: 0 }
 const DEG = Math.PI / 180
@@ -160,7 +163,7 @@ function drawing(id: (typeof SHIP_IDS)[number]) {
     cells,
     draw(heading: number, roll = 0, pitch = 0) {
       rasterizer.draw(raster, { heading, roll, pitch }, (54 * SAMPLES_X) / cellW, (54 * SAMPLES_Y) / cellH)
-      readCells(raster, cells, 0.5)
+      readCells(raster, cells, 0.5, READING)
       return cells
     },
   }
@@ -247,4 +250,113 @@ it("a phone shows the same picture in smaller characters", () => {
   const [phone, desktop] = [shipFrame(72), shipFrame(108)]
   expect([phone.cols, phone.rows]).toEqual([desktop.cols, desktop.rows])
   expect(phone.cellW).toBeLessThan(desktop.cellW)
+})
+
+describe("cut out from the sky", () => {
+  /** A canvas that writes down its rectangles, clears and copies. */
+  function paper() {
+    const done: { what: string; style: string; x: number; y: number; w: number; h: number }[] = []
+    let style = ""
+    const ctx = new Proxy({}, {
+      get: (_, key) =>
+        key === "measureText" ? () => ({}) : (...a: number[]) => {
+          if (key === "fillRect" || key === "clearRect") done.push({ what: String(key), style, x: a[0], y: a[1], w: a[2], h: a[3] })
+          if (key === "drawImage") done.push({ what: "copy", style: "", x: a[5], y: a[6], w: a[7], h: a[8] })
+        },
+      set: (_, key, value) => ((key === "fillStyle" && (style = String(value))), true),
+    })
+    return { done, canvas: { style: {}, getContext: () => ctx } as unknown as HTMLCanvasElement }
+  }
+  const FRAME = { cols: 6, rows: 6, cellW: 5, cellH: 6, width: 30, height: 36 }
+  const SHEET = { canvas: {}, tileW: 5, tileH: 6, dpr: 1, ready: () => {} } as unknown as GlyphSheet
+  const one = () => {
+    const cells = createCells(6, 6)
+    cells.glyphs[2 * 6 + 2] = 1
+    return cells
+  }
+  const night = { color: PALETTE.void, share: 0.6 }
+
+  it("a band of night goes all round a character, touching it, and is as wide on every side", () => {
+    const { done, canvas } = paper()
+    createCellCanvas(canvas, SHEET, FRAME, night)!.paint(one(), null)
+    const band = done.filter((d) => d.what === "fillRect")
+    expect(band.every((d) => d.style === PALETTE.void)).toBe(true)
+    const dark = (x: number, y: number) => band.some((d) => x >= d.x && x < d.x + d.w && y >= d.y && y < d.y + d.h)
+    for (let y = 8; y < 22; y++) {
+      for (let x = 6; x < 20; x++) {
+        const [dx, dy] = [Math.max(10 - x, x - 14, 0), Math.max(12 - y, y - 17, 0)]
+        expect(dark(x, y), `${x} ${y}`).toBe(Math.max(dx, dy) > 0 && Math.max(dx, dy) <= 3)
+      }
+    }
+  })
+
+  it("goes with the characters that are there, is not drawn twice, and leaves nothing behind", () => {
+    const { done, canvas } = paper()
+    const paint = createCellCanvas(canvas, SHEET, FRAME, night)!
+    paint.paint(one(), null)
+    done.length = 0
+    paint.paint(one(), null)
+    expect(done).toEqual([])
+    paint.paint(one(), new Uint8Array(36))
+    expect(done.filter((d) => d.what === "clearRect")).toHaveLength(9)
+    expect(done.filter((d) => d.what !== "clearRect")).toEqual([])
+  })
+
+  it("without one (a rock, a portal) only its characters are drawn", () => {
+    const { done, canvas } = paper()
+    createCellCanvas(canvas, SHEET, FRAME)!.paint(one(), null)
+    expect(done).toEqual([{ what: "copy", style: "", x: 10, y: 12, w: 5, h: 6 }])
+  })
+
+  it("a tile covers its whole cell with the ground of its tone, or with the only one there is", () => {
+    const filled = (ground: string | readonly (string | undefined)[], tone: number) => {
+      const { done, canvas } = paper()
+      const doc = { createElement: () => canvas } as unknown as Document
+      createGlyphSheet(doc, { glyphs: ["#"], tones: ["#ffffff", "#ff0000"], cellW: 5, cellH: 6, fontPx: 8, ground }, 2)!.ready(0, tone)
+      return done
+    }
+    expect(filled(["#101010", "#202020"], 1)).toEqual([{ what: "fillRect", style: "#202020", x: 0, y: 0, w: 10, h: 12 }])
+    expect(filled("#101010", 1)).toEqual([{ what: "fillRect", style: "#101010", x: 0, y: 0, w: 10, h: 12 }])
+    expect(filled(["#101010", undefined], 1)).toEqual([])
+  })
+})
+
+describe("the rim of light", () => {
+  const ball = () => {
+    const b = createMeshBuilder()
+    b.ellipsoid([0, 0, 0], [0.9, 0.9, 0.9], "hull", 20, 14)
+    const raster = createRaster(20, 20)
+    createRasterizer(b.build()).draw(raster, LEVEL, 36, 45)
+    return raster
+  }
+
+  it("the outline has its own tones, and those toward the light are the lightest", () => {
+    const cells = createCells(20, 20)
+    readCells(ball(), cells, 0, READING)
+    const edges = [...cells.glyphs].flatMap((g, i) => (g !== BLANK && cells.tones[i] >= EDGE_TONES ? [{ away: (i % 20) - 9.5 + (Math.floor(i / 20) - 9.5), level: cells.tones[i] - EDGE_TONES }] : []))
+    expect(edges.length).toBeGreaterThanOrEqual(8)
+    const mean = (list: { level: number }[]) => list.reduce((sum, { level }) => sum + level, 0) / list.length
+    expect(mean(edges.filter((e) => e.away < -6))).toBeGreaterThan(5)
+    expect(mean(edges.filter((e) => e.away < -6))).toBeGreaterThan(mean(edges.filter((e) => e.away > 6)) + 1.5)
+    // Nor does the shadow side go dark.
+    expect(Math.min(...edges.map((e) => e.level))).toBeGreaterThanOrEqual(2)
+  })
+
+  it("a solid that does not ask for one (a rock) has none", () => {
+    const cells = createCells(20, 20)
+    readCells(ball(), cells, 0)
+    expect(Math.max(...cells.tones)).toBeLessThan(toneId(1, 0))
+  })
+})
+
+it("every ship carries its lights, and they are seen", () => {
+  const lamp = MATERIALS.indexOf("lamp")
+  for (const id of SHIP_IDS) {
+    let seen = 0
+    for (let heading = 0; heading < 360; heading += 45) {
+      const { glyphs, tones } = drawing(id).draw(heading * DEG)
+      if ([...glyphs].some((g, i) => g !== BLANK && tones[i] % EDGE_TONES >= toneId(lamp, 0))) seen++
+    }
+    expect(seen, id).toBeGreaterThan(5)
+  }
 })
