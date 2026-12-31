@@ -788,7 +788,7 @@ describe("the ship in flight", () => {
     it.each(["a finger's taps", "space"])("pushed onto a star by its own shots, with %s, it does not go in until it is steered", async (by) => {
       await board()
       // Right under the star, nose down: every shot sends it up, to the star.
-      engine.place(821, 330, Math.PI / 2)
+      engine.place(821, 320, Math.PI / 2)
       const away = () => Math.hypot(engine.frame.x - 821 - pan.offset().x, engine.frame.y - 189 - pan.offset().y)
       let nearest = Infinity
       for (let i = 0; i < 40; i++) {

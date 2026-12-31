@@ -496,6 +496,7 @@ export function createPilot(options: PilotOptions): Pilot {
     // Whatever it happens to come out on was not chosen.
     if (!steered || recoils) {
       world.rests = []
+      if (recoils) world.stars = []
       engine.loosen(null, 0)
       call(null)
       return setNear(null)
@@ -899,6 +900,7 @@ export function createPilot(options: PilotOptions): Pilot {
       // The reticle is only a mark while the mouse leads; otherwise it is the pointer it always was.
       if (followsMouse()) stage.dataset.led = ""
       steered = true
+      recoils = false
       fingered = false
       // What was selected would have the keys, the menu and the eye.
       doc.getSelection()?.removeAllRanges()
