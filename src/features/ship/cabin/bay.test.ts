@@ -9,7 +9,7 @@ describe("the ship's bay", () => {
     expect(size).toBeLessThanOrEqual(height)
     // Larger than it ever is in the sky, and as large as the room allows.
     expect(size).toBeGreaterThan(96)
-    expect(size > 330 || size * 1.3 > width || size * 1.32 > height).toBe(true)
+    expect(size > 330 || size * 1.42 > width || size * 1.32 > height).toBe(true)
   })
 
   it("has a size even where nothing was laid out", () => {

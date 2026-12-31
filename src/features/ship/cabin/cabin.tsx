@@ -2,15 +2,19 @@
 
 import Link from "next/link"
 import { Dialog } from "radix-ui"
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type PointerEvent } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from "react"
 import type { Bay } from "../create-ship"
 import { AURA_IDS, AURAS, DEFAULT_AURA, type AuraId } from "../looks/auras"
 import { DEFAULT_PAINT, PAINT_IDS, PAINTS, type PaintId } from "../looks/paints"
-import { chooseAura, choosePaint, chooseShip, chosenAura, chosenPaint, chosenShip, subscribeAura, subscribePaint, subscribeShip } from "../remembered"
+import { DEFAULT_TRAIL, TRAIL_IDS, TRAILS, type TrailId } from "../looks/trails"
+import {
+  chooseAura, choosePaint, chooseShip, chooseTrail, chosenAura, chosenPaint, chosenShip, chosenTrail, subscribeAura, subscribePaint, subscribeShip, subscribeTrail,
+} from "../remembered"
 import { DEFAULT_SHIP, SHIP_IDS, SHIPS, type ShipId } from "../ships/catalog"
 import { bayIn } from "./bay"
 import { Choices } from "./choices"
-import { AuraMark, PaintMark } from "./marks"
+import { AuraMark, PaintMark, TrailMark } from "./marks"
+import { GROUPS, groupOf, Tabs, useTabs, type Group } from "./tabs"
 
 /** One thing to do from the ship. */
 export interface ShipAction {
@@ -31,6 +35,8 @@ interface CabinProps {
   session: ShipAction | null
   /** Everything else that is not flying. */
   rest: readonly ShipAction[]
+  /** The rocks the visitor has broken, and the most in a row. Not said until there is one. */
+  score?: { total: number; best: number }
   /** What there is where the ship should be, while it is not. */
   bay: { says: string; wrong: boolean } | null
   onPilot: () => void
@@ -39,21 +45,28 @@ interface CabinProps {
   onShip: (id: ShipId) => void
   onPaint: (id: PaintId) => void
   onAura: (id: AuraId) => void
+  onTrail: (id: TrailId) => void
   /** Where the ship is shown, in px of the element the cabin is in: told as it opens and whenever that moves. */
   onBay: (bay: Bay) => void
 }
 
 const SWIPE_PX = 36
 const LINE_ID = "ship-line"
+const LABELS = Object.fromEntries(GROUPS.map(({ of, label }) => [of, label])) as Record<Group, string>
+const scoreOf = ({ total, best }: { total: number; best: number }) => `${total} ${total === 1 ? "roca" : "rocas"}, mejor racha ${best}`
 
 /**
  * The ship's cabin: the ship itself, close and turning, and round it everything it can be. A dialog, with one thing to do
- * first (fly it), three groups to choose from that change it right there, and the quiet rest at its foot.
+ * first (fly it), four groups to choose from that change it right there, and the quiet rest at its foot. Where they do not
+ * fit in sight, one line says which of them is there.
  */
-export function Cabin({ who, alert, session, rest, bay, onPilot, onPress, onShip, onPaint, onAura, onBay }: CabinProps) {
+export function Cabin({ who, alert, session, rest, score, bay, onPilot, onPress, onShip, onPaint, onAura, onTrail, onBay }: CabinProps) {
   const ship = useSyncExternalStore(subscribeShip, chosenShip, () => DEFAULT_SHIP)
   const paint = useSyncExternalStore(subscribePaint, chosenPaint, () => DEFAULT_PAINT)
   const aura = useSyncExternalStore(subscribeAura, chosenAura, () => DEFAULT_AURA)
+  const trail = useSyncExternalStore(subscribeTrail, chosenTrail, () => DEFAULT_TRAIL)
+  const tabs = useTabs()
+  const [group, setGroup] = useState<Group>("models")
   const content = useRef<HTMLDivElement>(null)
   const room = useRef<HTMLDivElement>(null)
   const fly = useRef<HTMLButtonElement>(null)
@@ -107,7 +120,13 @@ export function Cabin({ who, alert, session, rest, bay, onPilot, onPress, onShip
       chooseAura(id)
       onAura(id)
     },
+    trail(id: TrailId) {
+      if (id === chosenTrail()) return
+      chooseTrail(id)
+      onTrail(id)
+    },
   }
+  const place = (of: Group) => ({ of, id: groupOf(of), label: LABELS[of], away: tabs && of !== group })
   // A swipe over the ship brings the next one.
   const onSwipe = (e: PointerEvent) => {
     const from = swipe.current
@@ -148,19 +167,20 @@ export function Cabin({ who, alert, session, rest, bay, onPilot, onPress, onShip
       >
         {bay && <p role={bay.wrong ? "alert" : "status"}>{bay.says}</p>}
       </div>
+      {tabs && <Tabs open={group} onOpen={setGroup} />}
       <Choices
-        label="Modelo" of="models" ids={SHIP_IDS} chosen={ship} nameOf={(id) => SHIPS[id].name}
+        {...place("models")} ids={SHIP_IDS} chosen={ship} nameOf={(id) => SHIPS[id].name}
         markOf={(id) => <canvas data-mini={id} />} describedBy={LINE_ID} onChoose={change.ship}
       />
+      <Choices {...place("paints")} ids={PAINT_IDS} chosen={paint} nameOf={(id) => PAINTS[id].name} markOf={(id) => <PaintMark id={id} />} onChoose={change.paint} />
+      <Choices {...place("auras")} ids={AURA_IDS} chosen={aura} nameOf={(id) => AURAS[id].name} markOf={(id) => <AuraMark id={id} />} onChoose={change.aura} />
       <Choices
-        label="Pintura" of="paints" ids={PAINT_IDS} chosen={paint} nameOf={(id) => PAINTS[id].name} markOf={(id) => <PaintMark id={id} />} onChoose={change.paint}
-      />
-      <Choices
-        label="Aura" of="auras" ids={AURA_IDS} chosen={aura} nameOf={(id) => AURAS[id].name} markOf={(id) => <AuraMark id={id} />} onChoose={change.aura}
+        {...place("trails")} ids={TRAIL_IDS} chosen={trail} nameOf={(id) => TRAILS[id].name} markOf={(id) => <TrailMark id={id} paint={paint} />} onChoose={change.trail}
       />
       <button ref={fly} type="button" data-magnetic="light" className="cabin-fly press" onClick={onPilot}>
         Pilotar
       </button>
+      {score && score.total > 0 && <p className="cabin-score">{scoreOf(score)}</p>}
       <div role="group" aria-label="Sesión y opciones" className="cabin-quiet">
         <div className="cabin-session">
           <p id="ship-who">{alert ? <span role="alert">{alert}</span> : who}</p>

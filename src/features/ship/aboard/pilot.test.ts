@@ -409,6 +409,16 @@ describe("the ship at rest", () => {
     })
   })
 
+  it("another trail reaches the ship, and moves nothing", async () => {
+    start()
+    await run(4)
+    const before = at()
+    const trail = vi.spyOn(engine!, "setTrail")
+    pilot!.setTrail("fuego")
+    expect(trail.mock.calls).toEqual([["fuego"]])
+    expect(at()).toEqual(before)
+  })
+
   it("with an aura it asks for more room, and where there is none it goes without", async () => {
     chooseAura("orbita")
     start()

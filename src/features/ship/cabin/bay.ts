@@ -2,7 +2,7 @@ import type { Box } from "../aboard/calm-spot"
 import type { Bay } from "../create-ship"
 
 /** A ship seen from any side, over its length, with room for what goes round it. */
-const ACROSS = 1.24
+const ACROSS = 1.36
 const DOWN = 1.3
 /** More than this is only larger; less is the ship as it flies. */
 const MOST = 344

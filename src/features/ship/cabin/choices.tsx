@@ -10,11 +10,24 @@ const STEPS: Record<string, (i: number, count: number) => number> = {
   End: (_, count) => count - 1,
 }
 
+/** Where a key goes from one of a group; null when it is not for the group, and then it goes on to whoever listens. */
+export function nextOf(e: KeyboardEvent, from: number, count: number): number | null {
+  const step = STEPS[e.key]
+  if (!step || e.ctrlKey || e.metaKey || e.altKey) return null
+  e.preventDefault()
+  // The sky and the ship listen for the arrows too.
+  e.nativeEvent.stopImmediatePropagation()
+  return (step(from, count) + count) % count
+}
+
 interface ChoicesProps<T extends string> {
   /** What is chosen here, for who cannot see it. */
   label: string
   /** Where it goes in the cabin. */
-  of: "models" | "paints" | "auras"
+  of: "models" | "paints" | "auras" | "trails"
+  id?: string
+  /** Another group is in its place: it keeps the room, and nothing of it is seen or reached. */
+  away?: boolean
   ids: readonly T[]
   chosen: T
   nameOf: (id: T) => string
@@ -26,20 +39,25 @@ interface ChoicesProps<T extends string> {
 }
 
 /** One of a few, all of them in sight: the chosen one is lit and has a line. */
-export function Choices<T extends string>({ label, of, ids, chosen, nameOf, markOf, describedBy, onChoose }: ChoicesProps<T>) {
+export function Choices<T extends string>({ label, of, id: name, away = false, ids, chosen, nameOf, markOf, describedBy, onChoose }: ChoicesProps<T>) {
   const group = useRef<HTMLDivElement>(null)
   const onKeyDown = (e: KeyboardEvent) => {
-    const step = STEPS[e.key]
-    if (!step || e.ctrlKey || e.metaKey || e.altKey) return
-    e.preventDefault()
-    // The sky and the ship listen for the arrows too.
-    e.nativeEvent.stopImmediatePropagation()
-    const next = (step(ids.indexOf(chosen), ids.length) + ids.length) % ids.length
+    const next = nextOf(e, ids.indexOf(chosen), ids.length)
+    if (next === null) return
     group.current?.querySelectorAll<HTMLElement>("[role=radio]")[next]?.focus({ preventScroll: true })
     onChoose(ids[next])
   }
   return (
-    <div ref={group} role="radiogroup" aria-label={label} data-of={of} className="cabin-choices" onKeyDown={onKeyDown}>
+    <div
+      ref={group}
+      id={name}
+      role="radiogroup"
+      aria-label={label}
+      data-of={of}
+      className="cabin-choices"
+      style={away ? { visibility: "hidden" } : undefined}
+      onKeyDown={onKeyDown}
+    >
       {ids.map((id) => (
         <button
           key={id}

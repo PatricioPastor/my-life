@@ -1,6 +1,7 @@
 import { PALETTE } from "@/shared/lib/palette"
 import { createGlyphSheet, type GlyphSheet } from "../solid/glyph-sheet"
 import type { PaintId } from "../looks/paints"
+import { DEFAULT_TRAIL, type TrailId } from "../looks/trails"
 import { PARTICLE_GLYPHS, trailGrounds, trailTones } from "./particles"
 
 /** For a ship of the desktop size; the trail of a smaller one is finer, down to a point. */
@@ -22,12 +23,12 @@ export interface Characters {
 export interface ParticleLayer {
   resize(width: number, height: number, dpr: number, shipSize: number): void
   /** `loose` are the ship's own, away from its hull, with the sheet they are in. */
-  draw(trail: readonly Characters[], loose?: Characters, looseSheet?: GlyphSheet | null): void
-  setPaint(id: PaintId): void
+  draw(flying: readonly Characters[], loose?: Characters, looseSheet?: GlyphSheet | null): void
+  setLook(paint: PaintId, trail: TrailId): void
   dispose(): void
 }
 
-export function createParticleLayer(canvas: HTMLCanvasElement, paint: PaintId): ParticleLayer {
+export function createParticleLayer(canvas: HTMLCanvasElement, paint: PaintId, trail: TrailId = DEFAULT_TRAIL): ParticleLayer {
   let ctx: CanvasRenderingContext2D | null = null
   let sheet: GlyphSheet | null = null
   let size = { width: 0, height: 0, dpr: 1, scale: 1 }
@@ -58,7 +59,7 @@ export function createParticleLayer(canvas: HTMLCanvasElement, paint: PaintId): 
     if (sheet?.dpr !== size.dpr || sheetScale !== size.scale) {
       const { dpr, scale } = size
       const cell = { cellW: CELL.cellW * scale, cellH: CELL.cellH * scale, fontPx: CELL.fontPx * scale }
-      sheet = createGlyphSheet(canvas.ownerDocument, { glyphs: PARTICLE_GLYPHS, tones: trailTones(paint), ...cell, ground: trailGrounds(paint), inset: INSET, edge: PALETTE.void }, dpr)
+      sheet = createGlyphSheet(canvas.ownerDocument, { glyphs: PARTICLE_GLYPHS, tones: trailTones(paint, trail), ...cell, ground: trailGrounds(paint, trail), inset: INSET, edge: PALETTE.void }, dpr)
       sheetScale = scale
     }
     return ctx !== null && sheet !== null
@@ -93,8 +94,8 @@ export function createParticleLayer(canvas: HTMLCanvasElement, paint: PaintId): 
       const scale = Math.min(Math.max(shipSize / FULL_SHIP, MIN_SCALE), 1)
       size = { width, height, dpr: Math.min(dpr, MAX_DPR), scale }
     },
-    draw(trail, loose, looseSheet) {
-      if (!loose?.alive && trail.every((some) => some.alive === 0)) {
+    draw(flying, loose, looseSheet) {
+      if (!loose?.alive && flying.every((some) => some.alive === 0)) {
         if (!shown) return
         wipe()
         shown = false
@@ -107,12 +108,13 @@ export function createParticleLayer(canvas: HTMLCanvasElement, paint: PaintId): 
         canvas.style.display = "block"
       }
       wipe()
-      for (const some of trail) stamp(ctx, some, sheet)
+      for (const some of flying) stamp(ctx, some, sheet)
       if (loose && looseSheet) stamp(ctx, loose, looseSheet)
     },
-    setPaint(id) {
-      if (id === paint) return
-      paint = id
+    setLook(nextPaint, nextTrail) {
+      if (nextPaint === paint && nextTrail === trail) return
+      paint = nextPaint
+      trail = nextTrail
       sheet = null
     },
     dispose() {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  AURA_KEY, chooseAura, choosePaint, chooseShip, chosenAura, chosenPaint, chosenShip, followsMouse, forgetForTests, MOUSE_KEY, PAINT_KEY, setFollowsMouse, setSoundOn, SHIP_KEY, SOUND_KEY, soundOn, subscribeAura, subscribePaint, subscribeShip, subscribeSoundOn,
+  AURA_KEY, chooseAura, choosePaint, chooseShip, chooseTrail, chosenAura, chosenPaint, chosenShip, chosenTrail, followsMouse, forgetForTests, MOUSE_KEY, PAINT_KEY, setFollowsMouse, setSoundOn, SHIP_KEY, SOUND_KEY, soundOn, subscribeAura, subscribePaint, subscribeShip, subscribeSoundOn, subscribeTrail, TRAIL_KEY,
 } from "./remembered"
 
 beforeEach(() => {
@@ -44,10 +44,23 @@ describe("what the device remembers of the ship", () => {
     expect([chosenPaint(), chosenAura()]).toEqual(["jade", "orbita"])
   })
 
-  it("a paint or an aura of another time is the first one", () => {
+  it("keeps the trail apart from the paint", () => {
+    const heard = vi.fn()
+    subscribeTrail(heard)
+    expect(chosenTrail()).toBe("juego")
+    chooseTrail("iris")
+    choosePaint("onix")
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem(TRAIL_KEY)).toBe("iris")
+    forgetForTests()
+    expect([chosenTrail(), chosenPaint()]).toEqual(["iris", "onix"])
+  })
+
+  it("a paint, an aura or a trail of another time is the first one", () => {
     localStorage.setItem(PAINT_KEY, "oro")
     localStorage.setItem(AURA_KEY, "")
-    expect([chosenPaint(), chosenAura()]).toEqual(["nacar", "ninguna"])
+    localStorage.setItem(TRAIL_KEY, "constructor")
+    expect([chosenPaint(), chosenAura(), chosenTrail()]).toEqual(["nacar", "ninguna", "juego"])
   })
 
   it("keeps the sound's switch, on until it is turned off", () => {
@@ -75,7 +88,7 @@ describe("what the device remembers of the ship", () => {
     expect(chosenShip()).toBe("ballena")
     expect(() => chooseShip("grillo")).not.toThrow()
     expect(chosenShip()).toBe("grillo")
-    expect(() => (choosePaint("noche"), chooseAura("halo"))).not.toThrow()
-    expect([chosenPaint(), chosenAura()]).toEqual(["noche", "halo"])
+    expect(() => (choosePaint("noche"), chooseAura("halo"), chooseTrail("fuego"))).not.toThrow()
+    expect([chosenPaint(), chosenAura(), chosenTrail()]).toEqual(["noche", "halo", "fuego"])
   })
 })

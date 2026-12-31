@@ -1,17 +1,17 @@
 import type { AuraId } from "../looks/auras"
-import type { PaintId } from "../looks/paints"
+import type { Flame } from "../looks/trails"
 import { createCellCanvas, type CellCanvas } from "../solid/cell-canvas"
 import { GLYPHS } from "../solid/glyph-shapes"
 import { createGlyphSheet, type GlyphSheet } from "../solid/glyph-sheet"
 import type { ShipPainter } from "../solid/ship-painter"
-import { auraFrame, auraGlyphs, auraGrounds, auraTones, createAura, type Aura, type Weather } from "./aura"
+import { auraFrame, auraGlyphs, auraGrounds, auraSoft, auraTones, createAura, type Aura, type Weather } from "./aura"
 
 /** The aura on the page: its canvas, there only while one is worn, and the characters of it that changed. */
 export interface AuraLayer {
   readonly worn: boolean
   readonly stirred: boolean
-  /** Another aura, paint, ship or size: made again round the picture of `painter`. */
-  fit(id: AuraId, paint: PaintId, painter: ShipPainter | null, size: number, dpr: number): void
+  /** Another aura, paint, trail, ship or size: made again round the picture of `painter`, in the colours of the flame. */
+  fit(id: AuraId, flame: Flame, painter: ShipPainter | null, size: number, dpr: number): void
   step(dt: number, weather: Weather): void
   shot(): void
   /** `turned`: the ship's own picture is another one. */
@@ -48,16 +48,16 @@ export function createAuraLayer(host: HTMLElement, newCanvas: () => HTMLCanvasEl
     get stirred() {
       return aura?.stirred ?? false
     },
-    fit(id, paint, painter, size, dpr) {
+    fit(id, flame, painter, size, dpr) {
       if (id === "ninguna" || !painter) return takeOff()
       const { cellW, cellH, fontPx, ...frame } = auraFrame(size)
-      const wanted = [id, paint, cellW, dpr].join()
+      const wanted = [id, ...flame, cellW, dpr].join()
       if (wanted !== sheetOf) {
         sheetOf = wanted
         if (sheet) sheet.canvas.width = 0
-        const tones = auraTones(id, paint)
+        const tones = auraTones(id, flame)
         sheet = createGlyphSheet(
-          host.ownerDocument, { glyphs: GLYPHS, tones, cellW, cellH, fontPx, ground: auraGrounds(id, paint), soft: id !== "orbita" }, dpr,
+          host.ownerDocument, { glyphs: GLYPHS, tones, cellW, cellH, fontPx, ground: auraGrounds(id, flame), soft: auraSoft(id) }, dpr,
         )
         for (const glyph of auraGlyphs(id)) for (let tone = 0; tone < tones.length; tone++) sheet?.ready(glyph, tone)
       }

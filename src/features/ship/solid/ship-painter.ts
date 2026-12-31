@@ -1,5 +1,6 @@
 import { PALETTE } from "@/shared/lib/palette"
 import type { PaintId } from "../looks/paints"
+import { DEFAULT_TRAIL, type TrailId } from "../looks/trails"
 import type { ShipModel } from "../ships/models"
 import { cellFrame, createCellCanvas, type CellFrame, type Margin } from "./cell-canvas"
 import { createCells, readCells, type GlyphCells, type Reading } from "./glyph-cells"
@@ -7,7 +8,7 @@ import { createGlyphSheet, type GlyphSheet } from "./glyph-sheet"
 import { GLYPHS } from "./glyph-shapes"
 import type { Pose } from "./projection"
 import { createRaster, createRasterizer, SAMPLES_X, SAMPLES_Y } from "./rasterize"
-import { EDGE_TONES, shipGrounds, shipTones } from "./tones"
+import { EDGE_TONES, shipGrounds, shipTones, wakeTones } from "./tones"
 
 /**
  * Cells follow the ship's size, so a small one on a phone is the same picture in smaller characters: with fewer of them
@@ -38,14 +39,15 @@ export function shipFrame(size: number): ShipFrameSize {
 const LOOSE = { inset: 0.12, edge: PALETTE.void }
 
 /**
- * The characters of a ship of this size, in its paint. Those `away` from the hull take their ground with them, as pieces
- * of it, and an outline is only ink.
+ * The characters of a ship of this size, in its paint and with its engines in the colours of its trail. Those `away` from
+ * the hull take their ground with them, as pieces of it, and an outline is only ink; what they leave behind is of the trail.
  */
-export function shipSheet(doc: Document, size: number, dpr: number, paint: PaintId, away = false): GlyphSheet | null {
+export function shipSheet(doc: Document, size: number, dpr: number, paint: PaintId, trail: TrailId = DEFAULT_TRAIL, away = false): GlyphSheet | null {
   const { cellW, cellH, fontPx } = shipFrame(size)
-  const grounds = shipGrounds(paint)
+  const [all, grounds] = [shipTones(paint, trail), shipGrounds(paint, trail)]
+  const tones = away ? [...all, ...wakeTones(paint, trail)] : all
   const ground = away ? grounds.map((color, tone) => (tone < EDGE_TONES ? color : undefined)) : grounds
-  return createGlyphSheet(doc, { glyphs: GLYPHS, tones: shipTones(paint), cellW, cellH, fontPx, ground, ...(away ? LOOSE : {}) }, dpr)
+  return createGlyphSheet(doc, { glyphs: GLYPHS, tones, cellW, cellH, fontPx, ground, ...(away ? LOOSE : {}) }, dpr)
 }
 
 /** Below these steps a turn cannot be seen in characters, so nothing is drawn again. */

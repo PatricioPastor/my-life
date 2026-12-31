@@ -61,8 +61,8 @@
 - [x] **T11** (S26, S27) The new sky: palette, spirals, planets, comets.
 - [x] **T12** (S28, S29, S31) Touch that does not depend on the edges, nothing selectable in the sky, drift and boost.
 - [x] **T13** (S30) A vibrant ship that stands out over the galaxies.
-- [ ] **T14** (S32, S33, S34) Clear hover, piloting from the start with a tutorial, and the streak.
-- [ ] **T15** (S35) More paints and auras, and trails to choose.
+- [x] **T14** (S32, S33, S34) Clear hover, piloting from the start with a tutorial, and the streak.
+- [x] **T15** (S35) More paints and auras, and trails to choose.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log

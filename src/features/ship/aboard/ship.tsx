@@ -21,6 +21,7 @@ import { mustAsk, setMustAsk } from "./boarding"
 import { createGesture } from "./gesture"
 import type { Box } from "./calm-spot"
 import type { LabelSide, Pilot, ShipSky, ShipView } from "./pilot"
+import { score, serverScore, subscribeScore } from "../score/score-store"
 import { beneath, presses } from "./grab"
 import { useMenuPlace } from "./menu-place"
 
@@ -133,6 +134,7 @@ export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, 
   /** The last press gave the controls back: the second of a double click is still that one. */
   const freed = useRef(false)
   const sound = useSyncExternalStore(subscribeSoundOn, soundOn, () => true)
+  const scored = useSyncExternalStore(subscribeScore, score, serverScore)
   const mouse = useSyncExternalStore(subscribeFollowsMouse, followsMouse, () => false)
   const [hasMouse] = useState(() => !isCoarse())
   const [gesture] = useState(createGesture)
@@ -460,12 +462,14 @@ export function Ship({ ref, stage, view, sky, who, alert, session, first, rest, 
             alert={alert}
             session={session}
             rest={options}
+            score={scored}
             bay={BAY_SAYS[engine]}
             onPilot={() => void board()}
             onPress={onPress}
             onShip={(id) => pilot.current?.setShip(id)}
             onPaint={(id) => pilot.current?.setPaint(id)}
             onAura={(id) => pilot.current?.setAura(id)}
+            onTrail={(id) => pilot.current?.setTrail(id)}
             onBay={(at) => {
               bay.current = at
               pilot.current?.cabin(at)
