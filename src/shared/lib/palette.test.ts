@@ -43,7 +43,11 @@ describe("star colors", () => {
 describe("MINERAL and WARP", () => {
   const light = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).reduce((sum, v, i) => sum + v * [0.21, 0.72, 0.07][i], 0)
 
-  it("a rock is a grey-blue that never gets as light as the ship", () => {
+  it("a rock goes from a cold shadow to gold, and never gets as light as the ship", () => {
+    const blueOverRed = (hex: string) => parseInt(hex.slice(5, 7), 16) - parseInt(hex.slice(1, 3), 16)
+    expect(blueOverRed(MINERAL[0])).toBeGreaterThan(0)
+    for (const hex of MINERAL.slice(2)) expect(blueOverRed(hex), hex).toBeLessThan(-30)
+    expect(MINERAL as readonly string[]).not.toContain(PALETTE.signal)
     expect(MINERAL.map(light)).toEqual([...MINERAL.map(light)].sort((a, b) => a - b))
     expect(light(MINERAL[MINERAL.length - 1])).toBeLessThan(light(PRISM.pearl) * 0.82)
   })

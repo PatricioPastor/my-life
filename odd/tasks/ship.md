@@ -33,6 +33,7 @@
 - **S22 Endless sky.** "al irme a los bordes externos, que empiece a desplazar si me voy a los bordes exteriores y dale mas marge de exploracion, idealmente, que sea como un canvas infinito pero si me voy mucho para la derecha o arriba, aparezca a la izquierda o abajo". Going to the screen's edges moves the sky; there is more to explore; the world wraps around.
 - **S23 Rocks.** "que haya rocas flotando y les pueda disparar y hagan algun efecto medio raro con brillos y demas".
 - **S24 Fewer dots.** "menor densidad en la cantidad de puntos creo qeu permitira poder agregar otros elementos".
+- **S25 Golden rocks.** "Las rocas, les pondria algun tono amarillo o algo, le daria personalidad."
 
 ## Tasks
 
@@ -45,7 +46,7 @@
 - [x] **T6** (S12-S14, S16, S17) Controls, shooting, cursor, disintegration. S15 (the menu) goes with T5.
 - [x] **T7** (S18) Lighter nebula: textures on the real sky, the user picks.
 - [x] **T8** (S19, S20, S22) Endless sky, edge scrolling, an easy ship to grab, the audit.
-- [ ] **T9** (S21, S23) Portals and rocks. S24 goes with T7.
+- [ ] **T9** (S21, S23, S25) Portals and rocks. S24 goes with T7.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
@@ -77,3 +78,4 @@
   - Scratch copies: /var/tmp/ml-cabina.BsN8 /var/tmp/ml-cabina.CiRHnL /var/tmp/ml-live-profile /var/tmp/ml-mundo.m1rd /var/tmp/ml-prism /var/tmp/ml-rocas.ucK3 
 - **L22 (2026-12-31):** T8 merged with the Veil: 5360 tests; in the built page the sky wraps by its edge, "Volver al inicio" shows, Home returns, one click on the ship's wing opens the cabin, 60 fps, no errors. Its worker was cut off by the network before its report, so its audit list is lost.
 - **L23 (2026-12-31, user, on the rocks' sheet):** "Las rocas, les pondria algun tono amarillo o algo, le daria personalidad."
+- **L24 (2026-12-31):** T8 published (`8997c3b`, Vercel green). `feat/prism` merged into `feat/ship`; the rocks are now gold ore (S25).

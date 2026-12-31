@@ -23,7 +23,7 @@ export type StarColorKey = (typeof STAR_COLORS)[number]
 
 export const STAR_TINT: Record<StarColorKey, number> = { sky: 0, leaf: 1, rose: 2, pearl: 3 }
 
-/** The ship's embers, the only warm light on the site. Nothing else reads this or EMBER_GAS. */
+/** The ship's embers: with the rocks' gold, the only warm light on the site. Nothing else reads this or EMBER_GAS. */
 export const PORTAL = {
   /** Sunflower Gold, Sunlit Clay, Sandy Brown, Bronze Spice. */
   rings: ["#FFC15E", "#F7B05B", "#F7934C", "#CC5803"],
@@ -41,8 +41,8 @@ export const EMBER_GAS = {
   hot: PORTAL.rings[0],
 } as const
 
-/** The rocks: a grey-blue mineral, from its shadow to where the light falls on it. The ship is always lighter. */
-export const MINERAL = ["#1D2431", "#2F3A4D", "#465469", "#607088", "#7D8EA7", "#9AAAC2", "#B6C3D6"] as const
+/** The rocks: gold ore, from a cold shadow to where the light falls on it. The ship is always lighter, and `signal` purer. */
+export const MINERAL = ["#20222E", "#3A3436", "#5C4A35", "#836536", "#AB843C", "#CFA24A", "#E8C169"] as const
 
 /**
  * A portal that opens in the sky: the prism's own green with all its light, from the rim to a core that is nearly white.
