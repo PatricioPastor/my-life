@@ -35,6 +35,7 @@
 - **S24 Fewer dots.** "menor densidad en la cantidad de puntos creo qeu permitira poder agregar otros elementos".
 - **S25 Golden rocks.** "Las rocas, les pondria algun tono amarillo o algo, le daria personalidad." Then: "Las rocas estan muy amarillas, solo algunos detalles, no 100%".
 - **S26 Prism colours.** "el color ese prisma, no me gusta como se complementan el celeste rosa y verde [...] tienen que ser complementarios pero esos colores se ven como cutres".
+- **S27 The new sky.** With three pictures, described in L27: "EL primero, me gsuta la paleta de colores y el dibujo. EL segundo, me interesa, la composicion de los colores, variedad y densidad en los elementos y el tercero, me gsuto el patron, efecto de movimiento y combinacion de colores". It replaces S10, S18's Veil and S26's prism.
 
 ## Tasks
 
@@ -47,8 +48,9 @@
 - [x] **T6** (S12-S14, S16, S17) Controls, shooting, cursor, disintegration. S15 (the menu) goes with T5.
 - [x] **T7** (S18) Lighter nebula: textures on the real sky, the user picks.
 - [x] **T8** (S19, S20, S22) Endless sky, edge scrolling, an easy ship to grab, the audit.
-- [ ] **T9** (S21, S23, S25) Portals and rocks. S24 goes with T7.
-- [ ] **T10** (S25, S26) Rocks with gold details only; a better prism, chosen by the user on the real sky.
+- [x] **T9** (S21, S23, S25) Portals and rocks. S24 goes with T7.
+- [x] **T10** (S25) Rocks with gold details only (`af8cf7c`).
+- [ ] **T11** (S26, S27) The new sky: palette, spirals, planets, comets.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
