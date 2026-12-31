@@ -50,7 +50,7 @@
 - [x] **T8** (S19, S20, S22) Endless sky, edge scrolling, an easy ship to grab, the audit.
 - [x] **T9** (S21, S23, S25) Portals and rocks. S24 goes with T7.
 - [x] **T10** (S25) Rocks with gold details only (`af8cf7c`).
-- [ ] **T11** (S26, S27) The new sky: palette, spirals, planets, comets.
+- [x] **T11** (S26, S27) The new sky: palette, spirals, planets, comets.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
@@ -93,3 +93,4 @@
   - Second: planets that differ in size, colour and texture (grey with stripes and a cyan ring that sheds amber debris, coral, small blue with a ring), small meteors, fine star dust; coral and amber against teal-black.
   - Third: spirals of square cells whose size follows the density, winding along a diagonal stream; magenta and cyan arms, orange sparks between them, plus-shaped stars; it reads as moving.
 - **L28 (2026-12-31):** T9 and T10 published (`b043796`): 5498 tests; flown on the build with 60 fps, no errors, no rock over a name, both discs open and close on the way in and back. T11, the new sky, is being built in `feat/prism` (worktree `/var/tmp/ml-prism`); its captures go to the user before it is published.
+- **L29 (2026-12-31, user, on the built page):** "Publicalo". T11 published: 5529 tests; on the build 60 fps, no errors, rocks and portals still work over it. Known weak points: comets are small, and some far views are mostly void. Not tried on real phones, Safari or the T470s.
