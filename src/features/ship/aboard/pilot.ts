@@ -1,4 +1,4 @@
-import type { KeepOut } from "@/features/rocks"
+import type { KeepOut, RockEvent } from "@/features/rocks"
 import type { SkyPan } from "@/features/sky/pan-controller"
 import type { ShipTargetKind } from "@/shared/analytics/events"
 import { focusedByKeyboard } from "@/shared/lib/focus-visible"
@@ -76,6 +76,10 @@ export interface PilotOptions {
   onEntered(kind: ShipTargetKind): void
   /** The visitor gave the controls back, with a key. */
   onLetGo(): void
+  /** A frame of its flight, and what the visitor's hand is asking for. */
+  onFlight?(frame: Readonly<ShipFrame>, helm: Helm | null): void
+  /** Something happened to a rock, at a point of the stage. */
+  onRock?(event: RockEvent): void
 }
 
 export type LabelSide = "above" | "below" | "left" | "right"
@@ -87,13 +91,23 @@ export interface Pilot {
   setShip(id: ShipId): void
   setPaint(id: PaintId): void
   setAura(id: AuraId): void
-  /** Gives the visitor the controls; false when it cannot now, because something covers the ship. */
-  take(): boolean
+  /**
+   * Gives the visitor the controls; false when it cannot now, because something covers the ship. `unasked`: they pressed
+   * nothing for it, so what it is on now was not chosen, nothing moves until they do, and over something it cannot be given.
+   */
+  take(unasked?: boolean): boolean
   release(): void
   /** Brings the ship to its place in the cabin, or to where that is now. Null: the cabin is closed, and it goes back. */
   cabin(bay: Bay | null): void
-  /** Where a label of this size fits beside the ship at rest; null while it moves, or when there is no room. */
-  labelSide(width: number, height: number): LabelSide | null
+  /**
+   * Where a label of this size fits beside the ship at rest; null while it moves, or when there is no room. `anyway`: it has
+   * to be written now, so there is always a side for it, on the screen.
+   */
+  labelSide(width: number, height: number, anyway?: boolean): LabelSide | null
+  /** Which of these places of the screen has nothing under it, neither a name, a control nor the ship: -1 is none. */
+  clearOf(places: readonly Box[]): number
+  /** Where the rock nearest to the ship is, maybe far out of the screen. */
+  nearestRock(): (Point & { radius: number }) | null
   dispose(): void
 }
 
@@ -182,6 +196,8 @@ export function createPilot(options: PilotOptions): Pilot {
   let waiting: Point | null = null
   /** The visitor has steered since the ship came out of a portal. */
   let steered = false
+  /** The visitor was given it and has done nothing with it yet: the sky stays where it is. */
+  let given = false
   /** Nobody sends it: it is moving because it shot, and where that takes it was not chosen. */
   let recoils = false
   /** What the visitor's hand is asking for. */
@@ -230,7 +246,7 @@ export function createPilot(options: PilotOptions): Pilot {
   const around =
     (options.discs &&
       options.around?.({
-        rocksHost: sky.far(), warpHost: options.discs, sky, sound: options.sound, reduced, slow,
+        rocksHost: sky.far(), warpHost: options.discs, sky, sound: options.sound, reduced, slow, onRock: options.onRock,
         ship: {
           frame: engine.frame, size: () => length, flown: () => mode === "flying" && !warping && !suspended,
           staying: () => (warping ? 1 : dwell.share(performance.now())), bump: engine.bump,
@@ -406,9 +422,10 @@ export function createPilot(options: PilotOptions): Pilot {
     }
     heeding = comes
   }
-  /** Where the ship is over a star, a control or words, what is under it is what is pressed. */
+  /** Where the ship is over a star, a control or words, what is under it is what is pressed. Flown, only over the sky. */
   function giveWay() {
-    const near = pointer && mode === "idle" && Math.hypot(pointer.x - engine.frame.x, pointer.y - engine.frame.y) <= hit
+    const gives = mode === "idle" || (mode === "flying" && view.kind === "sky")
+    const near = pointer && gives && Math.hypot(pointer.x - engine.frame.x, pointer.y - engine.frame.y) <= hit
     const { left, top } = stage.getBoundingClientRect()
     mover.toggleAttribute("data-yields", !!near && beneath(doc, pointer!.x + left, pointer!.y + top) !== null)
   }
@@ -416,6 +433,7 @@ export function createPilot(options: PilotOptions): Pilot {
     if (e.pointerType === "touch") return
     const { left, top } = stage.getBoundingClientRect()
     pointer = movedHand(pointer, { x: e.clientX - left, y: e.clientY - top }, performance.now())
+    if (mode === "flying") return giveWay()
     if (mode !== "idle" && !heeding) return
     heed()
     giveWay()
@@ -602,7 +620,7 @@ export function createPilot(options: PilotOptions): Pilot {
 
   /** Before it is drawn: the view and the ship are of the same moment. */
   function onMove(frame: Readonly<ShipFrame>, dt: number) {
-    if (mode === "flying" && !warping && !suspended) takeViewAlong(frame, dt)
+    if (mode === "flying" && !warping && !suspended && !given) takeViewAlong(frame, dt)
   }
   function onFrame(frame: Readonly<ShipFrame>) {
     if (arriving && goal) {
@@ -614,6 +632,7 @@ export function createPilot(options: PilotOptions): Pilot {
     if (mode === "idle") heed()
     around?.stirred()
     if (mode !== "flying" || warping || suspended) return
+    options.onFlight?.(frame, hand.helm)
     judge()
   }
 
@@ -739,6 +758,7 @@ export function createPilot(options: PilotOptions): Pilot {
     }
     if (mode === "idle") settle()
     else if (mode === "flying" && !warping) {
+      giveWay()
       readSpots()
       judge()
     }
@@ -871,10 +891,12 @@ export function createPilot(options: PilotOptions): Pilot {
       if (goal) goal = { at: goal.at, berth: full }
       resize(full)
     },
-    take() {
+    take(unasked = false) {
       if (mode === "flying") return true
       if (view.covered) return false
       measure()
+      // It is over something that has just come, and on its way out of there.
+      if (unasked && out && !away && !arriving && clearance(at(), obstacles()) < (goal?.berth ?? full).radius * 0.8) return false
       const inCabin = mode === "cabin"
       mode = "flying"
       const waited = arriving ? (goal?.at ?? start) : null
@@ -899,7 +921,8 @@ export function createPilot(options: PilotOptions): Pilot {
       stage.dataset.piloting = ""
       // The reticle is only a mark while the mouse leads; otherwise it is the pointer it always was.
       if (followsMouse()) stage.dataset.led = ""
-      steered = true
+      steered = !unasked
+      given = unasked
       recoils = false
       fingered = false
       // What was selected would have the keys, the menu and the eye.
@@ -935,8 +958,10 @@ export function createPilot(options: PilotOptions): Pilot {
           if (options.stick) drawStick(options.stick, at)
         },
         followsMouse,
+        explains: () => "explained" in stage.dataset,
         touched: (by) => {
           steered = true
+          given = false
           fingered = by === "pointer"
           if (stage.dataset.piloting !== by) stage.dataset.piloting = by
         },
@@ -989,20 +1014,27 @@ export function createPilot(options: PilotOptions): Pilot {
       }
       engine.present(bay)
     },
-    labelSide(width, height) {
-      if (mode !== "idle" || away || !out || !still()) return null
+    clearOf(places) {
+      const boxes = obstacles()
+      const free = (place: Box) =>
+        distanceTo(at(), place) >= full.radius && boxes.every((b) => b.left >= place.right || b.right <= place.left || b.top >= place.bottom || b.bottom <= place.top)
+      return places.findIndex(free)
+    },
+    nearestRock: () => around?.nearestRock() ?? null,
+    labelSide(width, height, anyway = false) {
+      if (!anyway && (mode !== "idle" || away || !out || !still())) return null
       const boxes = obstacles()
       const { x, y } = at()
       const gap = full.radius + 6
       const sides: [LabelSide, number, number][] = [
         ["above", x - width / 2, y - gap - height], ["below", x - width / 2, y + gap], ["right", x + gap, y - height / 2], ["left", x - gap - width, y - height / 2],
       ]
-      const free = ([, left, top]: [LabelSide, number, number]) => {
-        const label = { left, top, right: left + width, bottom: top + height }
-        if (left < 8 || top < 8 || label.right > space.width - 8 || label.bottom > space.height - 8) return false
-        return boxes.every((b) => b.left >= label.right || b.right <= label.left || b.top >= label.bottom || b.bottom <= label.top)
-      }
-      return sides.find(free)?.[0] ?? null
+      const fits = ([, left, top]: [LabelSide, number, number]) =>
+        left >= 8 && top >= 8 && left + width <= space.width - 8 && top + height <= space.height - 8
+      const free = ([, left, top]: [LabelSide, number, number]) =>
+        boxes.every((b) => b.left >= left + width || b.right <= left || b.top >= top + height || b.bottom <= top)
+      const seen = sides.filter(fits)
+      return (seen.find(free) ?? (anyway ? (seen[0] ?? sides[0]) : undefined))?.[0] ?? null
     },
     dispose() {
       if (disposed) return

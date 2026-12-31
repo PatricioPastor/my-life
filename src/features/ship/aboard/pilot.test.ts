@@ -740,6 +740,108 @@ describe("the ship in flight", () => {
     expect("led" in stage.dataset).toBe(false)
   })
 
+  describe("given to a visitor who did not ask for it", () => {
+    it("takes no focus, and goes into nothing it happens to be on until they steer", async () => {
+      start()
+      await run(8)
+      const focused = page.querySelector<HTMLElement>("[data-cursor-id=stories]")!
+      focused.focus()
+      expect(pilot!.take(true)).toBe(true)
+      expect(document.activeElement).toBe(focused)
+      expect(stage.dataset.piloting).toBe("")
+      focused.blur()
+      engine.place(821 + 20, 189, 0)
+      await run(4)
+      expect(calls.onEntered).not.toHaveBeenCalled()
+      key("KeyD")
+      await run(0.1)
+      key("KeyD", "keyup")
+      await until(() => calls.onEntered.mock.calls.length > 0)
+    })
+
+    it("taken on its way somewhere it moves no sky: that goes only with a flight they steer", async () => {
+      start()
+      await run(8)
+      const { x, y } = at()
+      page.innerHTML = `<p data-at="${x - 200},${y - 200},260,260">Un aviso</p>`
+      await until(() => engine.frame.speed > 60)
+      page.innerHTML = ""
+      await until(() => pilot!.take(true), 4)
+      expect(engine.frame.speed).toBeGreaterThan(20)
+      await run(3)
+      expect(pan.offset()).toEqual({ x: 0, y: 0 })
+      key("KeyW")
+      await run(3)
+      expect(Math.hypot(pan.offset().x, pan.offset().y)).toBeGreaterThan(100)
+    })
+
+    it("waits while it is over something, which it is leaving", async () => {
+      start()
+      await run(8)
+      const { x, y } = at()
+      page.innerHTML = `<p data-at="${x - 40},${y - 20},80,40">Un nombre</p>`
+      expect(pilot!.take(true)).toBe(false)
+      expect(stage.dataset.piloting).toBeUndefined()
+      await until(() => pilot!.take(true), 8)
+      expect(clearance(at(), boxes())).toBeGreaterThan(40)
+      // Whoever asks for it has it wherever it is.
+      pilot!.release()
+      page.innerHTML = `<p data-at="${at().x - 40},${at().y - 20},80,40">Un nombre</p>`
+      expect(pilot!.take()).toBe(true)
+    })
+
+    it("left alone it rests where it is, and asks for no frames", async () => {
+      start()
+      await run(8)
+      const { x, y } = at()
+      pilot!.take(true)
+      await run(2)
+      const frames = vi.spyOn(window, "requestAnimationFrame")
+      await run(60)
+      expect(frames).not.toHaveBeenCalled()
+      expect(Math.hypot(at().x - x, at().y - y)).toBeLessThan(2)
+    })
+  })
+
+  it("over a star in the sky, a press there is for the star; inside a place it is the ship's", async () => {
+    await board()
+    const { x, y } = at()
+    const star = page.querySelector<HTMLElement>("[data-cursor-id=now]")!
+    let under: Element[] = [mover.firstElementChild!, star]
+    document.elementsFromPoint = () => under
+    const hover = () => stage.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, pointerType: "mouse", bubbles: true }))
+    hover()
+    expect("yields" in mover.dataset).toBe(true)
+    // The ship went on, and the mouse has not moved.
+    under = [mover.firstElementChild!, page]
+    await run(0.4)
+    expect("yields" in mover.dataset).toBe(false)
+    under = [mover.firstElementChild!, star]
+    await run(0.4)
+    expect("yields" in mover.dataset).toBe(true)
+    pilot!.setView(PLACE)
+    await run(2)
+    expect("yields" in mover.dataset).toBe(false)
+    Reflect.deleteProperty(document, "elementsFromPoint")
+  })
+
+  it("says how it flies and what the hand asks, on every frame of it and at no other time", async () => {
+    const onFlight = vi.fn<NonNullable<PilotOptions["onFlight"]>>()
+    start({ onFlight })
+    await run(8)
+    expect(onFlight).not.toHaveBeenCalled()
+    pilot!.take()
+    key("KeyW")
+    await run(0.5)
+    const [frame, helm] = onFlight.mock.lastCall!
+    expect(frame.speed).toBeGreaterThan(50)
+    expect(helm).toEqual({ thrust: 1, turn: 0 })
+    pilot!.release()
+    onFlight.mockClear()
+    await run(1)
+    expect(onFlight).not.toHaveBeenCalled()
+  })
+
   it("goes into the star the visitor pressed, wherever it was", async () => {
     await board()
     const enter = vi.spyOn(engine, "enter")
@@ -1036,6 +1138,53 @@ describe("the ship in flight", () => {
     expect(vi.getTimerCount()).toBe(0)
     expect(stage.dataset.piloting).toBeUndefined()
     expect(host.children).toHaveLength(0)
+  })
+})
+
+describe("what is written beside the ship", () => {
+  const label = [140, 26] as const
+  const boxAt = (side: string, { x, y } = at()) => {
+    const [[w, h], gap] = [label, RADIUS + 6]
+    const [left, top] = { above: [x - w / 2, y - gap - h], below: [x - w / 2, y + gap], right: [x + gap, y - h / 2], left: [x - gap - w, y - h / 2] }[side]!
+    return { left, top, right: left + w, bottom: top + h }
+  }
+  const clearOf = (side: string) => boxes().every((b) => {
+    const l = boxAt(side)
+    return b.left >= l.right || b.right <= l.left || b.top >= l.bottom || b.bottom <= l.top
+  })
+
+  it("has a side at once, still or not, flown or not: off every name, and never off the screen", async () => {
+    start()
+    await run(8)
+    const { x, y } = at()
+    page.innerHTML = `<p data-at="${x - 60},${y - 110},120,40">Un nombre</p>`
+    expect(pilot!.labelSide(...label, true)).not.toBe("above")
+    expect(clearOf(pilot!.labelSide(...label, true)!)).toBe(true)
+    page.innerHTML = ""
+    pilot!.take()
+    for (const [x, y] of [[50, 50], [1390, 50], [50, 850], [1390, 850], [700, 60]]) {
+      engine.place(x, y)
+      const { left, top, right, bottom } = boxAt(pilot!.labelSide(...label, true)!, { x, y })
+      expect(Math.min(left, top, 1440 - right, 900 - bottom), `${x},${y}`).toBeGreaterThanOrEqual(8)
+    }
+    key("KeyW")
+    await run(0.3)
+    expect(pilot!.labelSide(...label)).toBeNull()
+    expect(pilot!.labelSide(...label, true)).not.toBeNull()
+    // Where every side has something, it still is on the screen.
+    page.innerHTML = `<p data-at="0,0,1440,900">Todo ocupado</p>`
+    expect(pilot!.labelSide(...label, true)).not.toBeNull()
+  })
+
+  it("tells the first of some places with nothing under it: no name, no control, nor itself", async () => {
+    await board()
+    const star = { left: 540, top: 600, right: 640, bottom: 660 }
+    const free = { left: 20, top: 400, right: 120, bottom: 440 }
+    engine.place(1000, 200)
+    expect(pilot!.clearOf([star, free])).toBe(1)
+    expect(pilot!.clearOf([free, star])).toBe(0)
+    engine.place(150, 420)
+    expect(pilot!.clearOf([star, free])).toBe(-1)
   })
 })
 
@@ -1463,6 +1612,23 @@ describe("the sky it flies in", () => {
     expect(sound.ring).not.toHaveBeenCalled()
     expect(sky.rang).not.toHaveBeenCalled()
     expect(page.querySelectorAll("button")).toHaveLength(4)
+  })
+
+  it("says where the nearest rock is, and what a shot did to it and where", async () => {
+    const onRock = vi.fn<NonNullable<PilotOptions["onRock"]>>()
+    await boardWith(SKY, { onRock })
+    const { x, y } = await rock()
+    engine.place(x - 200, y, 0)
+    const found = pilot!.nearestRock()!
+    expect(Math.hypot(found.x - x, found.y - y)).toBeLessThan(6)
+    key("Space")
+    await until(() => onRock.mock.calls.some(([{ type }]) => type !== "crack"), 6)
+    key("Space", "keyup")
+    const [event] = onRock.mock.calls[0]!
+    expect(event.type).toBe("crack")
+    expect(Math.hypot(event.x - x, event.y - y)).toBeLessThan(80)
+    pilot!.setView(PLACE)
+    expect(pilot!.nearestRock()).toBeNull()
   })
 
   it("the rocks are still inside a place, and gone with the ship", async () => {

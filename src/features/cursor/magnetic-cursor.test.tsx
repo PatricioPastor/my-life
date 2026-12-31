@@ -392,6 +392,20 @@ describe("the label of the reticle", () => {
     expect(over({ cursorContext: "algo" }).tip.dataset.tip).toBe("off")
   })
 
+  it("tells the stage while Ctrl explains what it has caught, and no longer", () => {
+    const { container, move, unmount } = over({ label: "Historias", cursorContext: "Lo que he vivido" })
+    const stage = container.querySelector<HTMLElement>("main")!
+    expect(stage.dataset.explained).toBe("")
+    move(700, 700)
+    expect(stage.dataset.explained).toBeUndefined()
+    move(236, 226)
+    expect(stage.dataset.explained).toBe("")
+    unmount()
+    expect(stage.dataset.explained).toBeUndefined()
+    cleanup()
+    expect(over({ label: "Pilotar" }).container.querySelector<HTMLElement>("main")!.dataset.explained).toBeUndefined()
+  })
+
   it("follows a text that changes, goes with it, and comes back", async () => {
     const { tip, rerender } = over({ label: "Escuchar" })
     const says = async (label?: string) => {

@@ -13,10 +13,11 @@ vi.mock("@/features/content/reader/ask", () => ({
 }))
 vi.mock("@/features/ship/aboard/launch", () => ({
   launch: () =>
-    new Proxy({}, { get: (_, name) => (name === "take" ? () => true : name === "labelSide" ? () => "above" : () => {}) }),
+    new Proxy({}, { get: (_, name) => (name === "take" ? () => true : name === "labelSide" ? () => "above" : name === "clearOf" ? () => 0 : () => null) }),
 }))
 
 import { PROJECT } from "@/features/projects/project-fixture"
+import { forgetBoardingForTests } from "@/features/ship/aboard/boarding"
 import { forgetForTests } from "@/features/ship/remembered"
 import { forgetSeenForTests } from "@/shared/lib/seen"
 import { Journey } from "./journey"
@@ -67,6 +68,7 @@ beforeEach(() => {
   localStorage.clear()
   forgetSeenForTests()
   forgetForTests()
+  forgetBoardingForTests()
   vi.stubGlobal("innerWidth", W)
   vi.stubGlobal("innerHeight", H)
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(W)
@@ -81,9 +83,14 @@ afterEach(() => {
 })
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const stage = () => document.querySelector("main")!
-async function toSky(props: Partial<Parameters<typeof Journey>[0]> = {}) {
+/** On the sky with the ship let go, or with everything that comes with the first flight. */
+async function toSky(props: Partial<Parameters<typeof Journey>[0]> = {}, { flown = false } = {}) {
   render(<Journey projects={[PROJECT]} crossed visitor={{ status: "approved", username: "ana" }} {...props} />)
   await advance(0)
+  await advance(700)
+  await advance(50)
+  const ship = screen.queryByRole("button", { name: "Soltar la nave" })
+  if (!flown && ship) fireEvent.click(ship)
   await advance(1500)
 }
 const toEntry = async () => {
@@ -104,6 +111,12 @@ describe("nothing of the place is text to take", () => {
   it("in the sky: not a star, its name, the memory star, a hint, the ship nor anything else", async () => {
     await toSky()
     expect(screen.getByText("Arrastra para explorar")).toBeTruthy()
+    for (const el of [stage(), ...stage().querySelectorAll("*")]) nothingToTake(el)
+  })
+
+  it("nor in what the first flight brings: the tutorial, its keys and its buttons", async () => {
+    await toSky({}, { flown: true })
+    expect(screen.getByText("Saltar")).toBeTruthy()
     for (const el of [stage(), ...stage().querySelectorAll("*")]) nothingToTake(el)
   })
 
@@ -152,8 +165,8 @@ describe("the sky under a finger", () => {
     delete sky.dataset.explorable
     expect(own(sky, "touch-action")).toBe("pinch-zoom")
     expect(own(stage(), "touch-action")).toBe("pinch-zoom")
-    expect(own(screen.getByRole("button", { name: "Nave" }), "touch-action")).toBe("pinch-zoom")
-    fireEvent.click(screen.getByRole("button", { name: "Nave" }))
+    expect(own(screen.getByRole("button", { name: "Abrir la nave" }), "touch-action")).toBe("pinch-zoom")
+    fireEvent.click(screen.getByRole("button", { name: "Abrir la nave" }))
     expect(own(screen.getByRole("dialog"), "touch-action")).toBe("manipulation")
     for (const el of [document.documentElement, document.body]) expect(own(el, "overscroll-behavior")).toBe("none")
   })

@@ -16,7 +16,7 @@ vi.mock("@/features/auth/client/visitor-store", () => ({ signIn: vi.fn(), signUp
 const flight = vi.hoisted(() => ({
   fails: false,
   options: null as null | Record<string, (...a: unknown[]) => unknown>,
-  pilot: { setView: vi.fn(), setReduced: vi.fn(), setSlow: vi.fn(), setShip: vi.fn(), setPaint: vi.fn(), setAura: vi.fn(), take: vi.fn(), release: vi.fn(), cabin: vi.fn(), labelSide: vi.fn(), dispose: vi.fn() },
+  pilot: { setView: vi.fn(), setReduced: vi.fn(), setSlow: vi.fn(), setShip: vi.fn(), setPaint: vi.fn(), setAura: vi.fn(), take: vi.fn(), release: vi.fn(), cabin: vi.fn(), labelSide: vi.fn(), clearOf: vi.fn(() => 0), nearestRock: vi.fn(() => null), dispose: vi.fn() },
 }))
 vi.mock("@/features/ship/aboard/launch", () => ({
   launch: (options: never) => {
@@ -29,6 +29,7 @@ vi.mock("@/features/ship/aboard/launch", () => ({
 import type { Visitor } from "@/features/auth"
 import { PROJECT } from "@/features/projects/project-fixture"
 import type { ShipTarget, ShipView } from "@/features/ship"
+import { forgetBoardingForTests } from "@/features/ship/aboard/boarding"
 import { followsMouse, forgetForTests, soundOn } from "@/features/ship/remembered"
 import { forgetSeenForTests } from "@/shared/lib/seen"
 import { Journey } from "./journey"
@@ -44,6 +45,9 @@ beforeEach(() => {
   localStorage.clear()
   forgetSeenForTests()
   forgetForTests()
+  forgetBoardingForTests()
+  // They know how to fly it: the tutorial, and the flight everyone begins with, are in journey-flight.test.tsx.
+  localStorage.setItem("ship-tutorial", "1")
   flight.fails = false
   flight.options = null
   for (const spy of Object.values(flight.pilot)) spy.mockReset()
@@ -67,11 +71,19 @@ afterEach(() => {
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 type Props = Partial<Parameters<typeof Journey>[0]>
 const journey = (props: Props = {}) => <Journey projects={[PROJECT]} crossed visitor={APPROVED} {...props} />
-/** On the sky, with the engine there. */
+/** On the sky, with the engine there, and the ship let go: it was theirs from the start. */
 async function toSky(props: Props = {}) {
+  forgetBoardingForTests()
   const view = render(journey(props))
   await advance(0)
-  await advance(600)
+  await advance(550)
+  await advance(50)
+  if (flight.options) {
+    expect(flight.pilot.take.mock.calls).toEqual([[true]])
+    act(() => void flight.options!.onLetGo!())
+    flight.pilot.take.mockClear()
+    flight.pilot.release.mockClear()
+  }
   return { ...view, update: async (next: Props) => (view.rerender(journey({ ...props, ...next })), advance(0)) }
 }
 const ship = () => screen.getByRole("button", { name: /nave/i })
@@ -91,14 +103,14 @@ describe("the corners of the sky", () => {
     expect(headings.map((h) => [h.textContent, h.className])).toEqual([["patriciopastor", "sr-only"]])
     const main = document.querySelector("main")!
     expect(within(main).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
-      "Historias", "Escritos", "Proyectos", "Ahora", "Agregar recuerdo", "Nave",
+      "Historias", "Escritos", "Proyectos", "Ahora", "Agregar recuerdo", "Abrir la nave",
     ])
     expect(screen.queryByText(/sesión|@ana|Ver intro/)).toBeNull()
   })
 })
 
 describe("the cabin", () => {
-  const OPTIONS = ["Ver intro", "Sonido: sí", "Seguir el mouse: no"]
+  const OPTIONS = ["Ver intro", "Repetir tutorial", "Sonido: sí", "Seguir el mouse: no"]
   it.each<[string, Visitor, string | null, string[]]>([
     ["nobody", ANON, "De incógnito", ["Pilotar", "Iniciar sesión", ...OPTIONS, "Cerrar"]],
     ["an approved visitor", APPROVED, "@ana", ["Pilotar", "Cerrar sesión", ...OPTIONS, "Cerrar"]],
@@ -267,7 +279,7 @@ describe("taking the controls", () => {
     await advance(0)
     expect(flight.pilot.release).toHaveBeenCalledTimes(1)
     expect(flight.pilot.take).toHaveBeenCalledTimes(1)
-    expect(ship().getAttribute("aria-label")).toBe("Nave")
+    expect(ship().getAttribute("aria-label")).toBe("Abrir la nave")
     expect(cabin()).toBeNull()
     // The next one is another.
     fireEvent.click(ship(), { detail: 1 })
@@ -284,7 +296,7 @@ describe("taking the controls", () => {
     flight.pilot.take.mockReturnValue(false)
     await board()
     expect(flight.pilot.take).toHaveBeenCalledTimes(1)
-    expect(ship().getAttribute("aria-label")).toBe("Nave")
+    expect(ship().getAttribute("aria-label")).toBe("Abrir la nave")
     expect(document.querySelector<HTMLElement>(".sky")!.dataset.explorable).toBe("true")
     expect(track.mock.calls.filter(([name]) => name === "ship_boarded")).toEqual([])
   })
@@ -331,34 +343,6 @@ describe("taking the controls", () => {
     expect(panned()).not.toBe(rest)
   })
 
-  it("explains itself the first time only, in one line", async () => {
-    await toSky()
-    await board()
-    const help = () => document.querySelector(".ship-help")
-    expect(help()!.textContent).toBe("Flechas o WASD para volar. Shift derrapa, Ctrl acelera, Espacio dispara, Enter entra, Esc la suelta.")
-    fireEvent.click(ship())
-    expect(help()).toBeNull()
-    await board()
-    expect(help()).toBeNull()
-  })
-
-  it("says it for a finger where there is no mouse", async () => {
-    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("pointer: coarse"), addEventListener() {}, removeEventListener() {} }))
-    await toSky()
-    await board()
-    expect(document.querySelector(".ship-help")!.textContent).toBe("Arrastra y vuela, estira y acelera, toca y dispara.")
-  })
-
-  it("says it once more to whoever had flown it before it could do this", async () => {
-    localStorage.setItem("ship-flown", "1")
-    await toSky()
-    await board()
-    expect(document.querySelector(".ship-help")!.textContent).toContain("Shift derrapa")
-    fireEvent.click(ship())
-    await board()
-    expect(document.querySelector(".ship-help")).toBeNull()
-  })
-
   it("has a stick for a finger, which is nothing for a reader nor in the way of a press", async () => {
     await toSky()
     const stick = document.querySelector<HTMLElement>(".ship-stick")!
@@ -388,7 +372,7 @@ describe("taking the controls", () => {
     await board()
     act(() => void flight.options!.onNear!("projects", "Proyectos"))
     expect(within(screen.getByRole("button", { name: "Proyectos" })).getByText("Proyectos").style.color).not.toBe("")
-    expect(root().querySelector("[aria-live]")!.textContent).toContain("Proyectos")
+    expect(root().querySelector("[data-greeting]")!.textContent).toContain("Proyectos")
     act(() => void flight.options!.onNear!(null, null))
     expect(within(screen.getByRole("button", { name: "Proyectos" })).getByText("Proyectos").style.color).toBe("")
   })
@@ -555,7 +539,7 @@ describe("while the ship is on its way", () => {
     expect(ship().textContent).toBe("Menú")
     expect(ship().getAttribute("aria-label")).toContain("Menú")
     fireEvent.click(ship())
-    expect(items()).toEqual(["Pilotar", "Iniciar sesión", "Ver intro", "Sonido: sí", "Seguir el mouse: no", "Cerrar"])
+    expect(items()).toEqual(["Pilotar", "Iniciar sesión", "Ver intro", "Repetir tutorial", "Sonido: sí", "Seguir el mouse: no", "Cerrar"])
     expect(screen.getByRole("status").textContent).toBe("Preparando la nave…")
     // What it can be is chosen already: it comes like that.
     fireEvent.click(radio("Mula"))
@@ -615,15 +599,17 @@ describe("while the ship is on its way", () => {
   })
 })
 
-describe("the name of the ship under the reticle", () => {
-  it("is said once: not while it is written there", async () => {
+describe("the ship under the reticle", () => {
+  it("is never named by it: the ship says its own name, or has it written there", async () => {
     render(journey())
     await advance(0)
     expect(ship().textContent).toBe("Menú")
     expect(ship().dataset.cursorLabel).toBeUndefined()
     expect(ship().dataset.cursorBare).toBeUndefined()
     await advance(600)
-    expect(ship().dataset.cursorLabel).toBe("Nave")
+    await advance(50)
+    act(() => void flight.options!.onLetGo!())
+    expect(ship().dataset.cursorLabel).toBeUndefined()
     expect(ship().dataset.cursorBare).toBe("")
   })
 })
@@ -649,7 +635,7 @@ describe("without the ship", () => {
     expect(ship().textContent).toBe("Nave")
     // Opening its cabin asks for it again, and says so if it cannot come.
     fireEvent.click(ship())
-    expect(items()).toEqual(["Pilotar", "Iniciar sesión", "Ver intro", "Sonido: sí", "Seguir el mouse: no", "Cerrar"])
+    expect(items()).toEqual(["Pilotar", "Iniciar sesión", "Ver intro", "Repetir tutorial", "Sonido: sí", "Seguir el mouse: no", "Cerrar"])
     await advance(0)
     expect(screen.getByRole("alert").textContent).toBe("No se pudo cargar la nave. Vuelve a probar.")
     fireEvent.click(item("Pilotar"))

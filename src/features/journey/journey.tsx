@@ -26,10 +26,11 @@ import { ORB_CURSOR_ID, ORB_PORTAL, Orb, type OrbLayer, type OrbPlace } from "@/
 import { AsciiTunnel } from "@/features/portal/ascii-tunnel"
 import type { Project } from "@/features/projects"
 import type { KeepOut } from "@/features/rocks"
-import { Ship, type Bell, type ShipAction, type ShipHandle, type ShipSky, type ShipTarget, type ShipView } from "@/features/ship"
+import { Ship, type Bell, type ShipAction, type ShipHandle, type ShipSky, type ShipTarget, type ShipView, type SkyHelm } from "@/features/ship"
 import {
   HalftoneSky, offsetOf, offsetOfPlace, onScreen, planetsOf, resolveSkyParams, worldSize, type HalftoneSkyHandle, type Offset,
 } from "@/features/sky"
+import { revealOffset, type SkyPlace } from "@/features/sky/world"
 import { track } from "@/shared/analytics"
 import { BAR_CONTROL, BAR_LEFT, BAR_TOP } from "@/shared/lib/top-bar"
 import { AccessNotice } from "./access-notice"
@@ -85,6 +86,8 @@ const TAG_AIR_PX = 10
 const ANONYMOUS: Visitor = { status: "anonymous" }
 const NOTHING_PUBLISHED = {}
 const REST: Offset = { x: 0, y: 0 }
+/** How often it is seen whether the sky has got where it was going. */
+const SKY_THERE_MS = 100
 
 /** Whose content it is: only an approved account is anybody. Undefined while the session is unknown. */
 const readerOf = (visitor: Visitor): Reader =>
@@ -168,8 +171,9 @@ export function Journey({
   const [stage, setStage] = useState<HTMLElement | null>(null)
   const [cursorTarget, setCursorTarget] = useState<CursorTarget | null>(null)
   const shipRef = useRef<ShipHandle>(null)
-  // The visitor has the ship's controls.
-  const [flying, setFlying] = useState(false)
+  // Who moves the sky. In the story it is the ship, as soon as that is there.
+  const [helm, setHelm] = useState<SkyHelm>("soon")
+  const flying = helm === "ship"
   const [orbNear, setOrbNear] = useState(false)
   const shipNear = useRef(false)
   const orbPlace = useRef<OrbPlace | null>(null)
@@ -290,21 +294,38 @@ export function Journey({
     lostRef.current = none
     setLost(none)
   }, [pan, canExplore])
-  // The ship gives the controls back first: the way home is the sky's own.
-  const homing = useRef(false)
+  // A way the sky goes by itself: the ship steps back for it, and is the visitor's again once the sky is there.
+  const errand = useRef<(() => void) | null>(null)
+  const [going, setGoing] = useState(false)
+  const flyingNow = useRef(false)
+  useLayoutEffect(() => {
+    flyingNow.current = flying
+  })
+  const go = useCallback((way: () => void) => {
+    if (!flyingNow.current) return way()
+    errand.current = way
+    setGoing(true)
+    shipRef.current?.rest()
+  }, [])
   useEffect(() => {
-    if (!exploring || !homing.current) return
-    homing.current = false
-    pan.home()
-  }, [exploring, pan])
+    if (!going || !exploring) return
+    errand.current?.()
+    errand.current = null
+    const id = setInterval(() => {
+      if (!pan.moving()) setGoing(false)
+    }, SKY_THERE_MS)
+    return () => clearInterval(id)
+  }, [going, exploring, pan])
   const onHome = (byKeyboard: boolean) => {
-    if (flying) {
-      homing.current = true
-      shipRef.current?.letGo()
-    } else pan.home()
+    go(pan.home)
     // The button is about to go: the keyboard goes on from the first star.
     if (byKeyboard) stageRef.current?.querySelector<HTMLElement>("[data-stars] button")?.focus({ preventScroll: true })
   }
+  /** The keyboard is on something of the sky: it is brought into the view, if it is out of it. */
+  const onReach = useCallback((at: SkyPlace) => {
+    const [now, there] = [pan.offset(), revealOffset(at, pan.offset(), pan.size())]
+    if (Math.hypot(there.x - now.x, there.y - now.y) >= 1) go(() => pan.reveal(at))
+  }, [pan, go])
 
   // Stable, so the sky's render loop never re-subscribes; it moves what hangs in the sky without React state, on the
   // same frame and by the same whole pixels as the picture.
@@ -344,10 +365,10 @@ export function Journey({
     () => (canExplore
         ? {
             offset: pan.offset, world: () => worldSize(pan.size()), offsetOf: (at: Offset) => offsetOf(at, pan.offset(), pan.size()),
-            subscribe: pan.subscribe, controls: NO_CONTROLS, onReach: pan.reveal,
+            subscribe: pan.subscribe, controls: NO_CONTROLS, onReach,
           }
         : undefined),
-    [canExplore, pan],
+    [canExplore, pan, onReach],
   )
 
   // The ship flies over every screen of the story, once the visitor is in the sky: whoever came to read one entry by its
@@ -633,7 +654,7 @@ export function Journey({
               hovered={journey.hoveredFacet}
               sky={skyRef}
               layerRef={starsRef}
-              onReach={pan.reveal}
+              onReach={onReach}
               onHover={(id) => dispatch({ type: "hover", facetId: id })}
               onOpen={(f) => {
                 track("facet_opened", { facet: f.id })
@@ -766,7 +787,7 @@ export function Journey({
         </div>
       )}
 
-      {exploring && !notice && <ExploreHint explored={explored} onShown={onHintShown} />}
+      {exploring && helm === "hand" && !going && !notice && <ExploreHint explored={explored} onShown={onHintShown} />}
       {!work && explorable && screen === "sky" && panel === null && !notice && <WayHome lost={lost} onHome={onHome} />}
       {!work && screen === "sky" && notice && (
         <AccessNotice reason={notice.reason} username={notice.username} onClose={() => setNotice(null)} />
@@ -788,8 +809,9 @@ export function Journey({
           reduced={reduced}
           slow={slow}
           quiet={hintUp || lost || notice !== null || panel !== null}
+          held={notice !== null || panel !== null || going}
           onNear={onShipNear}
-          onFlying={setFlying}
+          onHelm={setHelm}
         />
       )}
       <MagneticCursor stageRef={stageRef} onCapture={onCapture} />

@@ -80,7 +80,7 @@ Three things follow from that:
 
 ## Exploring the sky
 
-The sky has no end. The visitor moves it by dragging it, by taking the mouse to the screen's edges, with the trackpad, the arrow keys or the ship. Going far enough one way comes back from the other. `Home` or a double tap goes back to the start.
+The sky has no end. The visitor flies the ship through it from the start, and the sky goes with it. Whoever lets go of the ship moves it by dragging it, by taking the mouse to the screen's edges, with the trackpad or the arrow keys. Going far enough one way comes back from the other. `Home` or a double tap goes back to the start.
 
 - The world is about 2.6 screens wide and 2.2 tall before it comes around, 2.6 on a side under 640 px. The resting view still has everything that matters: nothing outside it is needed.
 - Coming around is never seen: no jump, no seam, nothing popping in or out on the screen.
@@ -89,13 +89,13 @@ The sky has no end. The visitor moves it by dragging it, by taking the mouse to 
 - It moves as one picture and stays where it is left. The mouse moves it only by staying a moment in the outer strip, slowly at first; never over a control, and never as the pointer just crosses to leave the window.
 - A few rocks float in it, far apart. They go round the stars, their names, the planets, the memory star and the calm corners, and are always drawn under words and controls. Inside a place they stop, and with less motion they are still.
 - What hangs in the sky moves with it. What is a control stays, and a name fades before it touches the edge.
-- No minimap or marks. One hint, once. When no star is in sight, one quiet word offers the way back. What is hidden far away is never announced.
-- It holds still during a zoom, inside a place and under a dialog. While the ship is flown it follows the ship, and the hand does not move it. The work galaxy does not move.
+- No minimap or marks, but for the arrow of the tutorial. One hint, once, and only for a hand that moves the sky. When no star is in sight, one quiet word offers the way back. What is hidden far away is never announced.
+- It holds still during a zoom, inside a place and under a dialog. While the ship is flown it follows the ship, and the hand does not move it. When it has to go somewhere by itself, home or to a star the keyboard is on, the ship steps back and is the visitor's again once it is there. The work galaxy does not move.
 
 ## Controls over the sky
 
 - A place is not text to take: a press repeated or held on the sky, the ship, a star, a way back or any button selects nothing and opens no menu of the browser's, and while the ship is flown nothing does. What is read, and what is written in a field, can be selected.
-- The sky has no loose texts in its corners. What is not a star belongs to one place: the ship, or one line.
+- The sky has no loose texts in its corners. What is not a star belongs to one place: the ship, or one line. One exception, because a game needs its count in sight: the rocks opened and the streak, at the top right. It is there only after the first rock, while the ship is flown over the sky, and it fades out under any name or control that comes by.
 - Controls that are seen together share one typeface, one size, one margin and one baseline. Never mix Spectral and Silkscreen in the same row.
 - Every edge uses the same margin: 48 px, 24 px on a phone, measured to the text and not to the button's padding.
 - Show at rest only what is needed at rest. Session, intro and other occasional actions wait until they are asked for.
@@ -113,36 +113,42 @@ The ship is the visitor inside the sky. It is a way to explore, never the only w
 - The visitor chooses among a few ships that differ in silhouette, handling and voice, recognisable at their real size: Ballena, Grillo, Mula and Aro.
 - It has weight: it gathers speed, slides a little in the turns, brakes over a distance and rebounds softly at the edges. With nothing pressed it settles soon and is completely still.
 - Particles answer to something that happened: thrust, braking, a slide, a bump, a shot. Never decoration on a loop.
-- Its sound is quiet, made in the browser, starts only when the visitor takes the controls or chooses a ship, and is silenced from its cabin. It is silent while an entry's audio plays. Nothing depends on hearing it.
+- Its sound is quiet, made in the browser, starts with the first key or touch of whoever flies it or chooses a ship, never before, and is silenced from its cabin. It is silent while an entry's audio plays. Nothing depends on hearing it.
 - It has six paints: Nácar (white, and the first one), Brasa, Marea, Jade, Cereza and Noche. Each one is a hull from shadow to light, wings and a glass, in colors that stand out from the pink, the violet and the ice, and the trail, the shots and the sparks leave in it. Every step of the hull is lighter than the last, on the void and over the gas. Only Marea's glass is `--signal`. A thin band of void goes round the ship, and its rim is lit. The trail dies out in under a second.
 - It may wear an aura, none at first: a halo, an orbit that passes behind and in front of it, or a prism whose colors slide with speed and turning. It is made of the ship's own characters, answers to thrust and to shots, and needs its own room to rest; where there is none, the ship goes without. Still with less motion, and nothing at all when it is off.
 - The ship, its paint and its aura are remembered on that device.
-- Touching it opens its cabin: the sky goes quiet and the real ship comes close and turns in the middle, with everything it can be around it. A change is seen on it at once, never in a preview. "Pilotar" is the only button with a border; who is here, the session and the options are one quiet line at the foot.
+- Touching it opens its cabin: the sky goes quiet and the real ship comes close and turns in the middle, with everything it can be around it. A change is seen on it at once, never in a preview. "Pilotar" is the only button with a border; who is here, the session and the options are quiet, at the foot.
 - In the cabin there are no boxes nor headings. All the choices are in sight with their names, and the chosen one is lit and has a line on the side of the ship. It never scrolls, from 360 px up; on a phone the ship is on top and what is pressed is under the thumb.
 - It is flown like a ship: forward and back push along its nose, left and right turn it, space shoots. The mouse stays the mouse of the sky, unless the visitor turns on in the cabin that it leads.
 - `Shift` drifts: the grip lets go, the nose swings sooner and the ship goes on the way it went, with sparks from the side it slides to. It turns round in half the room. Out of it there is a small push along the nose, larger after a longer slide and never large; tapping it gives nothing.
 - `Ctrl`, or a double tap ahead with the second held, boosts: 1.7 times as fast, for as long as it is held, with no bar and no limit. The trail is longer and hotter, and the view looks a little further ahead. Both work at once, and end softly.
-- The flight's keys do nothing else in the browser, whatever is held with them. `Ctrl+W` cannot be stopped, so the page asks before it closes, only while both are down.
-- A finger steers from wherever it lands: the ship goes the way it has moved from there, faster the farther. Past the ring it boosts, and a hard turn then drifts by itself. The stick is a thin ring and a dot under the finger, there only while it is. A quick tap on the empty sky shoots, with a second finger too; a tap on the ship lets it go.
+- The flight's keys do nothing else in the browser, whatever is held with them. `Ctrl+W` cannot be stopped, so the page asks before it closes, only to someone who is flying with both down.
+- A finger steers from wherever it lands: the ship goes the way it has moved from there, faster the farther. Past the ring it boosts, and a hard turn then drifts by itself. The stick is a thin ring and a dot under the finger, there only while it is. A quick tap on the empty sky shoots, with a second finger too; one on a star or its name opens it; one on the ship lets it go.
 - A finger's ship is kept about the middle of the screen, away from every edge.
 - Shots are play: short bursts of characters from its nose. They burst dust and loose stars that come back, and make a star, a planet or a portal ring. Only a rock breaks: it cracks, opens in light, and comes back later where nobody sees it. A shot never opens, closes or removes a star, a name, a place or a control.
 - A rock pushes back the ship that is flown, with the knock of an edge. One at rest is not moved: the rock goes round it.
 - It crosses a portal by coming apart into its own characters and putting itself together on the other side. Beside something it may go into it already loosens, more the longer it stays, and recovers if it leaves. The place opens at once; the show never delays it. With less motion it only fades.
 - A green disc tears open where it goes in, and another where it comes out, just before the ship. At a star it opens when the ship stays, never for passing by. Both are under the ship and close by themselves, also when the trip is cut short.
-- It is flown only after taking the controls, and `Esc` or a press on the ship gives them back. Until then the pointer, the arrow keys and touch do what they always do.
+- Whoever is in the sky is flying it already, on every visit, with nothing to press. It waits for a panel, a notice or a gesture that is going on, takes no focus, and goes into nothing until it is steered.
+- `Esc` or a press on it gives the controls back, and so does opening its cabin. From then on the pointer, the arrow keys and touch move the sky, until the visitor chooses "Pilotar".
+- Nobody has to fly. A star, a name or a control is pressed as ever, also with the ship over it. `Tab` goes round them, and `Enter` and space are for the one the keyboard is on until the ship is steered again.
+- A place that is opened by hand is read as ever: the ship rests in there, and is theirs again in the sky. One it flew into, or after "Pilotar", it goes on flying in.
+- Pointed at, or with the keyboard on it, it stops, turns, and answers with a yellow ring that hugs it and what a press does beside it: "Abrir la nave", or "Soltar la nave" when flown. Never over a name nor off the screen.
+- The first flight on a device brings a tutorial: fly, boost, drift, shoot a rock, enter a star. One short sentence at a time, in the words of the keys or of the finger that is used, passed by doing it. "Saltar" is always there, `Esc` skips it before it lets go of the ship, and a step nobody passes in 20 s can be left. It lets every press through, goes to the other end of the screen when a name or the ship is under it, waits outside the sky, and is alone: no other hint comes with it. "Repetir tutorial" is in the cabin.
+- A rock counts when it opens; a large one, once for each half. The next one in time makes a streak: 12 s at first, half a second less for each rock, never under 7. A streak says its number where the rock opened, larger and with more light up to ten, then goes. A new best is told once. Losing it is silent. The total and the best stay on the device, the same in every tab.
 - Flying close to a star wakes it up; staying on it 0.3 s goes in. Letting go of the keys beside it is enough to stay. Passing over with a key held never goes in, however slowly. An entry asks for 0.7 s, because its title is read first; `Enter` opens it at once.
-- When the mouse leads the ship, the reticle is a small mark that only says where to: it frames nothing. The keyboard's mark is a thin round line around the ship; flown, the ship is its own mark, and the line fades.
+- When the mouse leads the ship, the reticle is a small mark that only says where to: it frames nothing. The keyboard's mark is the ship's own ring; flown, the ship is its own mark, and the ring fades.
 - It goes along: the ship that enters a place keeps flying there, and leaves through a portal drawn in that place.
 - Left alone, it drifts to the calmest free spot. It never covers or crosses a star, a title, a text or a control, and it moves away when one arrives. Without a free way it goes out of the screen and comes in where it is going. In the sky it is always there at its size; in a text that fills a phone it shrinks into the bar, and only with no room at all it goes away.
 - While someone reads or writes, it does not move on its own.
-- With less motion it appears where it belongs, without drifting or trail; flown, it drifts and boosts the same, with no sparks and no further view.
+- With less motion it appears where it belongs, without drifting or trail; flown, it drifts and boosts the same, with no sparks and no further view. Its ring, the tutorial and the count are the same, still.
 - It costs nothing when still, and it is the first thing to simplify when a device is slow.
 
 ## Panels and pointer
 
 - A panel is the void color with a faint border. What is behind it stays faintly visible.
 - It opens where it was asked for, traps focus, closes with Escape, and gives focus back.
-- The reticle names what it catches only when there is something to say: never an empty box, nor what is already written there. Over the ship it is the name alone, clear of its shape, with no frame.
+- The reticle names what it catches only when there is something to say: never an empty box, nor what is already written there. Over the ship it adds nothing: the ring and the name are the ship's.
 - The reticle is always drawn above every panel. `src/features/cursor/cursor-layer.test.ts` enforces it.
 
 ## Words

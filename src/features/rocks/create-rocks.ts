@@ -67,6 +67,8 @@ export interface Rocks {
   frame(now: number, offset: Readonly<Point>): boolean
   /** Those in sight, as the last frame left them. The same list every time. */
   seen(): readonly SeenRock[]
+  /** Where the one nearest to a point is, in sight or out of it, the short way round the world. Null: there is none now. */
+  nearest(to: Readonly<Point>): (Point & { radius: number }) | null
   /** A shot got to (x, y), flying at (vx, vy). What it did, or null when there is no rock there. */
   hit(x: number, y: number, vx: number, vy: number): "cracked" | "split" | "opened" | null
   /** Something round is here: they push each other. The speed it gets back, or null when they do not touch. */
@@ -554,6 +556,21 @@ export function createRocks(host: HTMLElement, { seed = 1, reduced: calm = false
       return opened || !still || chores.length > 0
     },
     seen: () => inSight,
+    nearest(to) {
+      if (!room || !visible) return null
+      const { world } = room
+      let best: (Point & { radius: number }) | null = null
+      let least = Infinity
+      for (const { gone, body } of [...rocks, ...halves]) {
+        if (gone) continue
+        const [dx, dy] = [apart(to.x, body.x + offset.x, world.width), apart(to.y, body.y + offset.y, world.height)]
+        const distance = Math.hypot(dx, dy)
+        if (distance >= least) continue
+        least = distance
+        best = { x: to.x + dx, y: to.y + dy, radius: body.radius }
+      }
+      return best
+    },
     hit(x, y, vx, vy) {
       if (!room || !visible) return null
       const rock = find(x, y)

@@ -41,7 +41,7 @@ export interface EventProps {
   shared_memory_opened: Record<never, never>
   /** The visitor moved the sky for the first time on this page: never where or how. */
   sky_explored: Record<never, never>
-  /** The visitor took the ship's controls: never which ship, or where they flew. */
+  /** The visitor chose to pilot the ship: never which one, or where they flew. The flight everyone begins with is not told. */
   ship_boarded: Record<never, never>
   /** They flew into something: the kind of thing only, never which one. */
   ship_entered: { kind: ShipTargetKind }

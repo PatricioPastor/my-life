@@ -149,6 +149,32 @@ describe("the rocks", () => {
     around.setLive(false)
     expect(around.hit(x, y, 800, 0)).toBe(false)
   })
+
+  it("what happens to one is told, with where it was", () => {
+    const onRock = vi.fn()
+    create({ onRock })
+    around.setLive(true)
+    const { x, y } = find()
+    for (let i = 0; i < 8; i++) around.hit(x, y, 1, 0)
+    const [first, ...rest] = onRock.mock.calls.map(([event]) => event)
+    expect(first).toMatchObject({ type: "crack", radius: expect.any(Number) })
+    expect(Math.hypot(first.x - x, first.y - y)).toBeLessThan(2)
+    expect(rest.some((e) => e.type === "open" || e.type === "split")).toBe(true)
+    // Each one is its own: it can be kept.
+    expect(rest[0]).not.toBe(first)
+    expect(first.type).toBe("crack")
+  })
+
+  it("the one nearest to the ship is told only in the sky", () => {
+    create()
+    expect(around.nearestRock()).toBeNull()
+    around.setLive(true)
+    const { x, y } = find()
+    Object.assign(ship, { x: x + 60, y })
+    expect(Math.hypot(around.nearestRock()!.x - x, around.nearestRock()!.y - y)).toBeLessThan(2)
+    around.setLive(false)
+    expect(around.nearestRock()).toBeNull()
+  })
 })
 
 describe("the ship against a rock", () => {

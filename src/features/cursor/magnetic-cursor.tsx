@@ -187,6 +187,8 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
     const capture = (item: Item | null) => {
       capturedId = item ? item.target.id : null
       root.dataset.state = !item ? "free" : item.bare ? "bare" : "captured"
+      // Whoever flies the ship boosts with Ctrl, but not while it is this that Ctrl is for.
+      stage.toggleAttribute("data-explained", !!item?.info.context)
       onCaptureRef.current?.(item ? item.info : null)
     }
 
@@ -353,6 +355,7 @@ function Reticle({ stageRef, onCapture }: MagneticCursorProps) {
       stage.removeEventListener("animationstart", invalidate, { capture: true })
       document.documentElement.removeEventListener("mouseleave", onLeave)
       delete stage.dataset.cursor
+      delete stage.dataset.explained
       if (capturedId !== null) onCaptureRef.current?.(null)
     }
   }, [stageRef])

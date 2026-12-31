@@ -1,4 +1,4 @@
-import { createRocks, type KeepOut, type Pusher, type Rocks, type Room } from "@/features/rocks"
+import { createRocks, type KeepOut, type Pusher, type RockEvent, type Rocks, type Room } from "@/features/rocks"
 import type { SkyPan } from "@/features/sky/pan-controller"
 import { worldSize } from "@/features/sky/world"
 import { createWarp } from "@/features/warp"
@@ -15,6 +15,8 @@ export interface AroundOptions {
   sound?: ShipSound
   reduced: boolean
   slow: boolean
+  /** Something happened to a rock, at a point of the stage. */
+  onRock?: (event: RockEvent) => void
   ship: {
     /** The same object on every frame. */
     frame: Readonly<Pick<ShipFrame, "x" | "y" | "vx" | "vy" | "visible">>
@@ -38,6 +40,8 @@ export interface Around {
   stirred(): void
   /** A shot is here, at this speed: whether a rock took it. */
   hit(x: number, y: number, vx: number, vy: number): boolean
+  /** Where the rock nearest to the ship is, maybe far out of the screen. Null: there is none to go for. */
+  nearestRock(): (Point & { radius: number }) | null
   /** A disc opens on a point, and follows it. Returns the way to close it, which does nothing once it was opened for something else. */
   open(way: Way, at: Spot): () => void
   close(): void
@@ -70,10 +74,10 @@ const sameBoxes = (a: readonly KeepOut[], b: readonly KeepOut[]) =>
   a.length === b.length && a.every((k, i) => k.left === b[i].left && k.top === b[i].top && k.right === b[i].right && k.bottom === b[i].bottom)
 
 /** Rocks and discs, on one loop that runs only while something of them moves. Nothing is drawn or made until it is needed. */
-export function createAround({ rocksHost, warpHost, sky, sound, reduced: calm, slow, ship }: AroundOptions): Around {
+export function createAround({ rocksHost, warpHost, sky, sound, reduced: calm, slow, ship, onRock }: AroundOptions): Around {
   const doc = warpHost.ownerDocument
   let reduced = calm
-  const rocks: Rocks | null = rocksHost && createRocks(rocksHost, { seed: SEED, reduced, sound })
+  const rocks: Rocks | null = rocksHost && createRocks(rocksHost, { seed: SEED, reduced, sound, onEvent: (event) => onRock?.({ ...event }) })
   const newDisc = (seed: number) => ({
     warp: createWarp(warpHost, { size: LEAST, seed, reduced, sound }),
     at: (): Point => ({ x: 0, y: 0 }),
@@ -222,6 +226,7 @@ export function createAround({ rocksHost, warpHost, sky, sound, reduced: calm, s
       wake()
       return true
     },
+    nearestRock: () => (live && rocks ? rocks.nearest(ship.frame) : null),
     open(way, spot) {
       const disc = discs[way]
       const { warp } = disc

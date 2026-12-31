@@ -4,16 +4,18 @@ import { attachHand, type Hand, type HandOptions } from "./hand"
 let stage: HTMLElement
 let hand: Hand
 let follows: boolean
+/** The reticle is on something that Ctrl explains. */
+let explained: boolean
 let calls: Required<{ [K in keyof Omit<HandOptions, "stage">]: ReturnType<typeof vi.fn> }>
 const IDLE = { thrust: 0, turn: 0 }
 beforeEach(() => {
-  follows = false
+  follows = explained = false
   stage = document.createElement("main")
   stage.innerHTML = `<button id="star">Historias</button><div data-ship-ui><button id="ship">Nave</button></div><p id="sky"></p>`
   document.body.append(stage)
   calls = {
     steer: vi.fn(), letGo: vi.fn(), enter: vi.fn(() => false), entering: vi.fn(() => false), touched: vi.fn(), fire: vi.fn(), shootAt: vi.fn(), stick: vi.fn(),
-    followsMouse: vi.fn(() => follows),
+    followsMouse: vi.fn(() => follows), explains: vi.fn(() => explained),
   }
   hand = attachHand({ stage, ...calls } as unknown as HandOptions)
 })
@@ -88,11 +90,73 @@ describe("the keys of the ship", () => {
     window.removeEventListener("keydown", sky)
   })
 
-  it("lets go with Escape, and with Tab, which goes on as ever", () => {
+  it("lets go with Escape; Tab goes on as ever, and lets go of nothing", () => {
     expect(key("Escape").defaultPrevented).toBe(true)
     expect(calls.letGo).toHaveBeenCalledTimes(1)
     expect(key("Tab").defaultPrevented).toBe(false)
-    expect(calls.letGo).toHaveBeenCalledTimes(2)
+    expect(key("Tab", "keydown", { shiftKey: true }).defaultPrevented).toBe(false)
+    expect(calls.letGo).toHaveBeenCalledTimes(1)
+  })
+
+  describe("a control the keyboard is on", () => {
+    const star = () => stage.querySelector<HTMLElement>("#star")!
+
+    it("has Enter and the space bar: the ship neither goes in nor shoots", () => {
+      calls.enter.mockReturnValue(true)
+      star().focus()
+      for (const code of ["Enter", "Space"]) {
+        expect(key(code).defaultPrevented, code).toBe(false)
+        expect(key(code, "keyup").defaultPrevented, code).toBe(false)
+      }
+      expect(calls.enter).not.toHaveBeenCalled()
+      expect(calls.fire).not.toHaveBeenCalled()
+    })
+
+    it("a link has only Enter: the space bar means nothing to it", () => {
+      stage.insertAdjacentHTML("beforeend", `<a id="link" href="/x">Escribir</a>`)
+      stage.querySelector<HTMLElement>("#link")!.focus()
+      expect(key("Enter").defaultPrevented).toBe(false)
+      expect(key("Space").defaultPrevented).toBe(true)
+      expect(calls.fire).toHaveBeenCalledWith(true)
+    })
+
+    it("is left once the ship is flown again, and both keys are the ship's", () => {
+      star().focus()
+      key("ShiftLeft", "keydown", { shiftKey: true })
+      expect(document.activeElement).toBe(star())
+      key("ArrowUp")
+      expect(document.activeElement).toBe(document.body)
+      expect(key("Space").defaultPrevented).toBe(true)
+      expect(calls.fire).toHaveBeenCalledWith(true)
+    })
+
+    it("may be one of the ship's own words, and is never the ship", () => {
+      stage.querySelector("[data-ship-ui]")!.insertAdjacentHTML("beforeend", `<div data-lesson><button id="skip">Saltar</button></div>`)
+      stage.querySelector<HTMLElement>("#skip")!.focus()
+      expect(key("Enter").defaultPrevented).toBe(false)
+      expect(key("Space").defaultPrevented).toBe(false)
+      stage.querySelector<HTMLElement>("#ship")!.focus()
+      expect(key("Space").defaultPrevented).toBe(true)
+      key("ArrowUp")
+      expect(document.activeElement).toBe(stage.querySelector("#ship"))
+    })
+  })
+
+  it("Ctrl on a star the reticle has caught explains it, and with a flight key it is the boost again", () => {
+    const page = vi.fn()
+    window.addEventListener("keydown", page)
+    explained = true
+    expect(key("ControlLeft", "keydown", { ctrlKey: true }).defaultPrevented).toBe(false)
+    expect(page).toHaveBeenCalledTimes(1)
+    expect(calls.steer).not.toHaveBeenCalled()
+    key("KeyW", "keydown", { ctrlKey: true })
+    expect(last().helm).toEqual({ thrust: 1, turn: 0, boost: true })
+    key("ControlLeft", "keyup")
+    expect(last().helm).toEqual({ thrust: 1, turn: 0 })
+    // Already flying, Ctrl is the boost wherever the mouse was left.
+    key("ControlLeft", "keydown", { ctrlKey: true })
+    expect(last().helm).toEqual({ thrust: 1, turn: 0, boost: true })
+    window.removeEventListener("keydown", page)
   })
 
   it("Enter goes into what is near, and is an ordinary Enter when nothing is", () => {
@@ -510,7 +574,15 @@ describe("the drift and the boost", () => {
       return event.defaultPrevented
     }
 
-    it.each([["the push", ["KeyW", "ControlLeft"]], ["the boost", ["ControlLeft", "KeyW"]]])("asks before leaving only while both are down, %s first", (_which, [first, second]) => {
+    it("closes the page of someone who is not flying, with no question", () => {
+      key("ControlLeft", "keydown", CTRL)
+      key("KeyW", "keydown", CTRL)
+      expect(leave()).toBe(false)
+    })
+
+    it.each([["the push", ["KeyW", "ControlLeft"]], ["the boost", ["ControlLeft", "KeyW"]]])("asks before leaving only while both are down in flight, %s first", (_which, [first, second]) => {
+      key("KeyD")
+      key("KeyD", "keyup")
       expect(leave()).toBe(false)
       key(first, "keydown", first === "KeyW" ? {} : CTRL)
       expect(leave()).toBe(false)

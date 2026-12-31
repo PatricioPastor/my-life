@@ -281,6 +281,39 @@ describe("shooting at one", () => {
   }, 30_000)
 })
 
+describe("the nearest one", () => {
+  const near = (x: number, y: number) => ({ ...rocks.nearest({ x, y })! })
+
+  it("is told in sight or out of it, the short way round the world, wherever the sky has been moved to", () => {
+    expect(create().nearest({ x: 0, y: 0 })).not.toBeNull()
+    const r = find()
+    expect(near(r.x + 5, r.y)).toEqual({ x: r.x, y: r.y, radius: r.radius })
+    const from = { x: r.x + 40, y: r.y + 10 }
+    // The sky goes on under it, half a world and more: it is told on the other side when that is nearer.
+    offset.x += WORLD.width * 0.6
+    run(1 / 60)
+    const at = near(from.x, from.y)
+    expect(Math.abs(at.x - from.x)).toBeLessThanOrEqual(WORLD.width / 2)
+    expect(Math.abs(at.y - from.y)).toBeLessThanOrEqual(WORLD.height / 2)
+    offset.x += WORLD.width * 0.4
+    run(1 / 60)
+    expect(near(from.x, from.y).x).toBeCloseTo(r.x, 0)
+  })
+
+  it("is another once that one is gone, and none before there is a sky", () => {
+    create()
+    const r = find((r) => r.size === "small")
+    const at = { x: r.x, y: r.y }
+    strike(r)
+    strike(r)
+    run(1 / 60)
+    const next = near(at.x, at.y)
+    expect(Math.hypot(next.x - at.x, next.y - at.y)).toBeGreaterThan(20)
+    rocks.dispose()
+    expect(rocks.nearest(at)).toBeNull()
+  })
+})
+
 describe("the ship and a rock", () => {
   it("push each other softly", () => {
     create()

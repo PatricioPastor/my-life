@@ -16,6 +16,7 @@ vi.mock("@/features/content/reader/ask", () => ({
 }))
 
 import { PROJECT } from "@/features/projects/project-fixture"
+import { setMustAsk } from "@/features/ship/aboard/boarding"
 import { forgetSeenForTests } from "@/shared/lib/seen"
 import { Journey } from "./journey"
 import { ORB_EXIT_MS, ORB_RETURN_MS, ORB_WARP_MS } from "./portal-timing"
@@ -27,6 +28,8 @@ beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
   forgetSeenForTests()
+  // The sky is moved by hand by whoever has let go of the ship.
+  setMustAsk(true)
   vi.stubGlobal("innerWidth", W)
   vi.stubGlobal("innerHeight", H)
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(W)
