@@ -40,6 +40,10 @@
 - **S29 No selecting.** "veo muy mal que al clickear muchas veces me permita copiar, eso, corregirlo tambien".
 - **S30 Vibrant ship.** "habria que hacer mas vibrante a la nave".
 - **S31 Drift and boost.** "agregarle alguna mecanica para derrapar o algo con shift y acelerar mas con el ctrl, mejoraria la navegación y seria mas divertido".
+- **S32 Hover.** "que el mouse sobre la nave al hacer hover, sea mas claro".
+- **S33 Tutorial.** "en el primer render uqe te explique como navegar, o sea, entras a la pagina y ya pilotas, hace un tutorial explicando todo".
+- **S34 Score streak.** "genera un scorestreak sincronizado con el localstorage contabilizando las rocas destruidas".
+- **S35 More looks.** "agrega mas variedad de colores a las nvaes y auras/estelas".
 
 ## Tasks
 
@@ -57,6 +61,8 @@
 - [x] **T11** (S26, S27) The new sky: palette, spirals, planets, comets.
 - [x] **T12** (S28, S29, S31) Touch that does not depend on the edges, nothing selectable in the sky, drift and boost.
 - [x] **T13** (S30) A vibrant ship that stands out over the galaxies.
+- [ ] **T14** (S32, S33, S34) Clear hover, piloting from the start with a tutorial, and the streak.
+- [ ] **T15** (S35) More paints and auras, and trails to choose.
 - [ ] **T3** Verify, measure, deliver.
 
 ## Log
@@ -108,3 +114,9 @@
   - `Ctrl` boosts, and so does a double tap of forward, held. `Ctrl+W` closes the tab and no page can stop it: while flying with both down the page asks before leaving; other `Ctrl` combinations of the flight keys do nothing else.
 - **L32 (2026-12-31):** T12 and T13 merged. Tried in Brave with keys and as a 390 px phone: 415 px/s plain and 746 boosted, the ship stays in the middle of the screen however near an edge the finger is, nothing gets selected. Beside an edge the stick counts a shorter way as all of it. A real iPhone, the copy menu of a long press and the sound are not tried.
 - **L33 (2026-12-31):** published after a last fix: shots fired at rest pushed the ship back onto a star, which took it in; now recoil never enters anything and no star pulls a ship that is only shooting. 5718 tests.
+- **L34 (2026-12-31, user, after flying the published version):** "Primero, que el mouse sobre la nave al hacer hover, sea mas claro y en el primer render uqe te explique como navegar, o sea, entras a la pagina y ya pilotas, hace un tutorial explicando todo y genera un scorestreak sincronizado con el localstorage contabilizando las rocas destruidas. Y agrega mas variedad de colores a las nvaes y auras/estelas"
+- **L35 (decisions):**
+  - Whoever gets to the sky is already flying the ship, on every visit; this replaces "flown only after taking the controls". A click or a tap on a star, a name or a control still does what it always did, so nobody has to fly. `Esc` still lets go, and a visitor who let go stays so for that visit.
+  - The tutorial comes once per device, one thing at a time, each step passed by doing it: fly and turn, boost, drift, shoot a rock, enter a star. It never blocks the sky, can be skipped at any moment, and is repeated from the cabin.
+  - A rock counts when it opens. Another one in time makes the streak grow; the total, the best streak and the current one live in localStorage and follow the other tabs. It is shown only once there is something to count.
+  - The trail is chosen apart from the paint; "la de la pintura" is the first one.
